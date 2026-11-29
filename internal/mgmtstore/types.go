@@ -60,6 +60,9 @@ type uniqueRule struct {
 	msg, code string
 	// Exact compares values case-sensitively, as Auth0 does for identifiers.
 	exact bool
+	// Trim ignores surrounding space, as the login lookup does, so two
+	// identities that log in the same way also clash.
+	trim bool
 }
 
 // uniqueErr wraps errUnique and names the rule broken.
@@ -92,6 +95,9 @@ func (r *uniqueRule) clashes(a, b Object) bool {
 	for _, k := range r.keys {
 		x, okx := a[k].(string)
 		y, oky := b[k].(string)
+		if r.trim {
+			x, y = strings.TrimSpace(x), strings.TrimSpace(y)
+		}
 		if !okx || !oky || (x != y && (r.exact || !strings.EqualFold(x, y))) {
 			return false
 		}
@@ -151,8 +157,8 @@ func prefixed(prefix string) func() string {
 var mainTypes = map[string]*mainType{
 	"/users": {
 		unique: []uniqueRule{
-			{keys: []string{"email"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
-			{keys: []string{"username"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
+			{keys: []string{"email"}, scope: connectionScope, trim: true, msg: userExists, code: "auth0_idp_error"},
+			{keys: []string{"username"}, scope: connectionScope, trim: true, msg: userExists, code: "auth0_idp_error"},
 		},
 		// The provider prefix is added by userDefaults.
 		newID:        newID,
