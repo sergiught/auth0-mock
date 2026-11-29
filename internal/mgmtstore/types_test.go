@@ -1,9 +1,14 @@
 package mgmtstore
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -92,4 +97,165 @@ func TestSeedFillsMainTypeIDs(t *testing.T) {
 	items, _ := exp["roles"].([]Object)
 	require.Len(t, items, 1)
 	assert.Regexp(t, `^rol_[A-Za-z0-9]{16}$`, items[0]["id"])
+}
+
+func TestUserDefaults(t *testing.T) {
+	h := newHarness(t)
+	code, got, raw := h.do("POST", "/api/v2/users", "", `{"connection":"Username-Password-Authentication","email":"Alice.Smith@Example.com","password":"Passw0rd!"}`)
+	require.Equal(t, 201, code, string(raw))
+	assert.Equal(t, false, got["email_verified"])
+	assert.Equal(t, false, got["blocked"])
+	assert.EqualValues(t, 0, got["logins_count"])
+	assert.Equal(t, "Alice.Smith@Example.com", got["name"])
+	assert.Equal(t, "Alice.Smith", got["nickname"])
+	sum := md5.Sum([]byte("alice.smith@example.com"))
+	assert.True(t, strings.HasPrefix(got["picture"].(string), "https://s.gravatar.com/avatar/"+hex.EncodeToString(sum[:])), got["picture"])
+	id := got["user_id"].(string)
+	assert.Equal(t, []any{map[string]any{
+		"connection": "Username-Password-Authentication", "provider": "auth0",
+		"user_id": strings.TrimPrefix(id, "auth0|"), "isSocial": false,
+	}}, got["identities"])
+	assert.Equal(t, fixedNow().UTC().Format(timeFormat), got["created_at"])
+	assert.Equal(t, got["created_at"], got["updated_at"])
+
+	_, got, _ = h.do("POST", "/api/v2/users", "", `{"connection":"Username-Password-Authentication","email":"b@x.io","password":"Passw0rd!","name":"Bob","nickname":"bobby","email_verified":true}`)
+	assert.Equal(t, "Bob", got["name"])
+	assert.Equal(t, "bobby", got["nickname"])
+	assert.Equal(t, true, got["email_verified"])
+}
+
+func TestUserIdentityProviderFollowsStoredConnection(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v2/connections", "", `{"name":"gh","strategy":"github"}`)
+	_, got, _ := h.do("POST", "/api/v2/users", "", `{"connection":"gh","email":"a@x.io"}`)
+	ids := got["identities"].([]any)
+	assert.Equal(t, "github", ids[0].(map[string]any)["provider"])
+}
+
+func TestRoleDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/roles", "", `{"name":"r"}`)
+	assert.Equal(t, "", got["description"])
+}
+
+func TestOrganizationDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/organizations", "", `{"name":"acme"}`)
+	assert.Equal(t, "acme", got["display_name"])
+	_, got, _ = h.do("POST", "/api/v2/organizations", "", `{"name":"b","display_name":"B Co"}`)
+	assert.Equal(t, "B Co", got["display_name"])
+}
+
+func TestClientDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/clients", "", `{"name":"app"}`)
+	assert.Equal(t, []any{}, got["callbacks"])
+	assert.Equal(t, true, got["is_first_party"])
+	assert.Equal(t, "client_secret_post", got["token_endpoint_auth_method"])
+	assert.Equal(t, []any{"authorization_code", "implicit", "refresh_token", "client_credentials"}, got["grant_types"])
+	assert.NotContains(t, got, "app_type")
+}
+
+func TestConnectionDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/connections", "", `{"name":"db","strategy":"auth0"}`)
+	assert.Equal(t, []any{"db"}, got["realms"])
+	assert.Equal(t, []any{}, got["enabled_clients"])
+	assert.Equal(t, map[string]any{}, got["options"])
+	assert.Equal(t, false, got["is_domain_connection"])
+}
+
+func TestResourceServerDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"https://api"}`)
+	assert.Equal(t, "RS256", got["signing_alg"])
+	assert.EqualValues(t, 86400, got["token_lifetime"])
+	assert.EqualValues(t, 7200, got["token_lifetime_for_web"])
+	assert.Equal(t, []any{}, got["scopes"])
+	assert.Equal(t, false, got["allow_offline_access"])
+	assert.Equal(t, false, got["skip_consent_for_verifiable_first_party_clients"])
+}
+
+func TestClientGrantDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/client-grants", "", `{"client_id":"c","audience":"a"}`)
+	assert.Equal(t, []any{}, got["scope"])
+}
+
+func TestInvitationDefaults(t *testing.T) {
+	h := newHarness(t)
+	_, org, _ := h.do("POST", "/api/v2/organizations", "", `{"name":"acme"}`)
+	orgID := org["id"].(string)
+	body := `{"inviter":{"name":"i"},"invitee":{"email":"a@x.io"},"client_id":"c"}`
+	code, got, raw := h.do("POST", "/api/v2/organizations/"+orgID+"/invitations", "", body)
+	require.Less(t, code, 300, string(raw))
+	ticket, _ := got["ticket_id"].(string)
+	assert.NotEmpty(t, ticket)
+	assert.Equal(t, "http://example.com/login?invitation="+ticket+"&organization="+orgID+"&organization_name=acme", got["invitation_url"])
+	assert.Equal(t, fixedNow().UTC().Format(timeFormat), got["created_at"])
+	assert.Equal(t, fixedNow().Add(604800*time.Second).UTC().Format(timeFormat), got["expires_at"])
+
+	_, got, _ = h.do("POST", "/api/v2/organizations/"+orgID+"/invitations", "",
+		`{"inviter":{"name":"i"},"invitee":{"email":"b@x.io"},"client_id":"c","ttl_sec":60}`)
+	assert.Equal(t, fixedNow().Add(time.Minute).UTC().Format(timeFormat), got["expires_at"])
+}
+
+func TestMainTypeResponsesMatchSpec(t *testing.T) {
+	h := newHarness(t)
+	h.do("POST", "/api/v2/connections", "", `{"name":"db","strategy":"auth0"}`)
+	_, org, _ := h.do("POST", "/api/v2/organizations", "", `{"name":"acme"}`)
+	orgID := org["id"].(string)
+	cases := []struct{ path, body, idField, patch string }{
+		{"/api/v2/users", `{"connection":"db","email":"a@x.io","password":"Passw0rd!"}`, "user_id", `{"name":"n"}`},
+		{"/api/v2/roles", `{"name":"r"}`, "id", `{"description":"d"}`},
+		{"/api/v2/organizations", `{"name":"o2"}`, "id", `{"display_name":"d"}`},
+		{"/api/v2/clients", `{"name":"app"}`, "client_id", `{"name":"app2"}`},
+		{"/api/v2/connections", `{"name":"c2","strategy":"auth0"}`, "id", `{"enabled_clients":[]}`},
+		{"/api/v2/resource-servers", `{"identifier":"https://api"}`, "id", `{"name":"x"}`},
+		{"/api/v2/client-grants", `{"client_id":"c","audience":"a"}`, "id", `{"scope":["x"]}`},
+		{"/api/v2/organizations/" + orgID + "/invitations", `{"inviter":{"name":"i"},"invitee":{"email":"a@x.io"},"client_id":"c"}`, "id", ""},
+	}
+	for _, c := range cases {
+		// The harness validates every successful response against the spec.
+		code, got, raw := h.do("POST", c.path, "", c.body)
+		require.Less(t, code, 300, "%s: %s", c.path, raw)
+		item := c.path + "/" + url.PathEscape(got[c.idField].(string))
+		code, _, raw = h.do("GET", item, "", "")
+		require.Equal(t, 200, code, "%s: %s", item, raw)
+		code, _, raw = h.do("GET", c.path, "", "")
+		require.Equal(t, 200, code, "%s: %s", c.path, raw)
+		if c.patch != "" {
+			code, _, raw = h.do("PATCH", item, "", c.patch)
+			require.Less(t, code, 300, "%s: %s", item, raw)
+		}
+	}
+}
+
+func TestSeedDefaultsAreIdempotent(t *testing.T) {
+	e, _ := loadEngine(t)
+	s1 := e.NewStore(fixedNow)
+	require.NoError(t, s1.Load(raw(t, `{
+	  "connections": [{"name":"db","strategy":"auth0"}],
+	  "users": [{"email":"a@x.io","connection":"db"}],
+	  "roles": [{"name":"r"}],
+	  "organizations": [{"id":"org_1","name":"acme"}],
+	  "organizations/org_1/invitations": [{"inviter":{"name":"i"},"invitee":{"email":"c@x.io"},"client_id":"c"}],
+	  "clients": [{"name":"app"}],
+	  "resource-servers": [{"identifier":"https://api"}],
+	  "client-grants": [{"client_id":"c","audience":"a"}]
+	}`)))
+	out1 := s1.Export()
+	users := out1["users"].([]Object)
+	assert.Equal(t, "a@x.io", users[0]["name"])
+	assert.Regexp(t, `^[A-Za-z0-9]{64}$`, out1["clients"].([]Object)[0]["client_secret"])
+
+	b, err := json.Marshal(out1)
+	require.NoError(t, err)
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(b, &m))
+	s2 := e.NewStore(fixedNow)
+	require.NoError(t, s2.Load(m))
+	b2, err := json.Marshal(s2.Export())
+	require.NoError(t, err)
+	assert.JSONEq(t, string(b), string(b2))
 }

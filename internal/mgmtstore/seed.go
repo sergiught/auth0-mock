@@ -580,7 +580,11 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 		return err
 	}
 	mt, _ := s.engine.mainTypeFor(t.route.Collection)
-	fillID(obj, t.route.IDField, mt, t.response)
+	var pobj Object
+	if pc, pid, has := t.parent(); has {
+		pobj, _ = s.get(pc, pid)
+	}
+	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
 	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{})
 	switch {
 	case errors.Is(err, errConflict):

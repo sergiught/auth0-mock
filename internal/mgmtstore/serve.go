@@ -419,7 +419,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	case KindList:
 		s.serveList(w, r, op, coll, status, schema, req)
 	case KindCreate:
-		s.serveCreate(w, route, mt, coll, parent, status, schema, req, obj)
+		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj)
 	case KindRead:
 		o, found := s.get(coll, params[route.IDParam])
 		if !found {
@@ -480,8 +480,13 @@ func newIDFor(prop *openapi3.SchemaRef) string {
 	return id
 }
 
-func (s *Store) serveCreate(w http.ResponseWriter, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
-	fillID(obj, route.IDField, mt, schema)
+func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	pobj, _ := s.get(parent.coll, parent.id)
+	fillID(obj, route.IDField, mt, schema, createCtx{now: s.now(), baseURL: scheme + "://" + r.Host, parent: pobj, store: s})
 	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent)
 	switch {
 	case errors.Is(err, errConflict):
