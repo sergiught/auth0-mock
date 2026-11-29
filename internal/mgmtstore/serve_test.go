@@ -147,7 +147,7 @@ func TestServeConflict409(t *testing.T) {
 	code, body, _ := h.do("POST", "/api/v2/users", "", `{"user_id":"u1","connection":"x"}`)
 	assert.Equal(t, 409, code)
 	assert.Equal(t, "already_exists", body["errorCode"])
-	assert.Equal(t, "An object with id u1 already exists.", body["message"])
+	assert.Equal(t, "An object with id auth0|u1 already exists.", body["message"])
 }
 
 func TestServeSettings(t *testing.T) {

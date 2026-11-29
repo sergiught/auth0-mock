@@ -130,3 +130,10 @@ func jsonField(t *testing.T, body []byte, key string) string {
 	s, _ := m[key].(string)
 	return s
 }
+
+func TestStoreUserCreateMissingConnection(t *testing.T) {
+	e := newStoreEnv(t, true)
+	w := e.do("POST", "/api/v2/users", `{"email":"a@x.io"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "Payload validation error: 'Missing required property: connection'.", jsonField(t, w.Body.Bytes(), "message"))
+}

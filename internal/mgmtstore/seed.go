@@ -513,7 +513,7 @@ func (s *Store) Load(data map[string]json.RawMessage) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.colls, s.settings = scratch.colls, scratch.settings
+	s.colls, s.settings, s.secrets = scratch.colls, scratch.settings, scratch.secrets
 	return nil
 }
 
@@ -585,7 +585,11 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 		pobj, _ = s.get(pc, pid)
 	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
+	pw, hasPW := mt.takeSecret(obj)
 	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules())
+	if err == nil && hasPW {
+		s.setPassword(obj[t.route.IDField].(string), pw)
+	}
 	switch {
 	case errors.Is(err, errConflict):
 		return fmt.Errorf("duplicate id %v", obj[t.route.IDField])

@@ -99,7 +99,9 @@ func TestExportOmitsPassword(t *testing.T) {
 	require.NoError(t, s.Load(raw(t, seedData)))
 	u, ok := s.get("/users", "auth0|u1")
 	require.True(t, ok)
-	assert.Equal(t, "Secret123!", u["password"])
+	assert.NotContains(t, u, "password")
+	pw, _ := s.password("auth0|u1")
+	assert.Equal(t, "Secret123!", pw)
 	for _, item := range s.Export()["users"].([]Object) {
 		assert.NotContains(t, item, "password")
 	}

@@ -67,10 +67,10 @@ func TestMergeShallowAndNullRemoves(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1", "a": 1, "b": Object{"x": 1}}, both)
 	require.NoError(t, err)
 	s.now = func() time.Time { return later }
-	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{}, nil)
+	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{}, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Object{"id": "1", "b": Object{"y": 2}, "created_at": fixedStamp, "updated_at": "2026-02-02T03:04:05.000Z"}, got)
-	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{}, nil)
+	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{}, nil, nil)
 	assert.ErrorIs(t, err, errNotFound)
 }
 

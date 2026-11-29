@@ -37,6 +37,13 @@ type mainType struct {
 	// The defaults func, when set, fills keys a create body or seed object
 	// omits and never overwrites one that is present.
 	defaults func(obj Object, c createCtx)
+	// Required names keys a create body must carry, else 400.
+	required []string
+	// SecretKey names a write-only key kept in the store's secrets, not
+	// in the object.
+	secretKey string
+	// MergeKeys names the top-level keys a PATCH merges one level deep.
+	mergeKeys map[string]bool
 	// Unique lists the rules two objects of this type must not break.
 	unique []uniqueRule
 }
@@ -62,6 +69,14 @@ func (mt *mainType) rules() []uniqueRule {
 		return nil
 	}
 	return mt.unique
+}
+
+// mergeKeysOf returns mt's merge keys; nil mt has none.
+func (mt *mainType) mergeKeysOf() map[string]bool {
+	if mt == nil {
+		return nil
+	}
+	return mt.mergeKeys
 }
 
 // clashes reports whether a and b break the rule.
@@ -118,7 +133,11 @@ var mainTypes = map[string]*mainType{
 			{keys: []string{"email"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
 			{keys: []string{"username"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
 		},
-		newID:        func() string { return "auth0|" + newID() },
+		// The provider prefix is added by userDefaults.
+		newID:        newID,
+		required:     []string{"connection"},
+		secretKey:    "password",
+		mergeKeys:    map[string]bool{"user_metadata": true, "app_metadata": true},
 		defaults:     userDefaults,
 		notFoundMsg:  "The user does not exist.",
 		notFoundCode: "inexistent_user",
@@ -130,8 +149,9 @@ var mainTypes = map[string]*mainType{
 		notFoundMsg: "The role does not exist.",
 	},
 	"/organizations": {
-		unique: []uniqueRule{{keys: []string{"name"}, msg: "An organization with this name already exists."}},
-		newID:  prefixed("org_"),
+		unique:    []uniqueRule{{keys: []string{"name"}, msg: "An organization with this name already exists."}},
+		newID:     prefixed("org_"),
+		mergeKeys: map[string]bool{"metadata": true},
 		defaults: func(obj Object, _ createCtx) {
 			if name, ok := obj["name"]; ok {
 				setDefaults(obj, Object{"display_name": name})
@@ -226,6 +246,12 @@ func userProvider(connection string, s *Store) string {
 
 func userDefaults(obj Object, c createCtx) {
 	def := Object{"email_verified": false, "blocked": false, "logins_count": json.Number("0")}
+	connection, _ := obj["connection"].(string)
+	id, _ := obj["user_id"].(string)
+	if !strings.Contains(id, "|") {
+		id = userProvider(connection, c.store) + "|" + id
+		obj["user_id"] = id
+	}
 	email, _ := obj["email"].(string)
 	email = strings.TrimSpace(email)
 	if email != "" {
@@ -239,8 +265,6 @@ func userDefaults(obj Object, c createCtx) {
 		def["picture"] = "https://s.gravatar.com/avatar/" + hex.EncodeToString(sum[:]) +
 			"?s=480&r=pg&d=" + url.QueryEscape("https://cdn.auth0.com/avatars/"+initials+".png")
 	}
-	id, _ := obj["user_id"].(string)
-	connection, _ := obj["connection"].(string)
 	def["identities"] = []any{map[string]any{
 		"connection": connection,
 		"provider":   userProvider(connection, c.store),
@@ -285,6 +309,29 @@ func fillID(obj Object, idField string, mt *mainType, schema *openapi3.SchemaRef
 	if mt != nil && mt.defaults != nil {
 		mt.defaults(obj, c)
 	}
+}
+
+// takeSecret removes mt's secret key from obj and returns its value.
+func (mt *mainType) takeSecret(obj Object) (string, bool) {
+	if mt == nil || mt.secretKey == "" {
+		return "", false
+	}
+	v, present := obj[mt.secretKey]
+	delete(obj, mt.secretKey)
+	pw, ok := v.(string)
+	return pw, present && ok
+}
+
+// missingRequired returns the first key of mt.required obj lacks.
+func (mt *mainType) missingRequired(obj Object) (string, bool) {
+	if mt != nil {
+		for _, k := range mt.required {
+			if _, ok := obj[k]; !ok {
+				return k, true
+			}
+		}
+	}
+	return "", false
 }
 
 // notFoundFor writes mt's 404, or the generic one when mt is nil.

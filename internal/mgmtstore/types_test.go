@@ -345,3 +345,95 @@ func TestSeedRejectsDuplicates(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "management.roles[1]: Role name already exists")
 }
+
+func TestUserPasswordNeverReturned(t *testing.T) {
+	h := newHarness(t)
+	code, got, raw := h.do("POST", "/api/v2/users", "", `{"connection":"c","email":"a@x.io","password":"Passw0rd!"}`)
+	require.Equal(t, 201, code, string(raw))
+	assert.NotContains(t, string(raw), "password")
+	id, _ := got["user_id"].(string)
+	pw, ok := h.s.password(id)
+	assert.True(t, ok)
+	assert.Equal(t, "Passw0rd!", pw)
+
+	_, _, raw = h.do("GET", "/api/v2/users/"+url.PathEscape(id), "", "")
+	assert.NotContains(t, string(raw), "password")
+	_, _, raw = h.do("GET", "/api/v2/users", "", "")
+	assert.NotContains(t, string(raw), "password")
+	assert.NotContains(t, string(mustJSON(t, h.s.Export())), "password")
+
+	code, _, raw = h.do("PATCH", "/api/v2/users/"+url.PathEscape(id), "", `{"password":"N3w!pass"}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.NotContains(t, string(raw), "password")
+	pw, _ = h.s.password(id)
+	assert.Equal(t, "N3w!pass", pw)
+
+	// A refused write leaves the stored password alone.
+	h.do("POST", "/api/v2/users", "", `{"connection":"c","email":"b@x.io","password":"Other!pass1"}`)
+	code, _, _ = h.do("PATCH", "/api/v2/users/"+url.PathEscape(id), "", `{"email":"b@x.io","password":"Clash!pass1"}`)
+	require.Equal(t, 409, code)
+	pw, _ = h.s.password(id)
+	assert.Equal(t, "N3w!pass", pw)
+
+	code, _, _ = h.do("DELETE", "/api/v2/users/"+url.PathEscape(id), "", "")
+	require.Equal(t, 204, code)
+	_, ok = h.s.password(id)
+	assert.False(t, ok)
+}
+
+func TestUserPasswordSeedAndClear(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(map[string]json.RawMessage{"users": []byte(`[{"user_id":"auth0|s1","connection":"c","email":"s@x.io","password":"Seed!pass1"}]`)}))
+	pw, ok := h.s.password("auth0|s1")
+	assert.True(t, ok)
+	assert.Equal(t, "Seed!pass1", pw)
+	assert.NotContains(t, string(mustJSON(t, h.s.Export())), "password")
+	h.s.Clear()
+	_, ok = h.s.password("auth0|s1")
+	assert.False(t, ok)
+}
+
+func TestUserMetadataMerge(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/users", "", `{"connection":"c","email":"a@x.io","user_metadata":{"a":1,"b":2},"app_metadata":{"a":1,"b":2}}`)
+	p := "/api/v2/users/" + url.PathEscape(got["user_id"].(string))
+	code, got, raw := h.do("PATCH", p, "", `{"user_metadata":{"b":null,"c":3},"app_metadata":{"b":null,"c":3}}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, map[string]any{"a": float64(1), "c": float64(3)}, got["user_metadata"])
+	assert.Equal(t, map[string]any{"a": float64(1), "c": float64(3)}, got["app_metadata"])
+	code, got, raw = h.do("PATCH", p, "", `{"user_metadata":null}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.NotContains(t, got, "user_metadata")
+	assert.Contains(t, got, "app_metadata")
+}
+
+// Organization metadata merges like a user's: the spec's metadata values
+// are nullable, which is how a key is removed.
+func TestOrganizationMetadataPatch(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/organizations", "", `{"name":"acme","metadata":{"a":"1","b":"2"}}`)
+	code, got, raw := h.do("PATCH", "/api/v2/organizations/"+got["id"].(string), "", `{"metadata":{"b":null,"c":"3"}}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, map[string]any{"a": "1", "c": "3"}, got["metadata"])
+}
+
+func TestUserCreateRules(t *testing.T) {
+	h := newHarness(t)
+	_, got, _ := h.do("POST", "/api/v2/users", "", `{"connection":"c","email":"a@x.io","user_id":"alice"}`)
+	assert.Equal(t, "auth0|alice", got["user_id"])
+	_, got, _ = h.do("POST", "/api/v2/users", "", `{"connection":"c","email":"b@x.io","user_id":"auth0|bob"}`)
+	assert.Equal(t, "auth0|bob", got["user_id"])
+
+	code, got, _ := h.do("POST", "/api/v2/users", "", `{"email":"n@x.io"}`)
+	assert.Equal(t, 400, code)
+	assert.Equal(t, "Payload validation error: 'Missing required property: connection'.", got["message"])
+
+	h.do("POST", "/api/v2/connections", "", `{"name":"g","strategy":"google-oauth2"}`)
+	_, got, _ = h.do("POST", "/api/v2/users", "", `{"connection":"g","email":"g@x.io","user_id":"123"}`)
+	assert.Equal(t, "google-oauth2|123", got["user_id"])
+	ids := got["identities"].([]any)[0].(map[string]any)
+	assert.Equal(t, "google-oauth2", ids["provider"])
+	assert.Equal(t, "123", ids["user_id"])
+	_, got, _ = h.do("POST", "/api/v2/users", "", `{"connection":"g","email":"h@x.io"}`)
+	assert.Regexp(t, `^google-oauth2\|[0-9a-f]{24}$`, got["user_id"])
+}

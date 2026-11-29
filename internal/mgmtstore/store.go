@@ -42,6 +42,9 @@ type Store struct {
 	max      int
 	colls    map[string]*collection
 	settings map[string]Object
+	// Secrets holds write-only values, user id to password, kept
+	// outside the stored objects so no read path can return them.
+	secrets map[string]string
 }
 
 // NewStore returns an empty store that stamps times from now.
@@ -52,6 +55,7 @@ func (e *Engine) NewStore(now func() time.Time) *Store {
 		max:      MaxObjects,
 		colls:    map[string]*collection{},
 		settings: map[string]Object{},
+		secrets:  map[string]string{},
 	}
 }
 
@@ -61,6 +65,22 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	s.colls = map[string]*collection{}
 	s.settings = map[string]Object{}
+	s.secrets = map[string]string{}
+}
+
+// password returns the write-only password stored for user userID.
+func (s *Store) password(userID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pw, ok := s.secrets[userID]
+	return pw, ok
+}
+
+// setPassword stores user userID's password.
+func (s *Store) setPassword(userID, pw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.secrets[userID] = pw
 }
 
 func (s *Store) stamp() string { return s.now().UTC().Format(timeFormat) }
@@ -204,7 +224,33 @@ func (s *Store) listWindow(coll string, win func(n int) (start, end int)) (int, 
 	return len(c.order), out
 }
 
-func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas, unique []uniqueRule) (Object, error) {
+// patchKey applies one PATCH key to o. A key in mergeKeys whose old and new
+// values are both objects merges one level deep, a null inside removing that
+// entry; anything else replaces the value, null removing the key.
+func patchKey(o Object, k string, v any, ws writeSchemas, mergeKeys map[string]bool) {
+	if v == nil {
+		delete(o, k)
+		return
+	}
+	if nv, ok := v.(map[string]any); ok && mergeKeys[k] {
+		merged := Object{}
+		if old, ok := o[k].(map[string]any); ok {
+			merged = copyObject(old)
+		}
+		for ik, iv := range nv {
+			if iv == nil {
+				delete(merged, ik)
+			} else {
+				merged[ik] = deepCopy(iv)
+			}
+		}
+		o[k] = merged
+		return
+	}
+	o[k] = deepCopy(ws.carry(k, o[k], v))
+}
+
+func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas, unique []uniqueRule, mergeKeys map[string]bool) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -216,11 +262,7 @@ func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws write
 		if k == idField || k == "created_at" {
 			continue
 		}
-		if v == nil {
-			delete(o, k)
-			continue
-		}
-		o[k] = deepCopy(ws.carry(k, o[k], v))
+		patchKey(o, k, v, ws, mergeKeys)
 	}
 	if st.updated {
 		o["updated_at"] = s.stamp()
@@ -270,6 +312,9 @@ func (s *Store) remove(coll, id string) bool {
 		return false
 	}
 	delete(c.objs, id)
+	if coll == "/users" {
+		delete(s.secrets, id)
+	}
 	for i, x := range c.order {
 		if x == id {
 			c.order = append(c.order[:i], c.order[i+1:]...)

@@ -309,8 +309,11 @@ func decodeJSON(data []byte, v any) error {
 // current item or settings for a merge, the body itself otherwise.
 func (s *Store) prospective(route Route, coll, id string, obj Object, ws writeSchemas) Object {
 	var cur Object
+	var mergeKeys map[string]bool
 	switch route.Kind {
 	case KindMerge:
+		mt, _ := s.engine.mainTypeFor(route.Collection)
+		mergeKeys = mt.mergeKeysOf()
 		o, found := s.get(coll, id)
 		if !found {
 			return obj
@@ -329,30 +332,35 @@ func (s *Store) prospective(route Route, coll, id string, obj Object, ws writeSc
 		if route.Kind == KindMerge && (k == route.IDField || k == "created_at") {
 			continue
 		}
-		if v == nil {
-			delete(cur, k)
-			continue
-		}
-		cur[k] = ws.carry(k, cur[k], v)
+		patchKey(cur, k, v, ws, mergeKeys)
 	}
 	return cur
 }
 
 // decodeWrite decodes a write body and checks the state it would store.
-// A failure returns the message for the 400 response.
-func (s *Store) decodeWrite(r *http.Request, op spec.Operation, body []byte, route Route, coll, id string) (Object, string) {
+// The type's secret, if the body carries one, is taken out of the object
+// first so nothing stores it; it is returned for the caller to apply once
+// the write succeeds. A failure returns the message for the 400 response.
+func (s *Store) decodeWrite(r *http.Request, op spec.Operation, body []byte, route Route, coll, id string, mt *mainType) (Object, *string, string) {
 	obj, ok := decodeBody(r, op, body)
 	if !ok {
-		return nil, notObjectMsg
+		return nil, nil, notObjectMsg
+	}
+	if k, missing := mt.missingRequired(obj); missing && route.Kind == KindCreate {
+		return nil, nil, "Payload validation error: 'Missing required property: " + k + "'."
+	}
+	var secret *string
+	if pw, ok := mt.takeSecret(obj); ok {
+		secret = &pw
 	}
 	req, resp, read := s.engine.schemas(route.Collection)
 	if read == nil {
 		read = resp
 	}
 	if err := s.checkWrite(route, coll, id, obj, req, read); err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
-	return obj, ""
+	return obj, secret, ""
 }
 
 // checkWrite validates the state a write would store against the read
@@ -407,9 +415,10 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	coll := fill(route.Collection, params)
 	req, resp, read := s.engine.schemas(route.Collection)
 	var obj Object
+	var secret *string
 	if writesBody(route.Kind) {
 		var msg string
-		if obj, msg = s.decodeWrite(r, op, body, route, coll, params[route.IDParam]); msg != "" {
+		if obj, secret, msg = s.decodeWrite(r, op, body, route, coll, params[route.IDParam], mt); msg != "" {
 			badBody(w, msg)
 			return
 		}
@@ -419,7 +428,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	case KindList:
 		s.serveList(w, r, op, coll, status, schema, req)
 	case KindCreate:
-		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj)
+		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj, secret)
 	case KindRead:
 		o, found := s.get(coll, params[route.IDParam])
 		if !found {
@@ -428,7 +437,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
 	case KindMerge, KindReplace:
-		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, updateStamp(read, resp))
+		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, secret, updateStamp(read, resp))
 	case KindDelete:
 		id := params[route.IDParam]
 		o, found := s.get(coll, id)
@@ -480,7 +489,7 @@ func newIDFor(prop *openapi3.SchemaRef) string {
 	return id
 }
 
-func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
+func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object, secret *string) {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -502,17 +511,20 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	case err != nil:
 		httperr.WriteMgmt(w, http.StatusInternalServerError, "Internal Server Error", err.Error(), "internal")
 	default:
+		if secret != nil {
+			s.setPassword(created[route.IDField].(string), *secret)
+		}
 		writeJSON(w, status, schema, project(created, schema, req))
 	}
 }
 
-func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, st stamp) {
+func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, secret *string, st stamp) {
 	var (
 		out Object
 		err error
 	)
 	if route.Kind == KindMerge {
-		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules())
+		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules(), mt.mergeKeysOf())
 	} else {
 		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules())
 	}
@@ -524,6 +536,9 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 	if err != nil {
 		notFoundFor(w, mt)
 		return
+	}
+	if secret != nil {
+		s.setPassword(id, *secret)
 	}
 	writeJSON(w, status, schema, project(out, schema, req))
 }
