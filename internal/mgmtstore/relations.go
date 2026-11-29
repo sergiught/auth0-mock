@@ -677,7 +677,9 @@ func (s *Store) describePermission(item Object, rsi, name string) {
 // effectivePermissions returns the permission names userID holds directly and
 // through roles, deduplicated in first-seen order and, when audience is not
 // empty, only those on that resource server. A non-empty orgID adds the
-// permissions of the user's roles in that organization.
+// permissions of the user's roles in that organization. It counts those org
+// roles without checking membership: callers that issue tokens must check
+// isMember before passing orgID.
 func (s *Store) effectivePermissions(userID, audience, orgID string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
