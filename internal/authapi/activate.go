@@ -136,7 +136,7 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
-	gen := a.Token.generation(subject)
+	gen := a.Token.loginGen(subject, stored)
 	a.Token.recordStoredLogin(r, stored)
 	a.startSession(w, r, subject, stored != nil, now, gen)
 	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, gen, now)

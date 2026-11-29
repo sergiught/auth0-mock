@@ -341,7 +341,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	gen := h.generation(subject)
+	gen := h.loginGen(subject, stored)
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Stored: stored != nil, Gen: gen,
 	}) {
@@ -689,7 +689,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 	if !ok {
 		return
 	}
-	gen := h.generation(subject)
+	gen := h.loginGen(subject, stored)
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Stored: stored != nil, Gen: gen,
 	}) {

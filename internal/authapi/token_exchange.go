@@ -104,10 +104,10 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	org := h.orgFor(req.Organization)
 	// A subject that names a stored user is held to the same checks as a
 	// stored login: not blocked, member of the organization.
-	if h.refuseRetained(w, subject, 0, org.ID, "") {
+	gen := h.generation(subject)
+	if h.refuseRetained(w, subject, gen, org.ID, errWrongCredentials) {
 		return
 	}
-	gen := h.generation(subject)
 	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
 	org.addClaims(base)
 	access, err := h.mintAccess(jwks.MintOpts{

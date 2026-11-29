@@ -16,6 +16,9 @@ type LoginUser struct {
 	Profile     map[string]any
 	HasPassword bool
 	Blocked     bool
+	// Gen is the user's generation, read in the same critical section as the
+	// rest of the snapshot. It is never 0.
+	Gen uint64
 }
 
 var loginProfileKeys = []string{"email", "email_verified", "name", "nickname", "picture", "updated_at"}
@@ -24,12 +27,39 @@ var loginProfileKeys = []string{"email", "email_verified", "name", "nickname", "
 // username, equals login, ignoring case and surrounding space. An email match
 // wins over a username match. A nil store finds nothing.
 func (s *Store) FindLoginUser(connection, login string) (LoginUser, bool) {
-	login = strings.TrimSpace(login)
-	if s == nil || login == "" {
+	if s == nil {
 		return LoginUser{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.findLoginUserLocked(connection, login)
+}
+
+// AuthenticateLogin finds the login user as FindLoginUser does and checks
+// password against the user's stored one, all under one lock, so the snapshot
+// returned (generation included) is of the very user whose password was
+// checked. The result is true for passwordOK when the user has no password or the password
+// matches.
+func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUser, found, passwordOK bool) {
+	if s == nil {
+		return LoginUser{}, false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, found = s.findLoginUserLocked(connection, login)
+	if !found {
+		return LoginUser{}, false, false
+	}
+	stored, has := s.secrets[u.UserID]
+	return u, true, !has || subtle.ConstantTimeCompare([]byte(stored), []byte(password)) == 1
+}
+
+// findLoginUserLocked is FindLoginUser with s.mu held.
+func (s *Store) findLoginUserLocked(connection, login string) (LoginUser, bool) {
+	login = strings.TrimSpace(login)
+	if login == "" {
+		return LoginUser{}, false
+	}
 	c := s.colls["/users"]
 	if c == nil {
 		return LoginUser{}, false
@@ -73,6 +103,7 @@ func (s *Store) loginUser(id string, o Object) LoginUser {
 	}
 	_, u.HasPassword = s.secrets[id]
 	u.Blocked, _ = o["blocked"].(bool)
+	u.Gen = s.gens[id]
 	return u
 }
 
@@ -195,8 +226,7 @@ func (s *Store) SignupUser(fields map[string]any) (string, error) {
 	return id, nil
 }
 
-// Organization finds a stored organization by id, when idOrName starts with
-// org_, or else by name, ignoring case and surrounding space as the store's
+// Organization finds a stored organization by exact id, or else by name, ignoring case and surrounding space as the store's
 // name uniqueness rule does. A nil store finds none.
 func (s *Store) Organization(idOrName string) (id, name string, found bool) {
 	idOrName = strings.TrimSpace(idOrName)
@@ -209,11 +239,8 @@ func (s *Store) Organization(idOrName string) (id, name string, found bool) {
 	if c == nil {
 		return "", "", false
 	}
-	if strings.HasPrefix(idOrName, "org_") {
-		o := c.objs[idOrName]
-		if o == nil {
-			return "", "", false
-		}
+	// An exact id wins; anything else, an org_ name included, is a name.
+	if o := c.objs[idOrName]; o != nil {
 		name, _ = o["name"].(string)
 		return idOrName, name, true
 	}

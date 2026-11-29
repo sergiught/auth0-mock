@@ -16,17 +16,34 @@ import (
 // login goes on as it would without a store. A stored user with a password
 // needs that exact password; one without accepts any. A blocked user fails.
 func (h *TokenHandler) storedLogin(connection, login, password string) (u mgmtstore.LoginUser, found bool, failure *authFailure) {
-	u, found = h.Mgmt.FindLoginUser(connection, login)
+	u, found, passwordOK := h.Mgmt.AuthenticateLogin(connection, login, password)
 	if !found {
 		return u, false, nil
 	}
-	if u.HasPassword && !h.Mgmt.CheckPassword(u.UserID, password) {
+	afterStoredLogin()
+	if !passwordOK || u.Gen == 0 {
 		return u, true, &authFailure{http.StatusForbidden, "invalid_grant", "Wrong email or password."}
 	}
 	if u.Blocked {
 		return u, true, &authFailure{http.StatusUnauthorized, "unauthorized", blockedText}
 	}
 	return u, true, nil
+}
+
+// afterStoredLogin runs once a stored user has been found and the password
+// checked, before the login goes on. It does nothing; tests replace it to
+// change the store at that point.
+var afterStoredLogin = func() {}
+
+// loginGen is the generation a login of subject is minted at: the one read
+// with the stored user's password check when the login passed it, so the two
+// cannot name different users; otherwise the subject's, which is 0 unless it
+// names a stored user.
+func (h *TokenHandler) loginGen(subject string, stored *mgmtstore.LoginUser) uint64 {
+	if stored != nil {
+		return stored.Gen
+	}
+	return h.generation(subject)
 }
 
 // blockedText is the description of the refusal of a blocked user.
