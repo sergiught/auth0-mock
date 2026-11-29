@@ -58,6 +58,8 @@ type uniqueRule struct {
 	// Scope, when set, limits the rule to objects it maps to the same value.
 	scope     func(o Object) string
 	msg, code string
+	// Exact compares values case-sensitively, as Auth0 does for identifiers.
+	exact bool
 }
 
 // uniqueErr wraps errUnique and names the rule broken.
@@ -90,7 +92,7 @@ func (r *uniqueRule) clashes(a, b Object) bool {
 	for _, k := range r.keys {
 		x, okx := a[k].(string)
 		y, oky := b[k].(string)
-		if !okx || !oky || !strings.EqualFold(x, y) {
+		if !okx || !oky || (x != y && (r.exact || !strings.EqualFold(x, y))) {
 			return false
 		}
 	}
@@ -208,7 +210,7 @@ var mainTypes = map[string]*mainType{
 	"/resource-servers": {
 		// The auth0_resource_server_scopes resource reads GET /resource-servers/<identifier>.
 		altKey: "identifier",
-		unique: []uniqueRule{{keys: []string{"identifier"}, msg: "A resource server with the same identifier already exists."}},
+		unique: []uniqueRule{{keys: []string{"identifier"}, exact: true, msg: "A resource server with the same identifier already exists."}},
 		newID:  newID,
 		defaults: func(obj Object, _ createCtx) {
 			setDefaults(obj, Object{
@@ -221,7 +223,7 @@ var mainTypes = map[string]*mainType{
 		notFoundCode: "inexistent_resource_server",
 	},
 	"/client-grants": {
-		unique:       []uniqueRule{{keys: []string{"client_id", "audience"}, msg: "A client grant for this client and audience already exists"}},
+		unique:       []uniqueRule{{keys: []string{"client_id", "audience"}, exact: true, msg: "A client grant for this client and audience already exists"}},
 		newID:        prefixed("cgr_"),
 		defaults:     func(obj Object, _ createCtx) { setDefaults(obj, Object{"scope": []any{}}) },
 		notFoundMsg:  "The grant does not exist.",

@@ -202,3 +202,60 @@ func TestStoreOversizedUserWriteHidesPassword(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "s3cret-pw")
 	assert.NotContains(t, logs.String(), "s3cret-pw")
 }
+
+// A user write the bearer or scope check rejects must not leave its password
+// in the journal entry or the debug log either.
+func TestStoreAuthRejectedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	s, v := loadSpec(t)
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
+	require.NoError(t, err)
+	j := journal.New(50)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	log := zerolog.New(&logs).Level(zerolog.DebugLevel)
+	require.NoError(t, Mount(MountOpts{Router: r, Spec: s, Validator: v, Store: matches.NewStore(), Keys: ks, Log: log,
+		Strict: true, RequireScopes: true, Mgmt: mgmtstore.NewEngine(s, v).NewStore(time.Now)}))
+	narrow, err := ks.Mint(jwks.MintOpts{Subject: "a@clients", Audience: []string{"a"}, Scope: "read:other", TTL: time.Hour})
+	require.NoError(t, err)
+
+	for name, auth := range map[string]string{"no token": "", "wrong scope": "Bearer " + narrow} {
+		req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(`{"connection":"c","email":"a@x.io","password":"s3cret-pw"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Contains(t, []int{401, 403}, w.Code, name)
+	}
+	entries := j.List(journal.Filter{})
+	require.Len(t, entries, 2)
+	for _, e := range entries {
+		assert.NotContains(t, string(e.Body), "s3cret-pw")
+	}
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}
+
+// A password sent to a user path the store does not serve (a trailing slash,
+// another case, an encoded path, a method the path lacks) or in the query
+// must not reach the journal while the store is on.
+func TestStoreUnroutedUserWriteHidesPassword(t *testing.T) {
+	e := newStoreEnv(t, true)
+	body := `{"connection":"c","password":"s3cret-pw"}`
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/v2/users/"},
+		{"POST", "/api/v2/Users"},
+		{"POST", "/api/v2/%75sers"},
+		{"PUT", "/api/v2/users"},
+		{"POST", "/api/v2/users?password=s3cret-pw"},
+	} {
+		e.do(c.method, c.path, body)
+	}
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 5)
+	for _, en := range entries {
+		assert.NotContains(t, string(en.Body), "s3cret-pw", en.Path)
+		assert.NotContains(t, en.Query.Encode(), "s3cret-pw", en.Path)
+	}
+}

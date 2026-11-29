@@ -285,10 +285,10 @@ func TestUniqueness(t *testing.T) {
 		{"connection name", "/api/v2/connections", `{"name":"gh","strategy":"github"}`, `{"name":"GH","strategy":"github"}`,
 			`{"name":"gl","strategy":"github"}`, `{"name":"gh"}`, 409, 201, "A connection with the same name already exists", ""},
 		{"resource server identifier", "/api/v2/resource-servers",
-			`{"identifier":"https://api.a"}`, `{"identifier":"https://API.a"}`, `{"identifier":"https://api.c"}`,
+			`{"identifier":"https://api.a"}`, `{"identifier":"https://api.a"}`, `{"identifier":"https://api.c"}`,
 			`{"identifier":"https://api.a"}`, 409, 201, "A resource server with the same identifier already exists.", ""},
 		{"client grant", "/api/v2/client-grants",
-			`{"client_id":"c1","audience":"a1","scope":[]}`, `{"client_id":"C1","audience":"A1","scope":[]}`,
+			`{"client_id":"c1","audience":"a1","scope":[]}`, `{"client_id":"c1","audience":"a1","scope":[]}`,
 			`{"client_id":"c2","audience":"a1","scope":[]}`, `{"client_id":"c1"}`, 409, 201,
 			"A client grant for this client and audience already exists", ""},
 	}
@@ -504,4 +504,36 @@ func TestResourceServerIDWinsOverIdentifier(t *testing.T) {
 	code, got, _ := h.do("GET", "/api/v2/resource-servers/"+aID, "", "")
 	require.Equal(t, 200, code)
 	assert.Equal(t, aID, got["id"])
+}
+
+// Client ids, audiences and API identifiers are case-sensitive in Auth0.
+func TestGrantAndResourceServerIdentityIsCaseSensitive(t *testing.T) {
+	h := newHarness(t)
+	post := func(path, body string) int {
+		code, _, _ := h.do("POST", path, "", body)
+		return code
+	}
+	g := "/api/v2/client-grants"
+	assert.Equal(t, 201, post(g, `{"client_id":"abc","audience":"https://API.example/"}`))
+	assert.Equal(t, 201, post(g, `{"client_id":"abc","audience":"https://api.example/"}`))
+	assert.Equal(t, 409, post(g, `{"client_id":"abc","audience":"https://api.example/"}`))
+	assert.Equal(t, 201, post(g, `{"client_id":"ABC","audience":"https://other"}`))
+	assert.Equal(t, 201, post(g, `{"client_id":"abc","audience":"https://other"}`))
+	assert.Equal(t, 409, post(g, `{"client_id":"abc","audience":"https://other"}`))
+
+	r := "/api/v2/resource-servers"
+	assert.Equal(t, 201, post(r, `{"identifier":"https://X/"}`))
+	assert.Equal(t, 201, post(r, `{"identifier":"https://x/"}`))
+	assert.Equal(t, 409, post(r, `{"identifier":"https://x/"}`))
+}
+
+// A seed holding grants that differ only by case loads, as POST accepts them.
+func TestLoadGrantsDifferingByCase(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{
+		"client-grants": [{"client_id":"abc","audience":"https://A"},{"client_id":"abc","audience":"https://a"}],
+		"resource-servers": [{"identifier":"https://X"},{"identifier":"https://x"}]}`)))
+	assert.Len(t, s.list("/client-grants"), 2)
+	assert.Len(t, s.list("/resource-servers"), 2)
 }

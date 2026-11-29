@@ -1,6 +1,8 @@
 package mgmtstore
 
 import (
+	"encoding/json"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -26,10 +28,11 @@ type (
 	termQ struct {
 		field, value   string
 		prefix, suffix bool
+		num            *big.Rat // Set for a plain numeric term, matched by value.
 	}
 	rangeQ struct {
-		field, lo, hi  string // "*" leaves a bound open.
-		loIncl, hiIncl bool
+		field  string
+		lo, hi bound
 	}
 	existsQ struct{ field string }
 	// AnyQ is a bare term: it matches any top-level string field.
@@ -77,6 +80,14 @@ func (q anyQ) match(o Object) bool {
 func (q termQ) match(o Object) bool {
 	want := strings.ToLower(q.value)
 	for _, v := range lookup(o, q.field) {
+		if q.num != nil {
+			if r, ok := ratOf(v); ok {
+				if r.Cmp(q.num) == 0 {
+					return true
+				}
+				continue
+			}
+		}
 		got, ok := scalarString(v)
 		if !ok {
 			continue
@@ -102,46 +113,108 @@ func (q termQ) match(o Object) bool {
 
 func (q rangeQ) match(o Object) bool {
 	for _, v := range lookup(o, q.field) {
-		if q.lo != "*" && !boundOK(v, q.lo, q.loIncl, false) {
-			continue
+		if q.lo.ok(v, false) && q.hi.ok(v, true) {
+			return true
 		}
-		if q.hi != "*" && !boundOK(v, q.hi, q.hiIncl, true) {
-			continue
-		}
-		return true
 	}
 	return false
 }
 
-// boundOK reports whether v satisfies one range bound. A date-only bound
-// stands for the whole day: an inclusive upper bound runs to the end of that
-// day, an exclusive lower bound starts after it.
-func boundOK(v any, bound string, incl, upper bool) bool {
-	if s, ok := v.(string); ok && dateOnly(bound) {
-		if vt, ok := parseDate(s); ok {
-			bt, _ := parseDate(bound)
-			if upper == incl { // Inclusive upper or exclusive lower: next midnight.
-				bt = bt.AddDate(0, 0, 1)
-			}
-			if upper {
-				return vt.Before(bt)
-			}
-			return !vt.Before(bt)
-		}
-	}
-	c, ok := cmpBound(v, bound)
-	if !ok {
-		return false
-	}
-	if upper {
-		return c < 0 || (c == 0 && incl)
-	}
-	return c > 0 || (c == 0 && incl)
+// bound is one pre-parsed range bound: matching only compares.
+type bound struct {
+	open bool // The `*` bound, which accepts everything.
+	incl bool
+	kind int // BoundNum, boundDate or boundStr.
+	num  *big.Rat
+	t    time.Time
+	next time.Time // For a date-only bound, midnight of the following day.
+	day  bool      // The bound is a date without a time: it stands for the whole day.
+	str  string    // Lower-cased.
 }
 
-func dateOnly(s string) bool {
-	_, err := time.Parse("2006-01-02", s)
-	return err == nil
+const (
+	boundNum = iota
+	boundDate
+	boundStr
+)
+
+// newBound parses a bound once. A numeric bound is exact within the number
+// limits; a date-only bound stands for the whole day.
+func newBound(s string, incl bool) (bound, error) {
+	b := bound{incl: incl}
+	r, isNum, tooBig := parseNumberLit(s)
+	switch {
+	case tooBig:
+		return b, &querySyntaxErr{"number out of range"}
+	case isNum:
+		b.kind, b.num = boundNum, r
+	default:
+		if t, ok := parseDate(s); ok {
+			b.kind, b.t = boundDate, t
+			if _, err := time.Parse("2006-01-02", s); err == nil {
+				b.day, b.next = true, t.AddDate(0, 0, 1)
+			}
+		} else {
+			b.kind, b.str = boundStr, strings.ToLower(s)
+		}
+	}
+	return b, nil
+}
+
+// ok reports whether v satisfies the bound, as the lower bound or, with
+// upper, as the upper bound. A numeric bound matches numbers and numeric
+// strings, a date bound valid date strings and a string bound strings;
+// anything else is a non-match.
+func (b bound) ok(v any, upper bool) bool {
+	if b.open {
+		return true
+	}
+	c, decided, ok := b.compare(v, upper)
+	if decided {
+		return ok
+	}
+	if upper {
+		return c < 0 || (c == 0 && b.incl)
+	}
+	return c > 0 || (c == 0 && b.incl)
+}
+
+// compare orders v against the bound. Decided is true when the answer is
+// already final (ok), as for a type mismatch or a whole-day date bound.
+func (b bound) compare(v any, upper bool) (c int, decided, ok bool) {
+	switch b.kind {
+	case boundNum:
+		vn, isNum := ratOf(v)
+		if s, isStr := v.(string); isStr {
+			vn, isNum = parseRat(s)
+		}
+		if !isNum {
+			return 0, true, false
+		}
+		return vn.Cmp(b.num), false, false
+	case boundDate:
+		s, isStr := v.(string)
+		vt, isDate := parseDate(s)
+		if !isStr || !isDate {
+			return 0, true, false
+		}
+		if b.day {
+			bt := b.t
+			if upper == b.incl { // Inclusive upper or exclusive lower: next midnight.
+				bt = b.next
+			}
+			if upper {
+				return 0, true, vt.Before(bt)
+			}
+			return 0, true, !vt.Before(bt)
+		}
+		return vt.Compare(b.t), false, false
+	}
+	s, isStr := v.(string)
+	if !isStr {
+		return 0, true, false
+	}
+	return strings.Compare(strings.ToLower(s), b.str), false, false
 }
 
 // lookup walks a dotted path through nested maps; arrays are flattened, so
@@ -181,6 +254,9 @@ func scalarString(v any) (string, bool) {
 	case bool:
 		return strconv.FormatBool(t), true
 	}
+	if n, ok := v.(json.Number); ok {
+		return n.String(), true
+	}
 	if f, ok := numberOf(v); ok {
 		return strconv.FormatFloat(f, 'f', -1, 64), true
 	}
@@ -194,28 +270,6 @@ func parseDate(s string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-// cmpBound compares a stored value with a range bound via compareValues.
-// Numeric strings on either side count as numbers.
-func cmpBound(v any, bound string) (int, bool) {
-	switch v.(type) {
-	case string, bool:
-	default:
-		if _, ok := numberOf(v); !ok {
-			return 0, false
-		}
-	}
-	return compareValues(numericOrString(v), numericOrString(bound)), true
-}
-
-func numericOrString(v any) any {
-	if s, ok := v.(string); ok {
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			return f
-		}
-	}
-	return v
 }
 
 // parseQuery parses a subset of Auth0's user search syntax. Precedence: NOT,
@@ -263,11 +317,20 @@ func (p *qparser) peekOp() string {
 	p.skipSpace()
 	rest := p.s[p.pos:]
 	for _, op := range []string{"AND", "OR", "NOT"} {
-		if strings.HasPrefix(rest, op) && (len(rest) == len(op) || strings.ContainsRune(" \t\n\r(", rune(rest[len(op)]))) {
+		if strings.HasPrefix(rest, op) && (len(rest) == len(op) || strings.ContainsRune(" \t\n\r()", rune(rest[len(op)]))) {
 			return op
 		}
 	}
 	return ""
+}
+
+// needOperand rejects an operator that is followed by a closing bracket.
+func (p *qparser) needOperand() error {
+	p.skipSpace()
+	if p.pos < len(p.s) && p.s[p.pos] == ')' {
+		return &querySyntaxErr{"operator without operand"}
+	}
+	return nil
 }
 
 func (p *qparser) parseOr() (query, error) {
@@ -278,6 +341,9 @@ func (p *qparser) parseOr() (query, error) {
 	parts := orQ{first}
 	for p.peekOp() == "OR" {
 		p.pos += 2
+		if err := p.needOperand(); err != nil {
+			return nil, err
+		}
 		next, err := p.parseAnd()
 		if err != nil {
 			return nil, err
@@ -303,6 +369,9 @@ func (p *qparser) parseAnd() (query, error) {
 		}
 		if op == "AND" {
 			p.pos += 3
+			if err := p.needOperand(); err != nil {
+				return nil, err
+			}
 		}
 		next, err := p.parseNot()
 		if err != nil {
@@ -324,6 +393,9 @@ func (p *qparser) parseNot() (query, error) {
 		}
 		defer p.leave()
 		p.pos += 3
+		if err := p.needOperand(); err != nil {
+			return nil, err
+		}
 		q, err := p.parseNot()
 		if err != nil {
 			return nil, err
@@ -394,12 +466,11 @@ func (p *qparser) scanWord() (string, error) {
 			}
 			p.pos += end + 2
 		case '[', '{':
-			closer := "]}"
-			end := strings.IndexAny(p.s[p.pos+1:], closer)
-			if end < 0 {
-				return "", &querySyntaxErr{"unbalanced bracket"}
+			end, _, err := scanRange(p.s[p.pos:])
+			if err != nil {
+				return "", err
 			}
-			p.pos += end + 2
+			p.pos += end + 1
 		default:
 			p.pos++
 		}
@@ -424,16 +495,13 @@ func parseClause(word string) (query, error) {
 	}
 	field, val, found := strings.Cut(word, ":")
 	if !found || word[0] == '"' {
-		if err := checkValue(word); err != nil {
-			return nil, err
-		}
-		if strings.ContainsRune(word, '*') {
-			return nil, &querySyntaxErr{"wildcard in a bare term"}
-		}
-		return anyQ{unquote(word)}, nil
+		return parseBare(word)
 	}
 	if field == "" {
 		return nil, &querySyntaxErr{"empty field name"}
+	}
+	if err := checkField(field); err != nil {
+		return nil, err
 	}
 	if val == "" {
 		return nil, &querySyntaxErr{"empty value"}
@@ -442,18 +510,56 @@ func parseClause(word string) (query, error) {
 		return nil, &querySyntaxErr{"field grouping"}
 	}
 	if field == "_exists_" {
-		return existsQ{val}, nil
+		return parseExists(val)
 	}
 	if val[0] == '[' || val[0] == '{' {
 		return parseRange(field, val)
 	}
 	if val[0] == '"' {
-		if len(val) < 2 || val[len(val)-1] != '"' {
-			return nil, &querySyntaxErr{"unbalanced quote"}
-		}
-		return termQ{field: field, value: val[1 : len(val)-1]}, nil
+		return parsePhrase(field, val)
 	}
 	return parseTerm(field, val)
+}
+
+// parseBare parses a clause without a field: a bare term or phrase.
+func parseBare(word string) (query, error) {
+	if err := checkValue(word); err != nil {
+		return nil, err
+	}
+	if word[0] != '"' && strings.ContainsRune(word, '*') {
+		return nil, &querySyntaxErr{"wildcard in a bare term"}
+	}
+	return anyQ{unquote(word)}, nil
+}
+
+// parseExists parses the operand of _exists_. A quoted operand is a literal
+// field name with its quotes removed, so it behaves like the unquoted form.
+func parseExists(val string) (query, error) {
+	if val[0] != '"' {
+		if err := checkField(val); err != nil {
+			return nil, err
+		}
+		return existsQ{val}, nil
+	}
+	if err := checkValue(val); err != nil {
+		return nil, err
+	}
+	name := unquote(val)
+	if name == "" {
+		return nil, &querySyntaxErr{"empty value"}
+	}
+	return existsQ{name}, nil
+}
+
+func parsePhrase(field, val string) (query, error) {
+	end := strings.IndexByte(val[1:], '"')
+	if end < 0 {
+		return nil, &querySyntaxErr{"unbalanced quote"}
+	}
+	if err := phraseTail(val[end+2:]); err != nil {
+		return nil, err
+	}
+	return termQ{field: field, value: val[1 : end+1]}, nil
 }
 
 func parseTerm(field, val string) (query, error) {
@@ -472,6 +578,15 @@ func parseTerm(field, val string) (query, error) {
 	if strings.ContainsRune(t.value, '*') {
 		return nil, &querySyntaxErr{"wildcard inside a term"}
 	}
+	if !t.prefix && !t.suffix {
+		r, isNum, tooBig := parseNumberLit(t.value)
+		if tooBig {
+			return nil, &querySyntaxErr{"number out of range"}
+		}
+		if isNum {
+			t.num = r
+		}
+	}
 	return t, nil
 }
 
@@ -485,9 +600,15 @@ func unquote(s string) string {
 // checkValue rejects Lucene constructs the mock does not implement.
 func checkValue(v string) error {
 	if len(v) >= 2 && v[0] == '"' {
-		return nil
+		end := strings.IndexByte(v[1:], '"')
+		if end < 0 {
+			return nil
+		}
+		return phraseTail(v[end+2:])
 	}
 	switch {
+	case strings.ContainsRune(v, '"'):
+		return &querySyntaxErr{"unbalanced quote"}
 	case strings.ContainsRune(v, '\\'):
 		return &querySyntaxErr{"escape character (\\)"}
 	case len(v) >= 2 && v[0] == '/' && v[len(v)-1] == '/':
@@ -498,21 +619,112 @@ func checkValue(v string) error {
 		return &querySyntaxErr{"boost (^)"}
 	case strings.ContainsRune(v, '?'):
 		return &querySyntaxErr{"single-character wildcard (?)"}
+	case strings.Contains(v, "&&") || strings.Contains(v, "||"):
+		return &querySyntaxErr{"symbolic operator (&&, ||, !)"}
+	case strings.ContainsAny(v, "()[]{}"):
+		return &querySyntaxErr{"unbalanced bracket"}
+	}
+	return nil
+}
+
+// checkField applies the value checks to a field name and rejects wildcards.
+func checkField(f string) error {
+	if strings.ContainsRune(f, '*') {
+		return &querySyntaxErr{"wildcard in a field name"}
+	}
+	return checkValue(f)
+}
+
+// phraseTail rejects a fuzzy or boost modifier after a closing quote.
+func phraseTail(tail string) error {
+	switch {
+	case strings.ContainsRune(tail, '~'):
+		return &querySyntaxErr{"fuzzy match (~)"}
+	case strings.ContainsRune(tail, '^'):
+		return &querySyntaxErr{"boost (^)"}
+	case tail != "":
+		return &querySyntaxErr{"unbalanced quote"}
 	}
 	return nil
 }
 
 func parseRange(field, val string) (query, error) {
-	last := val[len(val)-1]
-	if last != ']' && last != '}' {
+	end, parts, err := scanRange(val)
+	if err != nil {
+		return nil, err
+	}
+	if end != len(val)-1 {
 		return nil, &querySyntaxErr{"unbalanced bracket"}
 	}
-	parts := strings.Fields(val[1 : len(val)-1])
+	last := val[end]
 	if len(parts) != 3 || parts[1] != "TO" {
 		return nil, &querySyntaxErr{"malformed range"}
 	}
-	return rangeQ{
-		field: field, lo: parts[0], hi: parts[2],
-		loIncl: val[0] == '[', hiIncl: last == ']',
-	}, nil
+	var bs [2]bound
+	for i, p := range [2]string{parts[0], parts[2]} {
+		if p == "*" {
+			bs[i] = bound{open: true}
+			continue
+		}
+		if err := checkValue(p); err != nil {
+			return nil, err
+		}
+		if p[0] == '"' {
+			if len(p) < 2 || p[len(p)-1] != '"' {
+				return nil, &querySyntaxErr{"unbalanced quote"}
+			}
+			p = p[1 : len(p)-1]
+		} else if strings.ContainsRune(p, '*') {
+			return nil, &querySyntaxErr{"wildcard inside a term"}
+		}
+		incl := val[0] == '['
+		if i == 1 {
+			incl = last == ']'
+		}
+		b, err := newBound(p, incl)
+		if err != nil {
+			return nil, err
+		}
+		bs[i] = b
+	}
+	return rangeQ{field: field, lo: bs[0], hi: bs[1]}, nil
+}
+
+// scanRange reads a range from its opening bracket in one quote-aware pass.
+// It returns the index of the unquoted closing bracket and the tokens in
+// between; a quoted token keeps its quotes, and everything inside quotes is
+// literal. A quote has no escape: a second quote always closes it, as in
+// quoted terms.
+func scanRange(s string) (end int, toks []string, err error) {
+	start := -1
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case ']', '}':
+			if start >= 0 {
+				toks = append(toks, s[start:i])
+			}
+			return i, toks, nil
+		case ' ', '\t', '\n', '\r':
+			if start >= 0 {
+				toks = append(toks, s[start:i])
+				start = -1
+			}
+			continue
+		case '"':
+			j := strings.IndexByte(s[i+1:], '"')
+			if j < 0 {
+				return 0, nil, &querySyntaxErr{"unbalanced quote"}
+			}
+			if start < 0 {
+				start = i
+			}
+			i += j + 1
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	return 0, nil, &querySyntaxErr{"unbalanced bracket"}
 }

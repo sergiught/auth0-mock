@@ -580,7 +580,7 @@ func TestDebugDump_WithholdsMalformedStoredJSON(t *testing.T) {
 	assert.Contains(t, bodyBuf.String(), "unparseable body withheld")
 }
 
-func TestDebugDump_WithholdsRejectedArrayBody(t *testing.T) {
+func TestDebugDump_RedactsRejectedArrayBody(t *testing.T) {
 	var sb strings.Builder
 	var bodyBuf bytes.Buffer
 	h := DebugDump(zerolog.New(&sb), &bodyBuf)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -592,4 +592,45 @@ func TestDebugDump_WithholdsRejectedArrayBody(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	assert.NotContains(t, bodyBuf.String(), "s3cret-pw")
 	assert.NotContains(t, sb.String(), "s3cret-pw")
+}
+
+// A request flagged for redaction never reaches the journal or the DEBUG
+// dump with its password, whatever Content-Type it declares: the body
+// decides how it is redacted, and one that cannot be sanitized is withheld.
+func TestRedactionChoosesByBodyNotContentType(t *testing.T) {
+	multipart := "--b\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\ns3cret-pw\r\n--b--\r\n"
+	big := `{"pad":"` + strings.Repeat("x", journal.MaxStoredBody+10) + `","password":"s3cret-pw"}`
+	cases := []struct{ name, ct, body string }{
+		{"json with form type", "application/x-www-form-urlencoded", `{"email":"a@x.io","password":"s3cret-pw"}`},
+		{"json with text/plain", "text/plain", `{"email":"a@x.io","password":"s3cret-pw"}`},
+		{"json with no type", "", `{"email":"a@x.io","password":"s3cret-pw"}`},
+		{"form with json type", "application/json", `email=a%40x.io&password=s3cret-pw`},
+		{"multipart", "multipart/form-data; boundary=b", multipart},
+		{"truncated json", "application/x-www-form-urlencoded", `{"email":"a@x.io","password":"s3cret-pw",`},
+		{"oversize", "text/plain", big},
+		{"nested", "text/plain", `{"user":{"password":"s3cret-pw"},"list":[{"password":"s3cret-pw"}]}`},
+		{"plain text", "text/plain", `my password is s3cret-pw`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j := journal.New(10)
+			var logs strings.Builder
+			var dump bytes.Buffer
+			h := j.Middleware(DebugDump(zerolog.New(&logs), &dump)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				journal.MarkRedact(r.Context())
+				w.WriteHeader(http.StatusBadRequest)
+			})))
+			req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(tc.body))
+			if tc.ct != "" {
+				req.Header.Set("Content-Type", tc.ct)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), req)
+
+			es := j.List(journal.Filter{})
+			require.Len(t, es, 1)
+			assert.NotContains(t, string(es[0].Body), "s3cret-pw")
+			assert.NotContains(t, dump.String(), "s3cret-pw")
+			assert.NotContains(t, logs.String(), "s3cret-pw")
+		})
+	}
 }

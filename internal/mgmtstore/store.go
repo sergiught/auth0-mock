@@ -53,8 +53,18 @@ type Store struct {
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
 	onUserDelete []func(userID string)
-	// Log receives the store's debug lines; Nop unless WithLogger sets it.
+	// Log receives the store's debug lines and the seed entries Load skips;
+	// Nop unless WithLogger sets it.
 	log zerolog.Logger
+	// Seeded holds organizations' enabled_connections a seed carries, linked
+	// once every connection is loaded. Used only while loading.
+	seeded []seededConns
+}
+
+// seededConns is one seed organization's enabled_connections.
+type seededConns struct {
+	org   string
+	items []any
 }
 
 // NewStore returns an empty store that stamps times from now.
@@ -143,6 +153,11 @@ func (s *Store) create(coll, idField string, obj Object, st stamp) (Object, erro
 func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.insertLocked(coll, idField, obj, st, keepStamps, parent, unique, secret)
+}
+
+// insertLocked is insert for a caller already holding s.mu.
+func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	if s.parentMissing(parent) {
 		return nil, errNotFound
 	}

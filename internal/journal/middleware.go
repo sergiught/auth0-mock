@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -159,34 +158,60 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 	stored := s.stored
 	s.mu.Unlock()
 	if stored {
-		body = RedactStoredBody(body, r.Header.Get("Content-Type"))
+		body = RedactStoredBody(body)
+		e.Query.Del("password")
 	}
 	e.Body, e.BodyTruncated = encodeBody(body)
 	return e
 }
 
 // UnparseableBodyPlaceholder replaces a store-handled request body that
-// claims to be JSON but does not parse: a password inside it cannot be
-// located safely, so the whole body is withheld.
+// cannot be sanitized: a password inside it cannot be located safely, so
+// the whole body is withheld.
 const UnparseableBodyPlaceholder = "[unparseable body withheld]"
 
-// RedactStoredBody removes a top-level password from a request body the
-// store served, as the store keeps it write-only. ContentType decides how
-// the body is read: a JSON object loses its password key, a form body its
-// password pair. A JSON body that does not parse (malformed, or cut off by
-// a size cap) or is not an object is replaced by UnparseableBodyPlaceholder. With no JSON or
-// form content type, a body that parses as JSON is treated as JSON, one
-// that looks like JSON but does not parse is withheld, and the rest is
-// filtered as a form.
-func RedactStoredBody(body []byte, contentType string) []byte {
-	if looksJSON(body, contentType) {
+// RedactStoredBody removes a password from a request body the store
+// served, as the store keeps it write-only. The declared Content-Type is
+// not trusted: the body's content picks the redaction. A body that parses
+// as JSON loses its password keys at any depth; otherwise one that parses
+// as form data loses its password pairs; anything else (truncated, multipart,
+// plain text, a bare JSON value) is replaced by UnparseableBodyPlaceholder.
+func RedactStoredBody(body []byte) []byte {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return body
+	}
+	if json.Valid(body) {
 		return redactJSONBody(body)
 	}
+	if isForm(body) {
+		return redactFormBody(body)
+	}
+	return []byte(UnparseableBodyPlaceholder)
+}
+
+// isForm reports whether body is a urlencoded form: only characters a
+// form encoder leaves unescaped, so multipart, free text and cut-off JSON
+// do not pass for one.
+func isForm(body []byte) bool {
+	for _, c := range body {
+		if !strings.ContainsRune("-._~%+=&*", rune(c)) && !isAlnum(c) {
+			return false
+		}
+	}
+	_, err := url.ParseQuery(string(body))
+	return err == nil
+}
+
+func isAlnum(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func redactFormBody(body []byte) []byte {
 	pairs := strings.Split(string(body), "&")
 	kept := pairs[:0]
 	for _, p := range pairs {
 		k, _, _ := strings.Cut(p, "=")
-		if name, err := url.QueryUnescape(k); err == nil && name == "password" {
+		if name, err := url.QueryUnescape(k); err == nil && strings.EqualFold(name, "password") {
 			continue
 		}
 		kept = append(kept, p)
@@ -194,44 +219,43 @@ func RedactStoredBody(body []byte, contentType string) []byte {
 	return []byte(strings.Join(kept, "&"))
 }
 
-// looksJSON reports whether body is to be read as JSON: by content type
-// when that names JSON or a form, otherwise by its shape.
-func looksJSON(body []byte, contentType string) bool {
-	mt, _, _ := mime.ParseMediaType(contentType)
-	if mt == "application/json" || strings.HasSuffix(mt, "+json") {
-		return true
-	}
-	if mt == "application/x-www-form-urlencoded" {
-		return false
-	}
-	trimmed := bytes.TrimSpace(body)
-	return json.Valid(body) || (len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '['))
-}
-
-// redactJSONBody drops the top-level password key, or withholds the body
-// when it does not parse.
+// redactJSONBody drops every password key, at any depth and inside arrays.
+// A bare JSON value has no key to drop, so it is withheld.
 func redactJSONBody(body []byte) []byte {
-	if len(bytes.TrimSpace(body)) == 0 {
-		return body
-	}
-	if !json.Valid(body) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
 		return []byte(UnparseableBodyPlaceholder)
 	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(body, &obj) != nil || obj == nil {
-		// Valid JSON that is not an object (an array, a bare value) has no
-		// top-level key to drop; a password inside it cannot be located.
+	switch v.(type) {
+	case map[string]any, []any:
+	default:
 		return []byte(UnparseableBodyPlaceholder)
 	}
-	if _, ok := obj["password"]; !ok {
-		return body
-	}
-	delete(obj, "password")
-	out, err := json.Marshal(obj)
+	out, err := json.Marshal(dropPasswords(v))
 	if err != nil {
 		return []byte(UnparseableBodyPlaceholder)
 	}
 	return out
+}
+
+func dropPasswords(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if strings.EqualFold(k, "password") {
+				delete(x, k)
+				continue
+			}
+			x[k] = dropPasswords(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = dropPasswords(e)
+		}
+	}
+	return v
 }
 
 // encodeBody stores valid JSON as-is and anything else (or anything cut at

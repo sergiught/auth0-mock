@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -575,4 +576,95 @@ func TestSeedRelationsAreSchemaChecked(t *testing.T) {
 		require.Error(t, err, name)
 		assert.Contains(t, err.Error(), "management.relations.", name)
 	}
+}
+
+func TestSeedRelationsRejectBadTypes(t *testing.T) {
+	e, _ := loadEngine(t)
+	base := `"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],"organizations":[{"id":"org_1","name":"acme"}],"clients":[{"client_id":"c1","name":"app"}],`
+	for name, rel := range map[string]string{
+		"enum value":   `"organizations/org_1/connections":[{"connection_id":"con_1","organization_access_level":"root"}]`,
+		"boolean type": `"organizations/org_1/enabled_connections":[{"connection_id":"con_1","is_enabled":"yes"}]`,
+		"missing id":   `"organizations/org_1/connections":[{"is_enabled":true}]`,
+		"client bool":  `"organizations/org_1/clients":[{"client_id":"c1","use_for_member_access":"x"}]`,
+	} {
+		err := e.NewStore(fixedNow).Load(raw(t, `{`+base+`"relations":{`+rel+`}}`))
+		require.Error(t, err, name)
+	}
+}
+
+func TestSettingsReadHonoursFields(t *testing.T) {
+	h := newHarness(t)
+	code, _, body := h.do("PATCH", "/api/v2/tenants/settings", "", `{"friendly_name":"x","picture_url":"https://a.example/p.png"}`)
+	require.Equal(t, 200, code, string(body))
+	code, _, body = h.do("GET", "/api/v2/tenants/settings", "fields=friendly_name", "")
+	require.Equal(t, 200, code, string(body))
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(body, &out))
+	assert.Equal(t, map[string]any{"friendly_name": "x"}, out)
+	code, _, body = h.do("GET", "/api/v2/tenants/settings", "fields=friendly_name&include_fields=false", "")
+	require.Equal(t, 200, code, string(body))
+	out = nil
+	require.NoError(t, json.Unmarshal(body, &out))
+	assert.NotContains(t, out, "friendly_name")
+	assert.Contains(t, out, "picture_url")
+}
+
+// A default a PATCH removed stays removed across Export and Load, while an
+// object never patched still gets its defaults from a seed without them.
+func TestPatchRemovedDefaultsSurviveExportReload(t *testing.T) {
+	h := newHarness(t)
+	code, got, body := h.do("POST", "/api/v2/users", "", `{"connection":"Username-Password-Authentication","email":"a@x.io","password":"Passw0rd!"}`)
+	require.Equal(t, 201, code, string(body))
+	id := got["user_id"].(string)
+	code, _, body = h.do("PATCH", "/api/v2/users/"+id, "", `{"name":null,"nickname":null,"picture":null}`)
+	require.Equal(t, 200, code, string(body))
+	_, patched, _ := h.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		require.NotContains(t, patched, k)
+	}
+
+	h2 := &harness{t: t, s: h.reloadExport(), v: h.v}
+	_, after, _ := h2.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		assert.NotContains(t, after, k)
+	}
+
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{"users":[{"user_id":"auth0|u2","connection":"Username-Password-Authentication","email":"b@x.io"}]}`)))
+	h3 := &harness{t: t, s: s, v: h.v}
+	_, fresh, _ := h3.do("GET", "/api/v2/users/auth0|u2", "", "")
+	assert.Equal(t, "b@x.io", fresh["name"])
+	assert.Equal(t, "b", fresh["nickname"])
+}
+
+// A seed organization's enabled_connections become links, as POST does.
+func TestLoadOrganizationEnabledConnections(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	seed := `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_1","is_signup_enabled":true}]}]}`
+	require.NoError(t, s.Load(raw(t, seed)))
+	h := &harness{t: t, s: s, v: newHarness(t).v}
+	_, _, body := h.do("GET", "/api/v2/organizations/org_1/enabled_connections", "", "")
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(body, &list), string(body))
+	require.Len(t, list, 1)
+	assert.Equal(t, "con_1", list[0]["connection_id"])
+	assert.Equal(t, true, list[0]["is_signup_enabled"])
+	assert.Equal(t, false, list[0]["assign_membership_on_login"])
+	_, org, _ := h.do("GET", "/api/v2/organizations/org_1", "", "")
+	assert.NotContains(t, org, "enabled_connections")
+	h.reloadExport()
+
+	// An older seed naming a connection it lacks still loads; the entry is
+	// skipped with a warning and the others link.
+	var logs strings.Builder
+	s3 := e.NewStore(fixedNow).WithLogger(zerolog.New(&logs))
+	require.NoError(t, s3.Load(raw(t, `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"},{"connection_id":"con_1"}]}]}`)))
+	assert.Contains(t, logs.String(), "con_x")
+	assert.Contains(t, logs.String(), "org_1")
+	h3 := &harness{t: t, s: s3, v: h.v}
+	assert.Equal(t, []string{"con_1"}, h3.ids("/api/v2/organizations/org_1/enabled_connections", "", "", "connection_id"))
 }
