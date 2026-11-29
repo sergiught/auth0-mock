@@ -118,7 +118,7 @@ func TestPasswordGrantStoredUser(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.JSONEq(t, wrongPassword, w.Body.String())
 
-	// one success so far: the wrong password did not count
+	// One success so far: the wrong password did not count
 	w = f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var got map[string]any
@@ -138,7 +138,7 @@ func TestPasswordRealmUsesRealm(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.JSONEq(t, wrongPassword, w.Body.String())
 
-	// other realm and the plain password grant do not see the Corp user
+	// Other realm and the plain password grant do not see the Corp user
 	other := decodeToken(t, f.grant(realmGrant, "carol@example.com", "anything", "Other"))
 	assert.Equal(t, "carol@example.com", jwtSub(t, other.AccessToken))
 	plain := decodeToken(t, f.grant("password", "carol@example.com", "anything", ""))
@@ -386,7 +386,7 @@ func TestPermissionsFromOrgRoles(t *testing.T) {
 	f.post(t, "/api/v2/organizations/"+org+"/members/auth0%7Calice/roles", `{"roles":["`+r2+`"]}`)
 
 	// the password grants take no organization, so log in through a refresh
-	// grant that carries the org, as the authorization-code flow leaves it
+	// Grant that carries the org, as the authorization-code flow leaves it.
 	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
 	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid"})
 	assert.Equal(t, []any{"write:y", "read:x", "org:only"}, f.accessPermissions(t, refreshWith(f.r, "rt-org", nil)))

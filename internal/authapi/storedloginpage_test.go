@@ -184,7 +184,7 @@ func TestActivateBlocked(t *testing.T) {
 // into the tokens.
 func (f *storeFixture) requireNotStoredAlice(t *testing.T, resp tokenResponse) {
 	t.Helper()
-	assert.Equal(t, "auth0|alice", jwtSub(t, resp.AccessToken)) // the typed name itself
+	assert.Equal(t, "auth0|alice", jwtSub(t, resp.AccessToken)) // The typed name itself.
 	assert.NotContains(t, jwtClaims(t, resp.AccessToken), "permissions")
 	idc := jwtClaims(t, resp.IDToken)
 	assert.NotEqual(t, "Alice A", idc["name"])
