@@ -1,0 +1,101 @@
+package mgmtstore
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+var queryUsers = []Object{
+	{"id": "1", "email": "Alice@Example.com", "name": "Alice Smith", "logins_count": float64(3), "created_at": "2026-02-01T10:00:00.000Z", "app_metadata": map[string]any{"plan": "pro"}, "blocked": false},
+	{"id": "2", "email": "bob@acme.com", "name": "Bob", "logins_count": float64(10), "created_at": "2026-07-01T00:00:00.000Z", "app_metadata": map[string]any{"plan": "free"}, "blocked": true},
+	{"id": "3", "email": "amy@acme.com", "name": "Jo Brown", "logins_count": float64(7), "created_at": "2025-12-31T23:00:00.000Z", "blocked": false},
+	{"id": "4", "email": "carl@x.org", "name": "a AND (b)", "logins_count": float64(1), "created_at": "2026-06-01T00:00:00.000Z", "app_metadata": map[string]any{"plan": []any{"free", "pro"}}},
+	{"id": "5", "email": "joe@x.org", "name": "Joan", "logins_count": float64(20), "created_at": "2026-03-01T00:00:00.000Z", "blocked": true},
+	{"id": "6", "email": "zed@x.org", "name": "alice", "logins_count": float64(5), "created_at": "2026-01-01T00:00:00.000Z"},
+}
+
+func TestParseAndMatch(t *testing.T) {
+	rows := []struct {
+		q    string
+		want []string
+	}{
+		{`email:alice@example.com`, []string{"1"}},
+		{`email:ALICE@EXAMPLE.COM`, []string{"1"}},
+		{`name:"Alice Smith"`, []string{"1"}},
+		{`name:"a AND (b)"`, []string{"4"}},
+		{`app_metadata.plan:pro`, []string{"1", "4"}},
+		{`name:jo*`, []string{"3", "5"}},
+		{`email:*@acme.com`, []string{"2", "3"}},
+		{`name:*oan*`, []string{"5"}},
+		{`logins_count:[1 TO 10]`, []string{"1", "2", "3", "4", "6"}},
+		{`logins_count:{1 TO 10}`, []string{"1", "3", "6"}},
+		{`created_at:[2026-01-01 TO *]`, []string{"1", "2", "4", "5", "6"}},
+		{`created_at:{* TO 2026-06-01}`, []string{"1", "3", "5", "6"}},
+		{`_exists_:app_metadata.plan`, []string{"1", "2", "4"}},
+		{`NOT blocked:true`, []string{"1", "3", "4", "6"}},
+		{`-blocked:true`, []string{"1", "3", "4", "6"}},
+		{`email:a* OR name:bob`, []string{"1", "2", "3"}},
+		{`email:a* AND logins_count:[5 TO *]`, []string{"3"}},
+		{`(email:a* OR email:b*) AND NOT blocked:true`, []string{"1", "3"}},
+		{`email:a* name:jo*`, []string{"3"}},
+		{`alice`, []string{"6"}},
+		{`"Alice Smith"`, []string{"1"}},
+	}
+	for _, r := range rows {
+		t.Run(r.q, func(t *testing.T) {
+			q, err := parseQuery(r.q)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			var got []string
+			for _, u := range queryUsers {
+				if q.match(u) {
+					got = append(got, u["id"].(string))
+				}
+			}
+			if !reflect.DeepEqual(got, r.want) {
+				t.Fatalf("got %v, want %v", got, r.want)
+			}
+		})
+	}
+}
+
+func TestParseUnsupported(t *testing.T) {
+	rows := []struct{ q, what string }{
+		{`name:jo~`, "fuzzy match (~)"},
+		{`name:jo^2`, "boost (^)"},
+		{`name:/jo.*/`, "regular expression"},
+		{`name:j?n`, "single-character wildcard (?)"},
+		{`(name:jo`, "unbalanced bracket"},
+		{`name:jo)`, "unbalanced bracket"},
+		{`name:"jo`, "unbalanced quote"},
+		{`name:[1 TO 2`, "unbalanced bracket"},
+		{`:x`, "empty field name"},
+	}
+	for _, r := range rows {
+		t.Run(r.q, func(t *testing.T) {
+			_, err := parseQuery(r.q)
+			var se *querySyntaxErr
+			if !errors.As(err, &se) || se.what != r.what {
+				t.Fatalf("got %v, want what=%q", err, r.what)
+			}
+		})
+	}
+}
+
+func TestParseHostileInputsDoNotPanic(t *testing.T) {
+	for _, s := range []string{"", "((", "))", "name:", "AND", "NOT", "OR", "-", "name:[", "name:[a TO", "name:{1 TO 2]", "a OR", "NOT NOT", `"`, "name:*", "_exists_:", "(a"} {
+		t.Run(s, func(t *testing.T) {
+			q, err := parseQuery(s)
+			if err == nil {
+				q.match(queryUsers[0])
+				return
+			}
+			var se *querySyntaxErr
+			if !errors.As(err, &se) {
+				t.Fatalf("error %v is not a *querySyntaxErr", err)
+			}
+		})
+	}
+}
