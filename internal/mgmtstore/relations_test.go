@@ -2,6 +2,7 @@ package mgmtstore
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -171,4 +172,85 @@ func TestClearDropsLinks(t *testing.T) {
 	require.NotEmpty(t, h.s.links)
 	h.s.Clear()
 	assert.Empty(t, h.s.links)
+}
+
+func (h *harness) addPerms(path string, perms ...string) {
+	h.t.Helper()
+	var items []string
+	for _, p := range perms {
+		items = append(items, `{"resource_server_identifier":"https://api","permission_name":"`+p+`"}`)
+	}
+	code, _, raw := h.do("POST", path, "", `{"permissions":[`+strings.Join(items, ",")+`]}`)
+	require.Equal(h.t, 201, code, string(raw))
+}
+
+func TestRolePermissions(t *testing.T) {
+	h := newHarness(t)
+	r := h.mkRole("editor")
+	path := "/api/v2/roles/" + r + "/permissions"
+	h.addPerms(path, "read:x")
+	assert.Equal(t, []string{"read:x"}, h.ids(path, "", "", "permission_name"))
+	_, _, raw := h.do("GET", path, "", "")
+	assert.JSONEq(t, `[{"resource_server_identifier":"https://api","permission_name":"read:x"}]`, string(raw))
+
+	code, _, raw := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"https://api","name":"My API","scopes":[{"value":"read:x","description":"Read x"}]}`)
+	require.Equal(t, 201, code, string(raw))
+	_, _, raw = h.do("GET", path, "", "")
+	assert.JSONEq(t, `[{"resource_server_identifier":"https://api","permission_name":"read:x","resource_server_name":"My API","description":"Read x"}]`, string(raw))
+
+	code, _, _ = h.do("DELETE", path, "", `{"permissions":[{"resource_server_identifier":"https://api","permission_name":"read:x"}]}`)
+	assert.Equal(t, 200, code)
+	assert.Empty(t, h.ids(path, "", "", "permission_name"))
+}
+
+func TestPermissionLinksDropWithOwner(t *testing.T) {
+	h := newHarness(t)
+	r, u := h.mkRole("editor"), h.mkUser("auth0|1")
+	h.addPerms("/api/v2/roles/"+r+"/permissions", "read:x")
+	h.addPerms("/api/v2/users/"+u+"/permissions", "read:x")
+	h.s.mu.Lock()
+	assert.Len(t, h.s.links[relKey(relRolePermissions, "")], 1)
+	assert.Len(t, h.s.links[relKey(relUserPermissions, "")], 1)
+	h.s.mu.Unlock()
+
+	code, _, _ := h.do("DELETE", "/api/v2/roles/"+r, "", "")
+	require.Equal(t, 200, code)
+	code, _, _ = h.do("DELETE", "/api/v2/users/"+u, "", "")
+	require.Equal(t, 204, code)
+	h.s.mu.Lock()
+	defer h.s.mu.Unlock()
+	assert.Empty(t, h.s.links[relKey(relRolePermissions, "")])
+	assert.Empty(t, h.s.links[relKey(relUserPermissions, "")])
+}
+
+func TestUserPermissionSources(t *testing.T) {
+	h := newHarness(t)
+	u, r := h.mkUser("auth0|1"), h.mkRole("editor")
+	h.addPerms("/api/v2/users/"+u+"/permissions", "read:x")
+	h.addPerms("/api/v2/roles/"+r+"/permissions", "read:x", "write:x")
+	code, _, _ := h.do("POST", "/api/v2/users/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	require.Equal(t, 204, code)
+
+	_, _, raw := h.do("GET", "/api/v2/users/"+u+"/permissions", "", "")
+	assert.JSONEq(t, `[
+	 {"resource_server_identifier":"https://api","permission_name":"read:x","sources":[
+	   {"source_id":"","source_name":"","source_type":"DIRECT"},
+	   {"source_id":"`+r+`","source_name":"editor","source_type":"ROLE"}]},
+	 {"resource_server_identifier":"https://api","permission_name":"write:x","sources":[
+	   {"source_id":"`+r+`","source_name":"editor","source_type":"ROLE"}]}]`, string(raw))
+}
+
+func TestEffectivePermissions(t *testing.T) {
+	h := newHarness(t)
+	u, r := h.mkUser("auth0|1"), h.mkRole("editor")
+	h.addPerms("/api/v2/users/"+u+"/permissions", "read:x")
+	h.addPerms("/api/v2/roles/"+r+"/permissions", "read:x", "write:x")
+	h.do("POST", "/api/v2/users/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+
+	assert.Equal(t, []string{"read:x", "write:x"}, h.s.effectivePermissions(u, "https://api", ""))
+	assert.Equal(t, []string{"read:x", "write:x"}, h.s.effectivePermissions(u, "", ""))
+	assert.Equal(t, []string{}, h.s.effectivePermissions(u, "https://other", ""))
+
+	h.do("DELETE", "/api/v2/users/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	assert.Equal(t, []string{"read:x"}, h.s.effectivePermissions(u, "https://api", ""))
 }

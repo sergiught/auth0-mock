@@ -40,12 +40,22 @@ type relPath struct {
 }
 
 // relations is every relation the store keeps. Adding one is a row here.
-var relations = wire([]*relation{
-	{Name: "user-roles", Paths: []relPath{
-		{Template: "/users/{id}/roles", Owner: "/users", OwnerParam: "id", Target: "/roles", BodyKey: "roles"},
-		{Template: "/roles/{id}/users", Owner: "/roles", OwnerParam: "id", Target: "/users", BodyKey: "users", Reverse: true},
-	}},
-})
+var relations = wire([]*relation{relUserRoles, relRolePermissions, relUserPermissions})
+
+var relUserRoles = &relation{Name: "user-roles", Paths: []relPath{
+	{Template: "/users/{id}/roles", Owner: "/users", OwnerParam: "id", Target: "/roles", BodyKey: "roles"},
+	{Template: "/roles/{id}/users", Owner: "/roles", OwnerParam: "id", Target: "/users", BodyKey: "users", Reverse: true},
+}}
+
+// The permission relations have no Target: their b-end is permKey(rsi, name),
+// and the link's fields hold the pair.
+var relRolePermissions = &relation{Name: "role-permissions", Paths: []relPath{
+	{Template: "/roles/{id}/permissions", Owner: "/roles", OwnerParam: "id", BodyKey: "permissions"},
+}}
+
+var relUserPermissions = &relation{Name: "user-permissions", Paths: []relPath{
+	{Template: "/users/{id}/permissions", Owner: "/users", OwnerParam: "id", BodyKey: "permissions"},
+}}
 
 // wire points every path back at its relation.
 func wire(rels []*relation) []*relation {
@@ -87,7 +97,26 @@ func (e *Engine) classifyRelations(paths map[string]map[string]spec.Operation) {
 // link joins one a-end id to one b-end id.
 type link struct {
 	a, b   string
-	fields Object //nolint:unused // carried by links with per-link fields, added with the relations that have them.
+	fields Object // Per-link fields, e.g. a permission's resource_server_identifier and permission_name.
+}
+
+// permKey is the b-end of a permission link.
+func permKey(rsi, name string) string { return rsi + "\n" + name }
+
+// newLink joins owner to other, putting each on the end rp says.
+func (rp *relPath) newLink(owner, other string, fields Object) link {
+	if rp.Reverse {
+		return link{a: other, b: owner, fields: fields}
+	}
+	return link{a: owner, b: other, fields: fields}
+}
+
+// otherEnd is the id of l's end that is not the owner.
+func (rp *relPath) otherEnd(l link) string {
+	if rp.Reverse {
+		return l.a
+	}
+	return l.b
 }
 
 func relKey(rel *relation, scope string) string { return rel.Name + "\x00" + scope }
@@ -148,7 +177,10 @@ func (s *Store) dropLinksTo(coll, id string) {
 			}
 			kept := ls[:0]
 			for _, l := range ls {
-				if (aColl != coll || l.a != id) && (bColl != coll || l.b != id) {
+				// An end with no collection (permission pairs) never matches.
+				aHit := aColl != "" && aColl == coll && l.a == id
+				bHit := bColl != "" && bColl == coll && l.b == id
+				if !aHit && !bHit {
 					kept = append(kept, l)
 				}
 			}
@@ -192,13 +224,11 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		var found []Object
-		if c := s.colls[otherColl]; c != nil {
+		if rp.Target == "" {
+			found = s.permissionItems(rp, owner)
+		} else if c := s.colls[otherColl]; c != nil {
 			for _, l := range s.linksOf(rp.Rel, scope, owner, rp.Reverse) {
-				id := l.b
-				if rp.Reverse {
-					id = l.a
-				}
-				if o := c.objs[id]; o != nil {
+				if o := c.objs[rp.otherEnd(l)]; o != nil {
 					found = append(found, o)
 				}
 			}
@@ -214,7 +244,10 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 		badCursor(w)
 		return
 	}
-	proj, _, _ := s.engine.schemas(rp.Target)
+	var proj *openapi3.SchemaRef
+	if rp.Target != "" {
+		proj, _, _ = s.engine.schemas(rp.Target)
+	}
 	writeJSON(w, status, schema, projectPage(page, itemSchema, proj))
 }
 
@@ -238,12 +271,15 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 	ids, _ := obj[rp.BodyKey].([]any)
 	var ls []link
 	for _, v := range ids {
-		id, _ := v.(string)
-		l := link{a: owner, b: id}
-		if rp.Reverse {
-			l = link{a: id, b: owner}
+		if rp.Target == "" {
+			p, _ := v.(map[string]any)
+			rsi, _ := p["resource_server_identifier"].(string)
+			name, _ := p["permission_name"].(string)
+			ls = append(ls, rp.newLink(owner, permKey(rsi, name), Object{"resource_server_identifier": rsi, "permission_name": name}))
+			continue
 		}
-		ls = append(ls, l)
+		id, _ := v.(string)
+		ls = append(ls, rp.newLink(owner, id, nil))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -269,4 +305,119 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 	}
 	s.addLinks(rp.Rel, scope, ls)
 	writeJSON(w, status, schema, nil)
+}
+
+// permission is one resource-server permission a user holds, with where each
+// grant comes from.
+type permission struct {
+	rsi, name string
+	sources   []any
+}
+
+// userPermissions returns the permissions owner holds directly and through
+// roles, in first-seen order (direct first), each with its sources. Caller
+// holds s.mu.
+func (s *Store) userPermissions(owner string) []permission {
+	var out []permission
+	at := map[string]int{}
+	add := func(l link, src Object) {
+		if l.fields == nil {
+			return
+		}
+		if i, ok := at[l.b]; ok {
+			out[i].sources = append(out[i].sources, src)
+			return
+		}
+		at[l.b] = len(out)
+		rsi, _ := l.fields["resource_server_identifier"].(string)
+		name, _ := l.fields["permission_name"].(string)
+		out = append(out, permission{rsi: rsi, name: name, sources: []any{src}})
+	}
+	for _, l := range s.linksOf(relUserPermissions, "", owner, false) {
+		add(l, Object{"source_id": "", "source_name": "", "source_type": "DIRECT"})
+	}
+	for _, rl := range s.linksOf(relUserRoles, "", owner, false) {
+		role := s.colls["/roles"].objs[rl.b]
+		if role == nil {
+			continue
+		}
+		name, _ := role["name"].(string)
+		for _, l := range s.linksOf(relRolePermissions, "", rl.b, false) {
+			add(l, Object{"source_id": rl.b, "source_name": name, "source_type": "ROLE"})
+		}
+	}
+	return out
+}
+
+// permissionItems builds the response items of a permission relation path.
+// Caller holds s.mu.
+func (s *Store) permissionItems(rp *relPath, owner string) []Object {
+	var perms []permission
+	if rp.Rel == relUserPermissions {
+		perms = s.userPermissions(owner)
+	} else {
+		for _, l := range s.linksOf(rp.Rel, "", owner, false) {
+			rsi, _ := l.fields["resource_server_identifier"].(string)
+			name, _ := l.fields["permission_name"].(string)
+			perms = append(perms, permission{rsi: rsi, name: name})
+		}
+	}
+	out := make([]Object, 0, len(perms))
+	for _, p := range perms {
+		item := Object{"resource_server_identifier": p.rsi, "permission_name": p.name}
+		s.describePermission(item, p.rsi, p.name)
+		if rp.Rel == relUserPermissions {
+			item["sources"] = p.sources
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// describePermission fills resource_server_name and description from the
+// stored resource server whose identifier is rsi, leaving them out when there
+// is none. Caller holds s.mu.
+func (s *Store) describePermission(item Object, rsi, name string) {
+	c := s.colls["/resource-servers"]
+	if c == nil {
+		return
+	}
+	for _, id := range c.order {
+		rs := c.objs[id]
+		if rs == nil || rs["identifier"] != rsi {
+			continue
+		}
+		if n, ok := rs["name"].(string); ok {
+			item["resource_server_name"] = n
+		}
+		scopes, _ := rs["scopes"].([]any)
+		for _, sc := range scopes {
+			m, _ := sc.(map[string]any)
+			if m["value"] == name {
+				if d, ok := m["description"].(string); ok {
+					item["description"] = d
+				}
+			}
+		}
+		return
+	}
+}
+
+// effectivePermissions returns the permission names userID holds directly and
+// through roles, deduplicated in first-seen order and, when audience is not
+// empty, only those on that resource server. A non-empty orgID adds the
+// permissions of the user's roles in that organization.
+func (s *Store) effectivePermissions(userID, audience, orgID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []string{}
+	seen := map[string]bool{}
+	for _, p := range s.userPermissions(userID) {
+		if (audience == "" || p.rsi == audience) && !seen[p.name] {
+			seen[p.name] = true
+			out = append(out, p.name)
+		}
+	}
+	_ = orgID // Org-role permissions arrive with the organization member roles.
+	return out
 }

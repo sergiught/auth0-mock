@@ -385,9 +385,9 @@ PATCH	/api/v2/roles/{id}	merge	id=id
 DELETE	/api/v2/roles/{id}/groups	stub
 GET	/api/v2/roles/{id}/groups	stub
 POST	/api/v2/roles/{id}/groups	stub
-DELETE	/api/v2/roles/{id}/permissions	stub
-GET	/api/v2/roles/{id}/permissions	stub
-POST	/api/v2/roles/{id}/permissions	stub
+DELETE	/api/v2/roles/{id}/permissions	link-remove	link=role-permissions
+GET	/api/v2/roles/{id}/permissions	link-list	link=role-permissions
+POST	/api/v2/roles/{id}/permissions	link-add	link=role-permissions
 GET	/api/v2/roles/{id}/users	link-list	link=user-roles
 POST	/api/v2/roles/{id}/users	link-add	link=user-roles
 GET	/api/v2/rules	list	id=id
@@ -465,9 +465,9 @@ GET	/api/v2/users/{id}/logs	stub
 POST	/api/v2/users/{id}/multifactor/actions/invalidate-remember-browser	stub
 DELETE	/api/v2/users/{id}/multifactor/{provider}	stub
 GET	/api/v2/users/{id}/organizations	stub
-DELETE	/api/v2/users/{id}/permissions	stub
-GET	/api/v2/users/{id}/permissions	stub
-POST	/api/v2/users/{id}/permissions	stub
+DELETE	/api/v2/users/{id}/permissions	link-remove	link=user-permissions
+GET	/api/v2/users/{id}/permissions	link-list	link=user-permissions
+POST	/api/v2/users/{id}/permissions	link-add	link=user-permissions
 POST	/api/v2/users/{id}/recovery-code-regeneration	stub
 POST	/api/v2/users/{id}/revoke-access	stub
 POST	/api/v2/users/{id}/risk-assessments/clear	stub
