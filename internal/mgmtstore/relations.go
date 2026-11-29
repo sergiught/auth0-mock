@@ -312,6 +312,7 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 		return
 	}
 	otherColl := fill(rp.Target, params)
+	enabled, filterEnabled := enabledFilter(op, r)
 	page, itemSchema, badFrom := pageList(op, r, listShapeOf(schema), func(win func(n int) (int, int)) (int, []Object) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -320,7 +321,7 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 			found = s.permissionItems(rp, owner)
 		} else if c := s.colls[otherColl]; c != nil {
 			for _, l := range s.linksOf(rp.Rel, scope, owner, rp.Reverse) {
-				if o := c.objs[rp.otherEnd(l)]; o != nil {
+				if o := c.objs[rp.otherEnd(l)]; o != nil && enabledMatch(l, enabled, filterEnabled) {
 					found = append(found, rp.view(l, o))
 				}
 			}
@@ -733,4 +734,30 @@ func (e *Engine) orgConnectionsPath(coll string) *relPath {
 func (e *Engine) linkTargetType(coll string) *mainType {
 	mt, _ := e.mainTypeFor(e.orgConnectionsPath(coll).Target)
 	return mt
+}
+
+// enabledMatch reports whether link l passes an is_enabled filter: a link
+// without the field is enabled, as its default says.
+func enabledMatch(l link, enabled, filter bool) bool {
+	if !filter {
+		return true
+	}
+	on, ok := l.fields["is_enabled"].(bool)
+	return on == enabled || !ok && enabled
+}
+
+// enabledFilter reads is_enabled, when the operation declares it: the wanted
+// value and whether to filter. A value other than true or false is ignored,
+// as include_totals is.
+func enabledFilter(op spec.Operation, r *http.Request) (enabled, filter bool) {
+	if !declares(op, "is_enabled") {
+		return false, false
+	}
+	switch r.URL.Query().Get("is_enabled") {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	return false, false
 }

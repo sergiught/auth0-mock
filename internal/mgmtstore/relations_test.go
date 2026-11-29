@@ -725,3 +725,39 @@ func TestOrgCreateWithEnabledConnections(t *testing.T) {
 	assert.Equal(t, want["message"], got["message"])
 	assert.Len(t, h.ids("/api/v2/organizations", "", "", "name"), 1)
 }
+
+// is_enabled filters the /connections list before paging.
+func TestOrgConnectionsListFiltersIsEnabled(t *testing.T) {
+	h := newHarness(t)
+	o, c1, c2 := h.mkOrg("acme"), h.mkConn("one"), h.mkConn("two")
+	base := "/api/v2/organizations/" + o + "/connections"
+	for _, c := range []string{c1, c2} {
+		code, _, b := h.do("POST", base, "", `{"connection_id":"`+c+`"}`)
+		require.Equal(t, 201, code, string(b))
+	}
+	code, _, b := h.do("PATCH", base+"/"+c2, "", `{"is_enabled":false}`)
+	require.Equal(t, 200, code, string(b))
+
+	list := func(q string) (int, []any) {
+		_, got, b := h.do("GET", base, q, "")
+		var items []any
+		if v, ok := got["connections"].([]any); ok {
+			items = v
+		} else {
+			require.NoError(t, json.Unmarshal(b, &items), string(b))
+		}
+		total, _ := got["total"].(float64)
+		return int(total), items
+	}
+	total, items := list("is_enabled=true&include_totals=true")
+	assert.Equal(t, 1, total)
+	require.Len(t, items, 1)
+	assert.Equal(t, c1, items[0].(map[string]any)["connection_id"])
+	total, items = list("is_enabled=false&include_totals=true")
+	assert.Equal(t, 1, total)
+	require.Len(t, items, 1)
+	assert.Equal(t, c2, items[0].(map[string]any)["connection_id"])
+	total, items = list("include_totals=true")
+	assert.Equal(t, 2, total)
+	assert.Len(t, items, 2)
+}
