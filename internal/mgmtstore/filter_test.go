@@ -203,3 +203,12 @@ func TestSortLessNumbersAndTimes(t *testing.T) {
 	tl := sortLess("t", false)
 	assert.True(t, tl(Object{"t": "2026-01-01T10:00:00.000Z"}, Object{"t": "2026-01-01T09:00:00-02:00"}))
 }
+
+func TestCompareValuesDateOnly(t *testing.T) {
+	if c := compareValues("2026-01-01", "2026-06-01T00:00:00Z"); c >= 0 {
+		t.Fatalf("date-only should sort before later RFC 3339 date, got %d", c)
+	}
+	if c := compareValues("2026-01-01T00:00:00Z", "2026-01-01"); c != 0 {
+		t.Fatalf("equal instants should compare 0, got %d", c)
+	}
+}

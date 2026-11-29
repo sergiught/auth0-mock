@@ -171,24 +171,26 @@ func parseDate(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// cmpBound compares a stored value with a range bound: as numbers when both
-// are numeric, as dates when both are dates, else as case-insensitive strings.
+// cmpBound compares a stored value with a range bound via compareValues.
+// Numeric strings on either side count as numbers.
 func cmpBound(v any, bound string) (int, bool) {
-	s, ok := scalarString(v)
-	if !ok {
-		return 0, false
-	}
-	if x, err := strconv.ParseFloat(s, 64); err == nil {
-		if y, err := strconv.ParseFloat(bound, 64); err == nil {
-			return cmpOrdered(x, y), true
+	switch v.(type) {
+	case string, bool:
+	default:
+		if _, ok := numberOf(v); !ok {
+			return 0, false
 		}
 	}
-	if x, ok := parseDate(s); ok {
-		if y, ok := parseDate(bound); ok {
-			return x.Compare(y), true
+	return compareValues(numericOrString(v), numericOrString(bound)), true
+}
+
+func numericOrString(v any) any {
+	if s, ok := v.(string); ok {
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			return f
 		}
 	}
-	return strings.Compare(strings.ToLower(s), strings.ToLower(bound)), true
+	return v
 }
 
 // parseQuery parses a subset of Auth0's user search syntax. Precedence: NOT,
@@ -356,7 +358,7 @@ func (p *qparser) scanWord() (string, error) {
 
 func parseClause(word string) (query, error) {
 	field, val, found := strings.Cut(word, ":")
-	if !found {
+	if !found || word[0] == '"' {
 		if err := checkValue(word); err != nil {
 			return nil, err
 		}

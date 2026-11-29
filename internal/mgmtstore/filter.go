@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
@@ -214,8 +213,8 @@ func compareValues(a, b any) int {
 	}
 	if x, ok := a.(string); ok {
 		if y, ok := b.(string); ok {
-			if tx, err := time.Parse(time.RFC3339, x); err == nil {
-				if ty, err := time.Parse(time.RFC3339, y); err == nil {
+			if tx, ok := parseDate(x); ok {
+				if ty, ok := parseDate(y); ok {
 					return tx.Compare(ty)
 				}
 			}

@@ -13,6 +13,7 @@ var queryUsers = []Object{
 	{"id": "4", "email": "carl@x.org", "name": "a AND (b)", "logins_count": float64(1), "created_at": "2026-06-01T00:00:00.000Z", "app_metadata": map[string]any{"plan": []any{"free", "pro"}}},
 	{"id": "5", "email": "joe@x.org", "name": "Joan", "logins_count": float64(20), "created_at": "2026-03-01T00:00:00.000Z", "blocked": true},
 	{"id": "6", "email": "zed@x.org", "name": "alice", "logins_count": float64(5), "created_at": "2026-01-01T00:00:00.000Z"},
+	{"id": "7", "email": "colon@x.org", "name": "Alice: Smith", "logins_count": float64(2), "created_at": "2026-04-01T00:00:00.000Z", "blocked": true},
 }
 
 func TestParseAndMatch(t *testing.T) {
@@ -28,10 +29,10 @@ func TestParseAndMatch(t *testing.T) {
 		{`name:jo*`, []string{"3", "5"}},
 		{`email:*@acme.com`, []string{"2", "3"}},
 		{`name:*oan*`, []string{"5"}},
-		{`logins_count:[1 TO 10]`, []string{"1", "2", "3", "4", "6"}},
-		{`logins_count:{1 TO 10}`, []string{"1", "3", "6"}},
-		{`created_at:[2026-01-01 TO *]`, []string{"1", "2", "4", "5", "6"}},
-		{`created_at:{* TO 2026-06-01}`, []string{"1", "3", "5", "6"}},
+		{`logins_count:[1 TO 10]`, []string{"1", "2", "3", "4", "6", "7"}},
+		{`logins_count:{1 TO 10}`, []string{"1", "3", "6", "7"}},
+		{`created_at:[2026-01-01 TO *]`, []string{"1", "2", "4", "5", "6", "7"}},
+		{`created_at:{* TO 2026-06-01}`, []string{"1", "3", "5", "6", "7"}},
 		{`_exists_:app_metadata.plan`, []string{"1", "2", "4"}},
 		{`NOT blocked:true`, []string{"1", "3", "4", "6"}},
 		{`-blocked:true`, []string{"1", "3", "4", "6"}},
@@ -41,6 +42,7 @@ func TestParseAndMatch(t *testing.T) {
 		{`email:a* name:jo*`, []string{"3"}},
 		{`alice`, []string{"6"}},
 		{`"Alice Smith"`, []string{"1"}},
+		{`"Alice: Smith"`, []string{"7"}},
 	}
 	for _, r := range rows {
 		t.Run(r.q, func(t *testing.T) {
