@@ -162,6 +162,7 @@ func TestSDKStoreRoundTrip(t *testing.T) {
 // TestSDKStoreSearch drives the q search, the users-by-email lookup and the
 // organization-by-name lookup through the SDK against a mock started with
 // MGMT_STORE=true. It registers no stubs.
+// It needs a fresh mock: it creates users without cleanup.
 func TestSDKStoreSearch(t *testing.T) {
 	storeURL := os.Getenv("AUTH0_MOCK_STORE_URL")
 	if storeURL == "" {

@@ -173,7 +173,12 @@ Rules:
 - `NOT` binds first, then `AND` (written, or just a space between clauses), then `OR`.
 - An array field matches when any element matches.
 - In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates.
+- A date-only range bound (`2024-12-31`) stands for the whole day. `[* TO 2024-12-31]` includes anything on that day, `{2024-12-31 TO *}` excludes all of it, `[2024-12-01 TO *]` starts at midnight and `{* TO 2024-12-31}` stops before midnight. A bound with a time (RFC 3339) is exact.
 - A bare term must not contain `*`.
+- Nesting is capped at 100 levels, counting brackets and `NOT` or `-` chains.
+- Auth0 is stricter than the mock in two places. It rejects a leading `*` with fewer than 3 characters after it (`name:*ab`), and it allows neither wildcards nor ranges on `user_metadata`. The mock accepts both, so a test can pass here and fail against Auth0.
+- A space between terms means `AND` in the mock. Auth0 does not document this.
+- `GET /users-by-email` ignores case in the mock. go-auth0 documents the lookup as case-sensitive, and Auth0 hides the difference by storing emails in lowercase.
 
 ### Unsupported syntax
 
@@ -192,9 +197,14 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 | `wildcard inside a term` | `*` in the middle of a value, as in `name:a*b` |
 | `wildcard in a bare term` | `*` in a term with no field |
 | `malformed range` | a range that is not `[a TO b]` |
+| `field grouping` | a field followed by `(`, as in `name:("a" OR "b")` |
+| `symbolic operator (&&, ||, !)` | `&&`, `||`, or a clause starting with `!` |
+| `required operator (+)` | a clause starting with `+`, as in `+email:jo*` (a `+` inside a value, as in `email:a+b@x.com`, is fine) |
+| `escape character (\)` | a `\` in an unquoted value |
+| `nesting too deep` | more than 100 levels of brackets or `NOT` and `-` |
 | `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"` |
-| `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, or a `q` of only spaces |
-| `operator without operand` | `AND`, `OR` or `NOT` with nothing to apply to |
+| `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, a `q` of only spaces, or a query that ends after an operator (`a AND`, `a OR`, a bare `NOT` or `-`) |
+| `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b` |
 
 ### fields, sort and filters
 
