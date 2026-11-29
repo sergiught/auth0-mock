@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rs/zerolog"
 )
 
 // Object is a JSON object as decoded from a request body.
@@ -53,7 +55,12 @@ type Store struct {
 	// Seeded holds organizations' enabled_connections a seed carries, linked
 	// once every connection is loaded. Used only while loading.
 	seeded []seededConns
+	// Log reports seed entries Load skips. The zero Logger is silent.
+	log zerolog.Logger
 }
+
+// SetLogger sets where Load reports the seed entries it skips.
+func (s *Store) SetLogger(l zerolog.Logger) { s.log = l }
 
 // seededConns is one seed organization's enabled_connections.
 type seededConns struct {
