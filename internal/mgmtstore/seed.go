@@ -692,7 +692,10 @@ func (s *Store) loadLinks(label string, rp *relPath, params map[string]string, r
 			l = rp.newLink(owner, permKey(rsi, name), Object{"resource_server_identifier": rsi, "permission_name": name})
 		case rp.IDField != "":
 			id, _ := obj[rp.IDField].(string)
-			l = rp.newLink(owner, id, rp.newFields(obj))
+			fields := rp.newFields(obj)
+			// An explicit null removes the field: no default applies.
+			maps.DeleteFunc(fields, func(_ string, v any) bool { return v == nil })
+			l = rp.newLink(owner, id, fields)
 		default:
 			id, _ := item.(string)
 			l = rp.newLink(owner, id, nil)
@@ -846,6 +849,13 @@ func (rp *relPath) seedItem(l link) any {
 		return copyObject(l.fields)
 	case rp.IDField != "":
 		obj := copyObject(l.fields)
+		// A defaulted field a PATCH removed exports as an explicit null,
+		// so a reload does not restore the default.
+		for k := range rp.Rel.Defaults {
+			if _, ok := obj[k]; !ok {
+				obj[k] = nil
+			}
+		}
 		obj[rp.IDField] = rp.otherEnd(l)
 		return obj
 	}
