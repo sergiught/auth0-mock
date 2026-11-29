@@ -591,6 +591,8 @@ func checkValue(v string) error {
 		return phraseTail(v[end+2:])
 	}
 	switch {
+	case strings.ContainsRune(v, '"'):
+		return &querySyntaxErr{"unbalanced quote"}
 	case strings.ContainsRune(v, '\\'):
 		return &querySyntaxErr{"escape character (\\)"}
 	case len(v) >= 2 && v[0] == '/' && v[len(v)-1] == '/':
