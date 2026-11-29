@@ -138,6 +138,13 @@ func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.G
 // refuses it instead of treating it as a value the mock never issued.
 const storedUserMark = "su_"
 
+// storedMarked reports whether v carries storedUserMark while the Management
+// API store is on. With the store off no value is marked, so one a client
+// sends gets the same fallback as any other unknown value.
+func (h *TokenHandler) storedMarked(v string) bool {
+	return h != nil && h.UserGeneration != nil && strings.HasPrefix(v, storedUserMark)
+}
+
 // newToken returns a random refresh token or authorization code, marked with
 // storedUserMark when stored is set.
 func newToken(stored bool) string {
@@ -723,7 +730,7 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 	// Refused: a token of a user deleted or created again since, and a marked
 	// one no longer stored, as it was issued for a stored user.
 	stale := known && !h.current(grant.Subject, grant.Gen)
-	if stale || !known && strings.HasPrefix(req.RefreshToken, storedUserMark) {
+	if stale || !known && h.storedMarked(req.RefreshToken) {
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
 		return
 	}
@@ -897,7 +904,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	var hasEntry bool
 	if h.PKCE != nil && req.Code != "" {
 		entry, hasEntry = h.PKCE.Consume(req.Code)
-		if !hasEntry && strings.HasPrefix(req.Code, storedUserMark) {
+		if !hasEntry && h.storedMarked(req.Code) {
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
 			return
 		}
