@@ -531,6 +531,9 @@ func (s *Store) loadAll(data map[string]json.RawMessage) error {
 			return err
 		}
 	}
+	if err := s.linkSeededConns(); err != nil {
+		return err
+	}
 	// Relations load last, so both ends of every link are in the seed.
 	if rawVal, ok := data[relationsKey]; ok {
 		return s.loadRelations(rawVal)
@@ -838,6 +841,11 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
+	var conns []any
+	if rp := s.engine.orgConnectionsPath(t.route.Collection); rp != nil {
+		conns, _ = obj["enabled_connections"].([]any)
+		delete(obj, "enabled_connections")
+	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
 	for _, k := range removed {
 		delete(obj, k)
@@ -848,6 +856,10 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 		secret = &pw
 	}
 	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules(), secret)
+	if err == nil && conns != nil {
+		id, _ := obj[t.route.IDField].(string)
+		s.seeded = append(s.seeded, seededConns{id, conns})
+	}
 	switch {
 	case errors.Is(err, errConflict):
 		return fmt.Errorf("duplicate id %v", obj[t.route.IDField])
@@ -1055,4 +1067,29 @@ func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
 		delete(obj, k)
 	}
 	return removed
+}
+
+// linkSeededConns turns the enabled_connections of seed organizations into
+// links, as POST /organizations does; a duplicate of a link under relations
+// keeps the first, as the relation loader does.
+func (s *Store) linkSeededConns() error {
+	rp := s.engine.orgConnectionsPath("/organizations")
+	for _, sc := range s.seeded {
+		for _, v := range sc.items {
+			item, _ := v.(map[string]any)
+			if id, _ := item[rp.IDField].(string); !s.has(rp.Target, id) {
+				return fmt.Errorf("management.organizations: organization %q: enabled_connections names connection %q, which is not in seed", sc.org, id)
+			}
+		}
+		items, err := json.Marshal(sc.items)
+		if err != nil {
+			return err
+		}
+		label := fmt.Sprintf("management.organizations: organization %q enabled_connections", sc.org)
+		if err := s.loadLinks(label, rp, map[string]string{rp.OwnerParam: sc.org}, items); err != nil {
+			return err
+		}
+	}
+	s.seeded = nil
+	return nil
 }

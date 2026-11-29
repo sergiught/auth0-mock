@@ -50,6 +50,15 @@ type Store struct {
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
 	onUserDelete []func(userID string)
+	// Seeded holds organizations' enabled_connections a seed carries, linked
+	// once every connection is loaded. Used only while loading.
+	seeded []seededConns
+}
+
+// seededConns is one seed organization's enabled_connections.
+type seededConns struct {
+	org   string
+	items []any
 }
 
 // NewStore returns an empty store that stamps times from now.
