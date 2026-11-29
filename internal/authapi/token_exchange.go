@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/render"
-
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -136,11 +134,8 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, idExtra)
-	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra)
-	if !ok {
-		return
-	}
-	render.JSON(w, r, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra)
+	h.writeTokens(w, r, subject, tokenResponse{
 		AccessToken:     access,
 		IDToken:         id,
 		RefreshToken:    rt,

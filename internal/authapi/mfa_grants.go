@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/go-chi/render"
-
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
@@ -211,11 +209,8 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		return
 	}
 	h.rememberProfile(ctx.Subject, idExtra)
-	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime}, idExtra)
-	if !ok {
-		return
-	}
-	render.JSON(w, r, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime}, idExtra)
+	h.writeTokens(w, r, ctx.Subject, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,

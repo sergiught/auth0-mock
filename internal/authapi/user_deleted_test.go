@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -168,4 +169,83 @@ func jsonField(t *testing.T, w *httptest.ResponseRecorder, key string) string {
 	v, _ := m[key].(string)
 	require.NotEmpty(t, v, w.Body.String())
 	return v
+}
+
+// Every grant that puts a user's sub in a token response must refuse a user
+// deleted by then, even when it saves no credential (strict mode without
+// offline_access), because the check sits on the shared response path, not on
+// the credential save. The user is flipped to deleted after any setup request,
+// just before the grant under test.
+func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
+	cases := []struct {
+		name string
+		run  func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder
+	}{
+		{"password", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			f.gone.Store(true)
+			form := deletedPasswordForm()
+			form.Set("scope", "openid")
+			return f.token(form)
+		}},
+		{"password-realm", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			f.gone.Store(true)
+			form := deletedPasswordForm()
+			form.Set("scope", "openid")
+			form.Set("grant_type", "http://auth0.com/oauth/grant-type/password-realm")
+			form.Set("realm", "Username-Password-Authentication")
+			return f.token(form)
+		}},
+		{"passwordless-otp", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			f.gone.Store(true)
+			return f.token(url.Values{"grant_type": {grantPasswordlessOTP}, "client_id": {"app"}, "realm": {"email"}, "username": {"a@example.com"}, "otp": {"000000"}, "scope": {"openid"}})
+		}},
+		{"token-exchange", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			f.gone.Store(true)
+			return f.token(exchangeForm("user-123", nil))
+		}},
+		{"authorization_code", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			f.r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
+				"/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid&login_hint=auth0%7Cu1", nil))
+			code := location(t, w).Query().Get("code")
+			require.NotEmpty(t, code)
+			f.gone.Store(true)
+			return f.token(url.Values{"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {code}, "redirect_uri": {"https://app/cb"}})
+		}},
+		{"device_code", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/oauth/device/code", strings.NewReader("client_id=app&scope=openid"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			f.r.ServeHTTP(w, req)
+			dc := jsonField(t, w, "device_code")
+			f.gone.Store(true)
+			return f.token(url.Values{"grant_type": {grantDeviceCode}, "client_id": {"app"}, "device_code": {dc}})
+		}},
+		{"refresh_token", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			form := deletedPasswordForm()
+			form.Set("scope", "openid offline_access")
+			rt := jsonField(t, f.token(form), "refresh_token")
+			f.gone.Store(true)
+			return f.token(url.Values{"grant_type": {"refresh_token"}, "client_id": {"app"}, "refresh_token": {rt}})
+		}},
+		{"mfa-otp", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+			f.mfa.SetRequired(true)
+			form := deletedPasswordForm()
+			form.Set("scope", "openid")
+			tok := jsonField(t, f.token(form), "mfa_token")
+			f.gone.Store(true)
+			return f.token(mfaGrantForm(grantMFAOTP, tok, url.Values{"otp": {mfa.AcceptedOTP}}))
+		}},
+	}
+	for _, strict := range []bool{false, true} {
+		for _, c := range cases {
+			t.Run(c.name+"/strict="+strconv.FormatBool(strict), func(t *testing.T) {
+				f := newDeletedFixture(t, strict)
+				w := c.run(t, f)
+				require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+				assert.Contains(t, w.Body.String(), `"invalid_grant"`)
+				assert.NotContains(t, w.Body.String(), "access_token")
+			})
+		}
+	}
 }
