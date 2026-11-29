@@ -35,6 +35,14 @@ type GenericHandler struct {
 }
 
 func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A store-handled write may carry a write-only password; flag it for
+	// redaction before the body is read, so a body-read failure (such as
+	// one over the size cap) is redacted too.
+	storeHandles := h.Mgmt != nil && h.Mgmt.Handles(h.Op)
+	if storeHandles {
+		journal.MarkRedact(r.Context())
+	}
+
 	// 0. Buffer the request body once: an HTTP body stream is read-once, and
 	//    both spec validation and request-matcher comparison need it.
 	var body []byte
@@ -48,12 +56,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body = b
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	// A store-handled write may carry a write-only password; flag it for
-	// redaction before validation so a rejected request is redacted too.
-	storeHandles := h.Mgmt != nil && h.Mgmt.Handles(h.Op)
-	if storeHandles {
-		journal.MarkRedact(r.Context())
-	}
+
 	// 1. Validate request against spec.
 	if err := h.Validator.ValidateRequest(r, h.Op); err != nil {
 		// Kin-openapi's err.Error() is multi-line with embedded

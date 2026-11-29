@@ -692,7 +692,10 @@ func (s *Store) loadLinks(label string, rp *relPath, params map[string]string, r
 			l = rp.newLink(owner, permKey(rsi, name), Object{"resource_server_identifier": rsi, "permission_name": name})
 		case rp.IDField != "":
 			id, _ := obj[rp.IDField].(string)
-			l = rp.newLink(owner, id, rp.newFields(obj))
+			fields := rp.newFields(obj)
+			// An explicit null removes the field: no default applies.
+			maps.DeleteFunc(fields, func(_ string, v any) bool { return v == nil })
+			l = rp.newLink(owner, id, fields)
 		default:
 			id, _ := item.(string)
 			l = rp.newLink(owner, id, nil)
@@ -755,22 +758,12 @@ func (s *Store) CheckSeed(data map[string]json.RawMessage) error {
 // an array of objects projected like a GET response, and every written
 // settings path as stored.
 func (s *Store) Export() map[string]any {
-	s.mu.Lock()
-	colls := make([]string, 0, len(s.colls))
-	for k, c := range s.colls {
-		if len(c.order) > 0 {
-			colls = append(colls, k)
-		}
-	}
-	settings := make(map[string]Object, len(s.settings))
-	for k, o := range s.settings {
-		settings[k] = copyObject(o)
-	}
-	rels := s.exportLinks()
-	s.mu.Unlock()
-
+	snap := s.snapshot()
+	colls := snap.colls
+	settings := snap.settings
+	rels := snap.rels
 	out := map[string]any{}
-	for _, k := range colls {
+	for _, k := range slices.Sorted(maps.Keys(colls)) {
 		t, ok := s.engine.lookup(k) // Stored keys are already escaped.
 		if !ok {
 			continue
@@ -779,7 +772,7 @@ func (s *Store) Export() map[string]any {
 		if schema == nil {
 			schema = t.response
 		}
-		out[strings.TrimPrefix(k, "/")] = projectAll(s.list(k), schema, t.proj)
+		out[strings.TrimPrefix(k, "/")] = projectAll(colls[k], schema, t.proj)
 	}
 	for k, o := range settings {
 		if t, ok := s.engine.lookup(k); ok {
@@ -791,6 +784,40 @@ func (s *Store) Export() map[string]any {
 		out[relationsKey] = rels
 	}
 	return out
+}
+
+// snapshot is a copy of the exportable state taken under one lock hold, so
+// the relations in it always match the objects they link.
+type snapshot struct {
+	colls    map[string][]Object
+	settings map[string]Object
+	rels     map[string]any
+}
+
+// snapshot copies the non-empty collections, the settings and the links
+// under one acquisition of s.mu. The caller projects the copy unlocked.
+func (s *Store) snapshot() snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := snapshot{
+		colls:    make(map[string][]Object, len(s.colls)),
+		settings: make(map[string]Object, len(s.settings)),
+	}
+	for k, c := range s.colls {
+		if len(c.order) == 0 {
+			continue
+		}
+		objs := make([]Object, 0, len(c.order))
+		for _, id := range c.order {
+			objs = append(objs, copyObject(c.objs[id]))
+		}
+		snap.colls[k] = objs
+	}
+	for k, o := range s.settings {
+		snap.settings[k] = copyObject(o)
+	}
+	snap.rels = s.exportLinks()
+	return snap
 }
 
 var linkKeyEscaper = strings.NewReplacer("%", "%25", "/", "%2F")
@@ -846,6 +873,13 @@ func (rp *relPath) seedItem(l link) any {
 		return copyObject(l.fields)
 	case rp.IDField != "":
 		obj := copyObject(l.fields)
+		// A defaulted field a PATCH removed exports as an explicit null,
+		// so a reload does not restore the default.
+		for k := range rp.Rel.Defaults {
+			if _, ok := obj[k]; !ok {
+				obj[k] = nil
+			}
+		}
 		obj[rp.IDField] = rp.otherEnd(l)
 		return obj
 	}

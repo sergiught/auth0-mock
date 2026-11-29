@@ -182,3 +182,23 @@ func TestLookupOverrideStubWins(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "auth0|stub")
 }
+
+// A store-handled write whose body exceeds the size cap fails while the body
+// is read; the journal must still withhold the password in the prefix it kept.
+func TestStoreOversizedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs).Level(zerolog.DebugLevel))
+	body := `{"connection":"c","password":"s3cret-pw","user_metadata":{"pad":"` + strings.Repeat("x", 200) + `"}}`
+	req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	w := httptest.NewRecorder()
+	req.Body = http.MaxBytesReader(w, req.Body, 64)
+	e.r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.NotContains(t, string(entries[0].Body), "s3cret-pw")
+	assert.NotContains(t, w.Body.String(), "s3cret-pw")
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}

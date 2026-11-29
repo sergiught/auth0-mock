@@ -114,6 +114,18 @@ func (s *Store) Issue(ctx Context) string {
 	return tok
 }
 
+// ForgetSubject drops every outstanding mfa_token issued for subject, so a
+// user deleted from the Management API store cannot redeem one afterwards.
+func (s *Store) ForgetSubject(subject string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, c := range s.tokens {
+		if c.Subject == subject {
+			delete(s.tokens, tok)
+		}
+	}
+}
+
 // Consume returns the Context registered against an mfa_token and removes it
 // (single-use). Returns false if the token is unknown or expired.
 func (s *Store) Consume(token string) (Context, bool) {

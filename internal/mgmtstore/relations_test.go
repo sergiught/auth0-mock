@@ -504,3 +504,64 @@ func TestPR1OrgConnectionsSeedStillLoads(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "The connection does not exist")
 }
+
+// A PATCH that nulls a defaulted field of an organization connection removes
+// it; exporting and reloading must reproduce that, not restore the default.
+func TestOrgConnectionNullPatchSurvivesExportReload(t *testing.T) {
+	h := newHarness(t)
+	o, c := h.mkOrg("acme"), h.mkConn("db")
+	base := "/api/v2/organizations/" + o + "/enabled_connections"
+	code, _, body := h.do("POST", base, "", `{"connection_id":"`+c+`"}`)
+	require.Equal(t, 201, code, string(body))
+	code, _, body = h.do("PATCH", base+"/"+c, "", `{"is_enabled":null}`)
+	require.Equal(t, 200, code, string(body))
+	_, before, _ := h.do("GET", base+"/"+c, "", "")
+	assert.NotContains(t, before, "is_enabled")
+
+	exported, err := json.Marshal(h.s.Export())
+	require.NoError(t, err)
+	var data map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(exported, &data))
+	e, _, _ := loadShared(t)
+	s2 := e.NewStore(fixedNow)
+	require.NoError(t, s2.Load(data))
+
+	h2 := &harness{t: t, s: s2, v: h.v}
+	_, after, _ := h2.do("GET", base+"/"+c, "", "")
+	assert.Equal(t, before, after)
+	again, err := json.Marshal(s2.Export())
+	require.NoError(t, err)
+	assert.JSONEq(t, string(exported), string(again))
+}
+
+func TestOrgConnectionReloadDropsNullField(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{
+	  "connections": [{"id":"con_1","name":"db","strategy":"auth0"}],
+	  "organizations": [{"id":"org_1","name":"acme"}],
+	  "relations": {"organizations/org_1/enabled_connections": [{"connection_id":"con_1","is_enabled":null}]}
+	}`)))
+	fields := s.links[relKey(relOrgConnections, "")][0].fields
+	assert.NotContains(t, fields, "is_enabled")
+	assert.Equal(t, true, fields["show_as_button"])
+}
+
+// The snapshot holds the linked objects and the relations from one state:
+// a delete after it cannot leave the relation without its endpoint, and the
+// snapshot keeps both even once the live store has dropped them.
+func TestSnapshotKeepsObjectsAndRelationsTogether(t *testing.T) {
+	h := newHarness(t)
+	o, c := h.mkOrg("acme"), h.mkConn("db")
+	code, _, body := h.do("POST", "/api/v2/organizations/"+o+"/enabled_connections", "", `{"connection_id":"`+c+`"}`)
+	require.Equal(t, 201, code, string(body))
+
+	snap := h.s.snapshot()
+	code, _, body = h.do("DELETE", "/api/v2/connections/"+c, "", "")
+	require.Equal(t, 202, code, string(body))
+
+	require.Len(t, snap.colls["/connections"], 1)
+	rels, _ := snap.rels["organizations/"+o+"/enabled_connections"].([]any)
+	assert.Len(t, rels, 1)
+	assert.Empty(t, h.s.snapshot().rels)
+}

@@ -242,9 +242,9 @@ func TestJournalRedactsStoredPassword(t *testing.T) {
 }
 
 func TestRedactStoredBodyDecodesFormKeys(t *testing.T) {
-	assert.Equal(t, "email=a", string(RedactStoredBody([]byte("%70assword=s3cret&email=a"))))
-	assert.Equal(t, "a=1", string(RedactStoredBody([]byte("pass%77ord=s3cret&a=1"))))
-	assert.Equal(t, "x=1", string(RedactStoredBody([]byte("x=1"))))
+	assert.Equal(t, "email=a", string(RedactStoredBody([]byte("%70assword=s3cret&email=a"), "")))
+	assert.Equal(t, "a=1", string(RedactStoredBody([]byte("pass%77ord=s3cret&a=1"), "application/x-www-form-urlencoded")))
+	assert.Equal(t, "x=1", string(RedactStoredBody([]byte("x=1"), "")))
 }
 
 func TestJournalRedactsRejectedStoredWrite(t *testing.T) {
@@ -260,4 +260,27 @@ func TestJournalRedactsRejectedStoredWrite(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.Equal(t, `{"email":1}`, string(es[0].Body))
 	assert.Equal(t, OutcomeRejected, es[0].Outcome)
+}
+
+func TestRedactStoredBodyWithholdsUnparseableJSON(t *testing.T) {
+	bad := `{"connection":"c","password":"s3cret-pw",`
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(bad), "application/json")))
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(bad), "application/json; charset=utf-8")))
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(bad), "")))
+	assert.JSONEq(t, `{"a":1}`, string(RedactStoredBody([]byte(`{"a":1,"password":"p"}`), "application/json")))
+}
+
+func TestJournalWithholdsMalformedStoredJSON(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`{"connection":"c","password":"s3cret-pw",`), map[string]string{"Content-Type": "application/json"})
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.NotContains(t, string(es[0].Body), "s3cret-pw")
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[0].Body))
 }

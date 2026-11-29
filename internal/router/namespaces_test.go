@@ -505,3 +505,37 @@ func TestDeleteUserEndsSessions(t *testing.T) {
 	_, ok = sessions.Profile("auth0|y")
 	assert.True(t, ok)
 }
+
+func TestDeleteUserInvalidatesAuthorizationCodes(t *testing.T) {
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+		d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+		d.TokenEndpointStrict = true
+	})
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+	}
+	rec := do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	code := func(user string) string {
+		rec := nsDo(t, h, http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s&response_type=code&scope=openid&login_hint="+user, "", "")
+		u, err := url.Parse(rec.Header().Get("Location"))
+		require.NoError(t, err)
+		require.NotEmpty(t, u.Query().Get("code"), rec.Header().Get("Location"))
+		return u.Query().Get("code")
+	}
+	exchange := func(c string) *httptest.ResponseRecorder {
+		return nsDo(t, h, http.MethodPost, "/oauth/token", "",
+			"grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code="+c)
+	}
+	gone, kept := code("auth0%7Cx"), code("auth0%7Cy")
+
+	rec = do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "")
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	rec = exchange(gone)
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "invalid_grant")
+	assert.Equal(t, http.StatusOK, exchange(kept).Code)
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -158,30 +159,28 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 	stored := s.stored
 	s.mu.Unlock()
 	if stored {
-		body = RedactStoredBody(body)
+		body = RedactStoredBody(body, r.Header.Get("Content-Type"))
 	}
 	e.Body, e.BodyTruncated = encodeBody(body)
 	return e
 }
 
+// UnparseableBodyPlaceholder replaces a store-handled request body that
+// claims to be JSON but does not parse: a password inside it cannot be
+// located safely, so the whole body is withheld.
+const UnparseableBodyPlaceholder = "[unparseable body withheld]"
+
 // RedactStoredBody removes a top-level password from a request body the
-// store served, as the store keeps it write-only. A JSON object loses its
-// password key, a form body its password pair; any other body is returned
-// as is.
-func RedactStoredBody(body []byte) []byte {
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(body, &obj) == nil && obj != nil {
-		if _, ok := obj["password"]; !ok {
-			return body
-		}
-		delete(obj, "password")
-		if out, err := json.Marshal(obj); err == nil {
-			return out
-		}
-		return body
-	}
-	if json.Valid(body) {
-		return body
+// store served, as the store keeps it write-only. ContentType decides how
+// the body is read: a JSON object loses its password key, a form body its
+// password pair. A JSON body that does not parse (malformed, or cut off by
+// a size cap) is replaced by UnparseableBodyPlaceholder. With no JSON or
+// form content type, a body that parses as JSON is treated as JSON, one
+// that looks like JSON but does not parse is withheld, and the rest is
+// filtered as a form.
+func RedactStoredBody(body []byte, contentType string) []byte {
+	if looksJSON(body, contentType) {
+		return redactJSONBody(body)
 	}
 	pairs := strings.Split(string(body), "&")
 	kept := pairs[:0]
@@ -193,6 +192,44 @@ func RedactStoredBody(body []byte) []byte {
 		kept = append(kept, p)
 	}
 	return []byte(strings.Join(kept, "&"))
+}
+
+// looksJSON reports whether body is to be read as JSON: by content type
+// when that names JSON or a form, otherwise by its shape.
+func looksJSON(body []byte, contentType string) bool {
+	mt, _, _ := mime.ParseMediaType(contentType)
+	if mt == "application/json" || strings.HasSuffix(mt, "+json") {
+		return true
+	}
+	if mt == "application/x-www-form-urlencoded" {
+		return false
+	}
+	trimmed := bytes.TrimSpace(body)
+	return json.Valid(body) || (len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '['))
+}
+
+// redactJSONBody drops the top-level password key, or withholds the body
+// when it does not parse.
+func redactJSONBody(body []byte) []byte {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return body
+	}
+	if !json.Valid(body) {
+		return []byte(UnparseableBodyPlaceholder)
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(body, &obj) != nil || obj == nil {
+		return body
+	}
+	if _, ok := obj["password"]; !ok {
+		return body
+	}
+	delete(obj, "password")
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return []byte(UnparseableBodyPlaceholder)
+	}
+	return out
 }
 
 // encodeBody stores valid JSON as-is and anything else (or anything cut at

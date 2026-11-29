@@ -186,3 +186,14 @@ func TestStore_PutKeepsPresetAuthTime(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, preset.Equal(e.AuthTime))
 }
+
+func TestStore_ForgetSubject(t *testing.T) {
+	s := NewStore()
+	s.Put("gone", Entry{LoginHint: "auth0|gone"})
+	s.Put("kept", Entry{LoginHint: "auth0|kept"})
+	s.ForgetSubject("auth0|gone")
+	_, ok := s.Consume("gone")
+	assert.False(t, ok)
+	_, ok = s.Consume("kept")
+	assert.True(t, ok)
+}

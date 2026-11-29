@@ -562,3 +562,20 @@ func TestDebugDump_RedactsRejectedStoredWrite(t *testing.T) {
 	assert.NotContains(t, bodyBuf.String(), "s3cret-pw")
 	assert.NotContains(t, sb.String(), "s3cret-pw")
 }
+
+// A malformed JSON body cannot be redacted key by key, so the DEBUG dump
+// withholds it whole.
+func TestDebugDump_WithholdsMalformedStoredJSON(t *testing.T) {
+	var sb strings.Builder
+	var bodyBuf bytes.Buffer
+	h := DebugDump(zerolog.New(&sb), &bodyBuf)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		journal.MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(`{"connection":"c","password":"s3cret-pw",`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	assert.NotContains(t, bodyBuf.String(), "s3cret-pw")
+	assert.NotContains(t, sb.String(), "s3cret-pw")
+	assert.Contains(t, bodyBuf.String(), "unparseable body withheld")
+}
