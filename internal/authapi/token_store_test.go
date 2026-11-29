@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
+	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
@@ -56,6 +57,7 @@ func newStoreFixture(t *testing.T) *storeFixture {
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
 		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
+		LoginPage: true, PKCE: pkce.NewStore(),
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

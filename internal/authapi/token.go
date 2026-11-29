@@ -870,19 +870,20 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		accessBase["gty"] = t.GTY
 	}
 	t.Org.addClaims(accessBase)
+	stored := h.storedBySubject(t.Subject)
 	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  t.Subject,
 		Audience: []string{t.Audience},
 		Scope:    t.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(accessBase, t.Audience, req.Params),
+		Extra:    h.augmentExtraFor(storedID(stored), accessBase, t.Audience, req.Params),
 	}, req.ClientID)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	idExtra := deriveProfile(t.Subject)
+	idExtra := withStoredProfile(deriveProfile(t.Subject), stored)
 	idExtra["azp"] = req.ClientID
 	t.Org.addClaims(idExtra)
 	if t.Nonce != "" {

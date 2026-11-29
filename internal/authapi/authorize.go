@@ -310,7 +310,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		}
 	}
 	if rt.idToken {
-		idExtra := deriveProfile(subject)
+		idExtra := withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject))
 		idExtra["azp"] = clientID
 		resolveOrganization(q.Get("organization")).addClaims(idExtra)
 		idExtra["nonce"] = q.Get("nonce")
@@ -335,7 +335,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		params.Set("id_token", id)
 	} else {
 		// Token-only clients read the profile from /userinfo.
-		h.Token.rememberProfile(subject, deriveProfile(subject))
+		h.Token.rememberProfile(subject, withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject)))
 	}
 	return true
 }
@@ -355,7 +355,7 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, c
 		Audience: []string{aud},
 		Scope:    q.Get("scope"),
 		TTL:      h.Token.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.Token.augmentExtra(base, aud, params),
+		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(subject)), base, aud, params),
 	}, clientID)
 }
 

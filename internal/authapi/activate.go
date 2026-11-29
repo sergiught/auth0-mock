@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
 
@@ -108,13 +109,26 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 			return
 		}
 	}
+	subject := username
+	var stored *mgmtstore.LoginUser
+	if a.Token != nil {
+		u, found, failure := a.Token.storedLogin(passwordConnection, username, r.PostFormValue("password"))
+		if failure != nil {
+			writeActivate(w, http.StatusOK, activateData{View: "login", State: state, Client: dev.ClientID, Username: username, Error: failure.desc})
+			return
+		}
+		if found {
+			subject, stored = u.UserID, &u
+		}
+	}
 	dev, ok = h.Devices.TakeDeviceStep(state, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
-	a.startSession(w, r, username, now)
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, username, now, now)
+	a.Token.recordStoredLogin(r, stored)
+	a.startSession(w, r, subject, now)
+	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, subject, now, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return

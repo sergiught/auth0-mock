@@ -47,6 +47,21 @@ func (s *Store) FindLoginUser(connection, login string) (LoginUser, bool) {
 	return LoginUser{}, false
 }
 
+// LoginUserByID returns the login view of the stored user userID. A nil store
+// or an unknown id finds nothing.
+func (s *Store) LoginUserByID(userID string) (LoginUser, bool) {
+	if s == nil {
+		return LoginUser{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.colls["/users"]
+	if c == nil || c.objs[userID] == nil {
+		return LoginUser{}, false
+	}
+	return s.loginUser(userID, c.objs[userID]), true
+}
+
 // loginUser builds the login view of o. The caller holds s.mu.
 func (s *Store) loginUser(id string, o Object) LoginUser {
 	u := LoginUser{UserID: id, Profile: map[string]any{}}
