@@ -195,8 +195,7 @@ func (d Deps) forNamespace(id string) (Deps, error) {
 	nd.Clock = clk
 	nd.Mgmt = nil
 	if d.MgmtEngine != nil {
-		nd.Mgmt = d.MgmtEngine.NewStore(clk.Now)
-		nd.Mgmt.SetLogger(d.Log)
+		nd.Mgmt = d.MgmtEngine.NewStore(clk.Now).WithLogger(d.Log)
 	}
 	nd.Keys = d.Keys.WithNow(clk.Now)
 	size := 0

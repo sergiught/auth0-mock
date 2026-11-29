@@ -59,8 +59,8 @@ type Store struct {
 	log zerolog.Logger
 }
 
-// SetLogger sets where Load reports the seed entries it skips.
-func (s *Store) SetLogger(l zerolog.Logger) { s.log = l }
+// WithLogger sets where the store logs, including the seed entries Load skips.
+func (s *Store) WithLogger(l zerolog.Logger) *Store { s.log = l; return s }
 
 // seededConns is one seed organization's enabled_connections.
 type seededConns struct {

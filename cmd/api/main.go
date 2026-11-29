@@ -207,5 +207,5 @@ func newMgmtStore(on bool, s *spec.Spec, v *spec.Validator, now func() time.Time
 	}
 	engine := mgmtstore.NewEngine(s, v)
 	log.Info().Msg("management store on")
-	return engine, engine.NewStore(now)
+	return engine, engine.NewStore(now).WithLogger(log)
 }

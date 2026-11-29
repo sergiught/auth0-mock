@@ -643,8 +643,7 @@ func TestLoadOrganizationEnabledConnections(t *testing.T) {
 	// An older seed naming a connection it lacks still loads; the entry is
 	// skipped with a warning and the others link.
 	var logs strings.Builder
-	s3 := e.NewStore(fixedNow)
-	s3.SetLogger(zerolog.New(&logs))
+	s3 := e.NewStore(fixedNow).WithLogger(zerolog.New(&logs))
 	require.NoError(t, s3.Load(raw(t, `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
 		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"},{"connection_id":"con_1"}]}]}`)))
 	assert.Contains(t, logs.String(), "con_x")
