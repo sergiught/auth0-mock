@@ -267,6 +267,27 @@ func (s *Store) dropMemberRoles(org string, removed []link) {
 	s.links[key] = kept
 }
 
+// dropPermissionsOf removes every role and user permission link on the
+// resource server identifier, as Auth0 removes an API's permissions with it.
+// Caller holds s.mu.
+func (s *Store) dropPermissionsOf(identifier string) {
+	for _, rel := range []*relation{relRolePermissions, relUserPermissions} {
+		prefix := rel.Name + "\x00"
+		for key, ls := range s.links {
+			if !strings.HasPrefix(key, prefix) {
+				continue
+			}
+			kept := ls[:0]
+			for _, l := range ls {
+				if rsi, _ := l.fields["resource_server_identifier"].(string); rsi != identifier {
+					kept = append(kept, l)
+				}
+			}
+			s.links[key] = kept
+		}
+	}
+}
+
 // isMember reports whether userID is a member of organization orgID.
 func (s *Store) isMember(orgID, userID string) bool {
 	s.mu.Lock()

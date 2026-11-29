@@ -409,6 +409,10 @@ func (s *Store) remove(coll, id string) bool {
 	if _, ok := c.objs[id]; !ok {
 		return false
 	}
+	if coll == "/resource-servers" {
+		identifier, _ := c.objs[id]["identifier"].(string)
+		s.dropPermissionsOf(identifier)
+	}
 	delete(c.objs, id)
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
