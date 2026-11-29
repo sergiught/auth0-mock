@@ -100,7 +100,8 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 - The two organization connection paths are one shared set. A connection added through one shows on the other.
 - `GET /users/{id}/permissions` also returns `sources` for each permission: `DIRECT`, or `ROLE` with the role's `source_id` and `source_name`.
 - Adding a link that already exists is accepted, and the existing link is kept.
-- Member roles belong to one organization, so a user can hold different roles in different organizations. Assigning roles to an organization member does not check that the user is a member. Auth0 probably does.
+- Adding an organization connection or client that is already linked answers 201 but keeps the stored fields and ignores the new body: the first write's fields stay, so change them with PATCH.
+- Member roles belong to one organization, so a user can hold different roles in different organizations. Assigning roles to an organization member does not check that the user is a member.
 - A permission is a pair of `resource_server_identifier` and `permission_name`. The API does not have to be stored: a permission naming an unstored API is accepted, unlike in Auth0. When the API is stored, the response also carries its `resource_server_name` and the scope's `description`.
 
 ### Integrity
