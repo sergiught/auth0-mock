@@ -391,17 +391,27 @@ func (s *Store) hasParent(parent parentRef) bool {
 	return found
 }
 
+// resolve returns op's store route and the path parameters r carries; false
+// when the store does not answer op or the path does not fit its template.
+func (s *Store) resolve(r *http.Request, op spec.Operation) (Route, map[string]string, bool) {
+	route, ok := s.engine.Route(op)
+	if !ok || route.Kind == KindNone {
+		return Route{}, nil, false
+	}
+	params, ok := pathParams(op.Template, r.URL.EscapedPath())
+	return route, params, ok
+}
+
 // Serve answers r, matched to op, from the store. The body argument is
 // the already-read, already-validated request body.
 func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation, body []byte) {
-	route, ok := s.engine.Route(op)
-	if !ok || route.Kind == KindNone {
+	route, params, ok := s.resolve(r, op)
+	if !ok {
 		notFound(w)
 		return
 	}
-	params, ok := pathParams(op.Template, r.URL.EscapedPath())
-	if !ok {
-		notFound(w)
+	if route.Link != nil {
+		s.serveLink(w, r, op, route, params, body)
 		return
 	}
 	mt, _ := s.engine.mainTypeFor(route.Collection)
@@ -457,10 +467,14 @@ func (s *Store) serveList(w http.ResponseWriter, r *http.Request, op spec.Operat
 		return s.listWindow(coll, win)
 	})
 	if badFrom {
-		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "from: not a cursor issued by this mock", "invalid_query_string")
+		badCursor(w)
 		return
 	}
 	writeJSON(w, status, schema, projectPage(page, itemSchema, req))
+}
+
+func badCursor(w http.ResponseWriter) {
+	httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "from: not a cursor issued by this mock", "invalid_query_string")
 }
 
 // projectPage projects every item inside a paged list body.

@@ -45,6 +45,8 @@ type Store struct {
 	// Secrets holds write-only values, user id to password, kept
 	// outside the stored objects so no read path can return them.
 	secrets map[string]string
+	// Links holds relation links, keyed by relKey.
+	links map[string][]link
 }
 
 // NewStore returns an empty store that stamps times from now.
@@ -56,6 +58,7 @@ func (e *Engine) NewStore(now func() time.Time) *Store {
 		colls:    map[string]*collection{},
 		settings: map[string]Object{},
 		secrets:  map[string]string{},
+		links:    map[string][]link{},
 	}
 }
 
@@ -66,6 +69,7 @@ func (s *Store) Clear() {
 	s.colls = map[string]*collection{}
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
+	s.links = map[string][]link{}
 }
 
 // password returns the write-only password stored for user userID.
@@ -312,6 +316,7 @@ func (s *Store) remove(coll, id string) bool {
 		return false
 	}
 	delete(c.objs, id)
+	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)
 	}

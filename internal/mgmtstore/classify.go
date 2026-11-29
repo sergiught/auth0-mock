@@ -30,11 +30,18 @@ const (
 	KindSettingsMerge
 	KindSettingsReplace
 	KindSettingsReset
+	KindLinkList
+	KindLinkAdd
+	KindLinkRemove
+	KindLinkRead
+	KindLinkUpdate
+	KindLinkDelete
 )
 
 var kindNames = [...]string{
 	"stub", "list", "create", "read", "merge", "replace", "delete",
 	"settings-read", "settings-merge", "settings-replace", "settings-reset",
+	"link-list", "link-add", "link-remove", "link-read", "link-update", "link-delete",
 }
 
 // String returns the kind's name as used in Describe.
@@ -56,6 +63,8 @@ type Route struct {
 	IDParam string
 	// IDField is the body field holding the id, e.g. "user_id"; empty for settings.
 	IDField string
+	// Link is the relation path a link kind serves; nil for every other kind.
+	Link *relPath
 }
 
 // settingsDenyList holds settings-shaped paths that are really relations.
@@ -121,6 +130,7 @@ func NewEngine(s *spec.Spec, v *spec.Validator) *Engine {
 		}
 		paths[p][op.Method] = op
 	}
+	e.classifyRelations(paths)
 	e.classifyCollections(paths)
 	e.classifySettings(paths, v)
 	e.cacheSchemas()
@@ -151,6 +161,9 @@ func (e *Engine) Describe() []string {
 		}
 		if r.Parent != "" {
 			line += "\tparent=" + r.Parent
+		}
+		if r.Link != nil {
+			line += "\tlink=" + r.Link.Rel.Name
 		}
 		lines = append(lines, line)
 	}

@@ -388,8 +388,8 @@ POST	/api/v2/roles/{id}/groups	stub
 DELETE	/api/v2/roles/{id}/permissions	stub
 GET	/api/v2/roles/{id}/permissions	stub
 POST	/api/v2/roles/{id}/permissions	stub
-GET	/api/v2/roles/{id}/users	stub
-POST	/api/v2/roles/{id}/users	stub
+GET	/api/v2/roles/{id}/users	link-list	link=user-roles
+POST	/api/v2/roles/{id}/users	link-add	link=user-roles
 GET	/api/v2/rules	list	id=id
 POST	/api/v2/rules	create	id=id
 GET	/api/v2/rules-configs	stub
@@ -471,9 +471,9 @@ POST	/api/v2/users/{id}/permissions	stub
 POST	/api/v2/users/{id}/recovery-code-regeneration	stub
 POST	/api/v2/users/{id}/revoke-access	stub
 POST	/api/v2/users/{id}/risk-assessments/clear	stub
-DELETE	/api/v2/users/{id}/roles	stub
-GET	/api/v2/users/{id}/roles	stub
-POST	/api/v2/users/{id}/roles	stub
+DELETE	/api/v2/users/{id}/roles	link-remove	link=user-roles
+GET	/api/v2/users/{id}/roles	link-list	link=user-roles
+POST	/api/v2/users/{id}/roles	link-add	link=user-roles
 DELETE	/api/v2/users/{user_id}/refresh-tokens	stub
 GET	/api/v2/users/{user_id}/refresh-tokens	stub
 DELETE	/api/v2/users/{user_id}/sessions	stub

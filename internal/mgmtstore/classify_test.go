@@ -69,7 +69,7 @@ func TestClassification(t *testing.T) {
 	has("POST\t/api/v2/users\tcreate\tid=user_id")
 	has("GET\t/api/v2/organizations/{id}/invitations/{invitation_id}\tread\tid=id\tparent=/organizations/{id}")
 	has("PATCH\t/api/v2/tenants/settings\tsettings-merge")
-	has("GET\t/api/v2/users/{id}/roles\tstub")
+	has("GET\t/api/v2/users/{id}/roles\tlink-list\tlink=user-roles")
 	has("POST\t/api/v2/event-streams/{id}/redeliver\tstub")
 	has("GET\t/api/v2/sessions/{id}\tstub")
 	has("PATCH\t/api/v2/refresh-tokens/{id}\tstub")

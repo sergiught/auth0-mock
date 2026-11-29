@@ -84,9 +84,9 @@ func TestStoreIgnoresPlainStub(t *testing.T) {
 
 func TestStoreUnhandledUsesStubs(t *testing.T) {
 	e := newStoreEnv(t, true)
-	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}/roles", Kind: matches.KindTemplate,
+	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}/enrollments", Kind: matches.KindTemplate,
 		Response: matches.ResponseDef{Status: 200, Body: []byte(`[]`)}})
-	w := e.do("GET", "/api/v2/users/u1/roles", "")
+	w := e.do("GET", "/api/v2/users/u1/enrollments", "")
 	assert.Equal(t, http.StatusOK, w.Code)
 	entries := e.j.List(journal.Filter{})
 	assert.Equal(t, journal.OutcomeMatched, entries[len(entries)-1].Outcome)
