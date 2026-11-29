@@ -197,7 +197,7 @@ func (s *Store) OwnsConnection(name string) bool {
 func IsLimit(err error) bool { return errors.Is(err, errLimit) }
 
 // SignupUser creates a stored user from fields as POST /users would, with the
-// same defaults, validation, password hashing and uniqueness rules. It returns
+// same defaults, validation, write-only password and uniqueness rules. It returns
 // the new user's id, ErrUserExists when the email or username is taken, or
 // another error when the user is not valid.
 func (s *Store) SignupUser(fields map[string]any) (string, error) {
