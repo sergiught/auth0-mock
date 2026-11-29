@@ -372,38 +372,45 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 		id, _ := v.(string)
 		ls = append(ls, rp.newLink(owner, id, nil))
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The response is chosen under the lock and written after it.
+	write := func() func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.linkWriteLocked(route, params, owner, scope, ids, ls, status, w, schema)
+	}()
+	write()
+}
+
+// linkWriteLocked applies a link add or remove under s.mu and returns the
+// function that writes its response. Caller holds s.mu.
+func (s *Store) linkWriteLocked(route Route, params map[string]string, owner, scope string, ids []any, ls []link, status int, w http.ResponseWriter, schema *openapi3.SchemaRef) func() {
+	rp := route.Link
 	if !s.has(fill(rp.Owner, params), owner) {
 		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
-		notFoundFor(w, ownerType)
-		return
+		return func() { notFoundFor(w, ownerType) }
 	}
 	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
 		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
-		notFoundFor(w, scopeType)
-		return
+		return func() { notFoundFor(w, scopeType) }
 	}
 	if route.Kind == KindLinkRemove {
 		s.removeLinks(rp.Rel, scope, ls)
 		if rp.Rel == relOrgMembers {
 			s.dropMemberRoles(owner, ls)
 		}
-		writeJSON(w, status, schema, nil)
-		return
+		return func() { writeJSON(w, status, schema, nil) }
 	}
 	if rp.Target != "" {
 		targetColl := fill(rp.Target, params)
 		for _, v := range ids {
 			if id, _ := v.(string); !s.has(targetColl, id) {
 				targetType, _ := s.engine.mainTypeFor(rp.Target)
-				notFoundFor(w, targetType)
-				return
+				return func() { notFoundFor(w, targetType) }
 			}
 		}
 	}
 	s.addLinks(rp.Rel, scope, ls)
-	writeJSON(w, status, schema, nil)
+	return func() { writeJSON(w, status, schema, nil) }
 }
 
 // view builds the object a link answers with: the link's fields, the target
@@ -452,12 +459,21 @@ func (s *Store) serveLinkAddObjects(w http.ResponseWriter, rp *relPath, params m
 		items, _ = body[rp.BodyKey].([]any)
 	}
 	owner := params[rp.OwnerParam]
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The response is chosen under the lock and written after it.
+	write := func() func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.linkAddObjectsLocked(rp, params, owner, items, status, w, schema)
+	}()
+	write()
+}
+
+// linkAddObjectsLocked links items under s.mu and returns the function that
+// writes the response. Caller holds s.mu.
+func (s *Store) linkAddObjectsLocked(rp *relPath, params map[string]string, owner string, items []any, status int, w http.ResponseWriter, schema *openapi3.SchemaRef) func() {
 	if !s.has(fill(rp.Owner, params), owner) {
 		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
-		notFoundFor(w, ownerType)
-		return
+		return func() { notFoundFor(w, ownerType) }
 	}
 	targetColl := fill(rp.Target, params)
 	ls := make([]link, 0, len(items))
@@ -466,8 +482,7 @@ func (s *Store) serveLinkAddObjects(w http.ResponseWriter, rp *relPath, params m
 		id, _ := item[rp.IDField].(string)
 		if !s.has(targetColl, id) {
 			targetType, _ := s.engine.mainTypeFor(rp.Target)
-			notFoundFor(w, targetType)
-			return
+			return func() { notFoundFor(w, targetType) }
 		}
 		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
 	}
@@ -478,10 +493,11 @@ func (s *Store) serveLinkAddObjects(w http.ResponseWriter, rp *relPath, params m
 		out = append(out, rp.view(stored, s.colls[targetColl].objs[rp.otherEnd(l)]))
 	}
 	if rp.Single {
-		writeJSON(w, status, schema, projectValue(out[0], schema, nil))
-		return
+		body := projectValue(out[0], schema, nil)
+		return func() { writeJSON(w, status, schema, body) }
 	}
-	writeJSON(w, status, schema, projectValue(out, schema, nil))
+	body := projectValue(out, schema, nil)
+	return func() { writeJSON(w, status, schema, body) }
 }
 
 // linkIndex returns where l sits in the link set, or -1. Caller holds s.mu.
@@ -507,30 +523,37 @@ func (s *Store) serveLinkItem(w http.ResponseWriter, r *http.Request, op spec.Op
 			return
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// The response is chosen under the lock and written after it.
+	write := func() func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.linkItemLocked(route, params, owner, scope, id, patch, status, w, schema)
+	}()
+	write()
+}
+
+// linkItemLocked reads, updates or deletes the link under s.mu and returns
+// the function that writes the response. Caller holds s.mu.
+func (s *Store) linkItemLocked(route Route, params map[string]string, owner, scope, id string, patch Object, status int, w http.ResponseWriter, schema *openapi3.SchemaRef) func() {
+	rp := route.Link
 	if !s.has(fill(rp.Owner, params), owner) {
 		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
-		notFoundFor(w, ownerType)
-		return
+		return func() { notFoundFor(w, ownerType) }
 	}
 	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
 		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
-		notFoundFor(w, scopeType)
-		return
+		return func() { notFoundFor(w, scopeType) }
 	}
 	i := s.linkIndex(rp.Rel, scope, rp.newLink(owner, id, nil))
 	if i < 0 {
 		targetType, _ := s.engine.mainTypeFor(rp.Target)
-		notFoundFor(w, targetType)
-		return
+		return func() { notFoundFor(w, targetType) }
 	}
 	key := relKey(rp.Rel, scope)
 	switch route.Kind {
 	case KindLinkDelete:
 		s.removeLinks(rp.Rel, scope, []link{s.links[key][i]})
-		writeJSON(w, status, schema, nil)
-		return
+		return func() { writeJSON(w, status, schema, nil) }
 	case KindLinkUpdate:
 		fields := copyObject(s.links[key][i].fields)
 		for k, v := range patch {
@@ -546,7 +569,8 @@ func (s *Store) serveLinkItem(w http.ResponseWriter, r *http.Request, op spec.Op
 	if c := s.colls[fill(rp.Target, params)]; c != nil {
 		target = c.objs[id]
 	}
-	writeJSON(w, status, schema, project(rp.view(s.links[key][i], target), schema, nil))
+	body := project(rp.view(s.links[key][i], target), schema, nil)
+	return func() { writeJSON(w, status, schema, body) }
 }
 
 // permission is one resource-server permission a user holds, with where each
