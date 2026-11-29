@@ -201,3 +201,27 @@ func TestDevice_ClearAndEviction(t *testing.T) {
 	_, ok = s.DeviceByUserCode(last.UserCode, now)
 	assert.False(t, ok)
 }
+
+func TestForgetSubject_DropsDeviceAuthorizations(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	gone, kept, pending := startDev(s, now), startDev(s, now), startDev(s, now)
+	require.True(t, s.ApproveDevice(gone.DeviceCode, "auth0|gone", now))
+	require.True(t, s.ApproveDevice(kept.DeviceCode, "auth0|kept", now))
+	step, ok := s.SetDeviceStep(pending.DeviceCode, "auth0|gone", now, now)
+	require.True(t, ok)
+
+	s.ForgetSubject("auth0|gone")
+
+	_, res := s.PollDevice(gone.DeviceCode, "app", now)
+	assert.Equal(t, PollUnknown, res)
+	_, ok = s.DeviceByUserCode(gone.UserCode, now)
+	assert.False(t, ok)
+	_, ok = s.DeviceByStep(step, now)
+	assert.False(t, ok)
+	_, res = s.PollDevice(pending.DeviceCode, "app", now)
+	assert.Equal(t, PollUnknown, res)
+	assert.Equal(t, []string{kept.DeviceCode}, s.deviceOrder)
+	_, res = s.PollDevice(kept.DeviceCode, "app", now)
+	assert.Equal(t, PollApproved, res)
+}
