@@ -103,7 +103,7 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "Invalid subject token")
 		return
 	}
-	org := resolveOrganization(req.Organization)
+	org := h.orgFor(req.Organization)
 	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
 	org.addClaims(base)
 	access, err := h.mintAccess(jwks.MintOpts{

@@ -539,7 +539,7 @@ func (h *TokenHandler) respondClientCredentials(w http.ResponseWriter, r *http.R
 	}
 	scope := h.clientCredentialsScope(aud, req.Scope)
 	accessBase := map[string]any{"gty": "client-credentials", "azp": req.ClientID}
-	resolveOrganization(req.Organization).addClaims(accessBase)
+	h.orgFor(req.Organization).addClaims(accessBase)
 	access, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  req.ClientID + "@clients",

@@ -165,6 +165,10 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 // is reused, and delivers. Auto-approve and the login page both end here so
 // they cannot drift.
 func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time, reuse bool) {
+	if h.Token.memberRefused(q.Get("organization"), subject, stored) {
+		deliver(w, u, mode, errorParams("access_denied", notMemberText, state))
+		return
+	}
 	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, stored, authTime)
 	if !ok {
 		return
@@ -312,7 +316,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 	if rt.idToken {
 		idExtra := withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject, stored))
 		idExtra["azp"] = clientID
-		resolveOrganization(q.Get("organization")).addClaims(idExtra)
+		h.Token.orgFor(q.Get("organization")).addClaims(idExtra)
 		idExtra["nonce"] = q.Get("nonce")
 		idExtra["auth_time"] = authTime.Unix()
 		if access != "" {
@@ -348,7 +352,7 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject st
 		params[k] = q.Get(k)
 	}
 	base := map[string]any{"azp": clientID}
-	resolveOrganization(q.Get("organization")).addClaims(base)
+	h.Token.orgFor(q.Get("organization")).addClaims(base)
 	return h.Token.mintAccess(jwks.MintOpts{
 		Issuer:   h.Token.Keys.IssuerFor(r),
 		Subject:  subject,
@@ -366,7 +370,7 @@ func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, 
 	if h.PKCE == nil || issuedCode == "" {
 		return
 	}
-	org := resolveOrganization(q.Get("organization"))
+	org := h.Token.orgFor(q.Get("organization"))
 	entry := pkce.Entry{
 		ClientID:  q.Get("client_id"),
 		Redirect:  q.Get("redirect_uri"),

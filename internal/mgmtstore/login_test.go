@@ -140,3 +140,32 @@ func TestOwnsConnection(t *testing.T) {
 	var nilStore *Store
 	assert.False(t, nilStore.OwnsConnection("db"))
 }
+
+func TestOrganizationAndIsMember(t *testing.T) {
+	h := newHarness(t)
+	o := h.mkOrg("acme")
+	u := h.mkUser("auth0|m")
+	h.mkUser("auth0|n")
+	code, _, raw := h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+
+	id, name, ok := h.s.Organization(o)
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{o, "acme"}, [2]string{id, name})
+	id, name, ok = h.s.Organization(" ACME ")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{o, "acme"}, [2]string{id, name})
+	_, _, ok = h.s.Organization("org_missing")
+	assert.False(t, ok)
+	_, _, ok = h.s.Organization("other")
+	assert.False(t, ok)
+	_, _, ok = h.s.Organization("")
+	assert.False(t, ok)
+
+	assert.True(t, h.s.IsMember(o, u))
+	assert.False(t, h.s.IsMember(o, "auth0|n"))
+	var nilStore *Store
+	_, _, ok = nilStore.Organization(o)
+	assert.False(t, ok)
+	assert.False(t, nilStore.IsMember(o, u))
+}

@@ -191,3 +191,42 @@ func (s *Store) SignupUser(fields map[string]any) (string, error) {
 	id, _ := obj[t.route.IDField].(string)
 	return id, nil
 }
+
+// Organization finds a stored organization by id, when idOrName starts with
+// org_, or else by name, ignoring case and surrounding space as the store's
+// name uniqueness rule does. A nil store finds none.
+func (s *Store) Organization(idOrName string) (id, name string, found bool) {
+	idOrName = strings.TrimSpace(idOrName)
+	if s == nil || idOrName == "" {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.colls["/organizations"]
+	if c == nil {
+		return "", "", false
+	}
+	if strings.HasPrefix(idOrName, "org_") {
+		o := c.objs[idOrName]
+		if o == nil {
+			return "", "", false
+		}
+		name, _ = o["name"].(string)
+		return idOrName, name, true
+	}
+	for oid, o := range c.objs {
+		if n, _ := o["name"].(string); strings.EqualFold(n, idOrName) {
+			return oid, n, true
+		}
+	}
+	return "", "", false
+}
+
+// IsMember reports whether userID is a member of organization orgID. A nil
+// store has no members.
+func (s *Store) IsMember(orgID, userID string) bool {
+	if s == nil {
+		return false
+	}
+	return s.isMember(orgID, userID)
+}
