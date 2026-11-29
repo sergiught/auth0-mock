@@ -27,6 +27,9 @@ type Store struct {
 	refresh      map[string]refreshEntry // Refresh tokens with their chain and used flag.
 	refreshOrder []string                // Refresh tokens in insertion order, oldest first.
 
+	forgotten      map[string]struct{} // Refresh tokens ForgetSubject dropped, so a redemption can tell them from unknown ones.
+	forgottenOrder []string            // The same tokens, oldest first, bounded by MaxEntries.
+
 	access      map[string]Access
 	accessOrder []string // Opaque access tokens in insertion order, oldest first.
 
@@ -116,6 +119,7 @@ func (s *Store) ForgetSubject(subject string) {
 	for tok, e := range s.refresh {
 		if e.grant.Subject == subject {
 			delete(s.refresh, tok)
+			s.forgetRefresh(tok)
 		}
 	}
 	s.refreshOrder = slices.DeleteFunc(s.refreshOrder, func(tok string) bool { _, ok := s.refresh[tok]; return !ok })
@@ -134,6 +138,29 @@ func (s *Store) ForgetSubject(subject string) {
 	}
 }
 
+// forgetRefresh remembers a revoked refresh token, evicting the oldest at the
+// cap. The caller holds s.mu.
+func (s *Store) forgetRefresh(tok string) {
+	if s.forgotten == nil {
+		s.forgotten = map[string]struct{}{}
+	}
+	if len(s.forgottenOrder) >= MaxEntries {
+		delete(s.forgotten, s.forgottenOrder[0])
+		s.forgottenOrder = s.forgottenOrder[1:]
+	}
+	s.forgotten[tok] = struct{}{}
+	s.forgottenOrder = append(s.forgottenOrder, tok)
+}
+
+// RefreshForgotten reports whether token was dropped by ForgetSubject, so the
+// token endpoint can refuse it even when it does not check tokens strictly.
+func (s *Store) RefreshForgotten(token string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.forgotten[token]
+	return ok
+}
+
 // Clear forgets everything.
 func (s *Store) Clear() {
 	s.mu.Lock()
@@ -142,6 +169,7 @@ func (s *Store) Clear() {
 	s.order = nil
 	s.refresh = map[string]refreshEntry{}
 	s.refreshOrder = nil
+	s.forgotten, s.forgottenOrder = nil, nil
 	s.access = map[string]Access{}
 	s.accessOrder = nil
 	s.logins = map[string]Login{}

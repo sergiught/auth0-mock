@@ -539,3 +539,63 @@ func TestDeleteUserInvalidatesAuthorizationCodes(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "invalid_grant")
 	assert.Equal(t, http.StatusOK, exchange(kept).Code)
 }
+
+// A credential issued for a stored user must stop working once the user is
+// deleted, in strict and non-strict mode alike: the non-strict stateless
+// fallback for unknown codes and refresh tokens must not mint for it.
+func TestDeleteUserRevokesCredentialsInAnyMode(t *testing.T) {
+	for _, strict := range []bool{true, false} {
+		t.Run("strict="+strconv.FormatBool(strict), func(t *testing.T) {
+			h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+				d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+				d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+				d.TokenEndpointStrict = strict
+			})
+			do := func(method, path, body string) *httptest.ResponseRecorder {
+				return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+			}
+			require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+			code := func(user string) string {
+				rec := nsDo(t, h, http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s&response_type=code&scope=openid+offline_access&login_hint="+user, "", "")
+				u, err := url.Parse(rec.Header().Get("Location"))
+				require.NoError(t, err)
+				require.NotEmpty(t, u.Query().Get("code"), rec.Header().Get("Location"))
+				return u.Query().Get("code")
+			}
+			token := func(form string) *httptest.ResponseRecorder {
+				return nsDo(t, h, http.MethodPost, "/oauth/token", "", form)
+			}
+			exchange := func(c string) *httptest.ResponseRecorder {
+				return token("grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code=" + c)
+			}
+			refreshOf := func(c string) string {
+				rec := exchange(c)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				var tr struct {
+					RefreshToken string `json:"refresh_token"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+				require.NotEmpty(t, tr.RefreshToken)
+				return tr.RefreshToken
+			}
+			refresh := func(rt string) *httptest.ResponseRecorder {
+				return token("grant_type=refresh_token&client_id=app&refresh_token=" + rt)
+			}
+			rtGone := refreshOf(code("auth0%7Cx"))
+			rtKept := refreshOf(code("auth0%7Cy"))
+			codeGone, codeKept := code("auth0%7Cx"), code("auth0%7Cy")
+
+			require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+
+			for name, rec := range map[string]*httptest.ResponseRecorder{
+				"refresh_token":      refresh(rtGone),
+				"authorization_code": exchange(codeGone),
+			} {
+				assert.Equal(t, http.StatusForbidden, rec.Code, name+": "+rec.Body.String())
+				assert.Contains(t, rec.Body.String(), "invalid_grant", name)
+			}
+			assert.Equal(t, http.StatusOK, refresh(rtKept).Code)
+			assert.Equal(t, http.StatusOK, exchange(codeKept).Code)
+		})
+	}
+}

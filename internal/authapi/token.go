@@ -637,6 +637,10 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 		grant, known = h.Sessions.Refresh(req.RefreshToken)
 	}
 	if !known {
+		if h.Sessions != nil && h.Sessions.RefreshForgotten(req.RefreshToken) {
+			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+			return
+		}
 		h.respondUnknownRefreshToken(w, r, req, aud)
 		return
 	}
@@ -800,6 +804,10 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	var hasEntry bool
 	if h.PKCE != nil && req.Code != "" {
 		entry, hasEntry = h.PKCE.Consume(req.Code)
+		if !hasEntry && h.PKCE.Forgotten(req.Code) {
+			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
+			return
+		}
 		if h.Strict && strictCodeError(entry, hasEntry, req) {
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
 			return

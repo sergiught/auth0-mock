@@ -197,3 +197,15 @@ func TestStore_ForgetSubject(t *testing.T) {
 	_, ok = s.Consume("kept")
 	assert.True(t, ok)
 }
+
+func TestStore_ForgottenCodes(t *testing.T) {
+	s := NewStore()
+	s.Put("gone", Entry{LoginHint: "auth0|gone"})
+	s.Put("kept", Entry{LoginHint: "auth0|kept"})
+	s.ForgetSubject("auth0|gone")
+	assert.True(t, s.Forgotten("gone"))
+	assert.False(t, s.Forgotten("kept"))
+	assert.False(t, s.Forgotten("never"))
+	s.Reset()
+	assert.False(t, s.Forgotten("gone"))
+}

@@ -426,3 +426,15 @@ func TestForgetSubject(t *testing.T) {
 	_, ok = s.Access("at-auth0|y")
 	assert.True(t, ok)
 }
+
+func TestRefreshForgotten(t *testing.T) {
+	s := NewStore()
+	s.RememberRefresh("rt-gone", Grant{Subject: "auth0|gone"})
+	s.RememberRefresh("rt-kept", Grant{Subject: "auth0|kept"})
+	s.ForgetSubject("auth0|gone")
+	assert.True(t, s.RefreshForgotten("rt-gone"))
+	assert.False(t, s.RefreshForgotten("rt-kept"))
+	assert.False(t, s.RefreshForgotten("never"))
+	s.Clear()
+	assert.False(t, s.RefreshForgotten("rt-gone"))
+}
