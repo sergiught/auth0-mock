@@ -576,3 +576,17 @@ func TestSeedRelationsAreSchemaChecked(t *testing.T) {
 		assert.Contains(t, err.Error(), "management.relations.", name)
 	}
 }
+
+func TestSeedRelationsRejectBadTypes(t *testing.T) {
+	e, _ := loadEngine(t)
+	base := `"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],"organizations":[{"id":"org_1","name":"acme"}],"clients":[{"client_id":"c1","name":"app"}],`
+	for name, rel := range map[string]string{
+		"enum value":   `"organizations/org_1/connections":[{"connection_id":"con_1","organization_access_level":"root"}]`,
+		"boolean type": `"organizations/org_1/enabled_connections":[{"connection_id":"con_1","is_enabled":"yes"}]`,
+		"missing id":   `"organizations/org_1/connections":[{"is_enabled":true}]`,
+		"client bool":  `"organizations/org_1/clients":[{"client_id":"c1","use_for_member_access":"x"}]`,
+	} {
+		err := e.NewStore(fixedNow).Load(raw(t, `{`+base+`"relations":{`+rel+`}}`))
+		require.Error(t, err, name)
+	}
+}
