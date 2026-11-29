@@ -22,6 +22,8 @@ var (
 	errNotFound = errors.New("mgmtstore: not found")
 	errConflict = errors.New("mgmtstore: already exists")
 	errLimit    = errors.New("mgmtstore: collection is full")
+	// ErrUnique is wrapped by *uniqueErr, which names the rule broken.
+	errUnique = errors.New("mgmtstore: unique constraint")
 )
 
 // stamp says which timestamp fields a write sets.
@@ -100,12 +102,12 @@ func copyObject(o Object) Object {
 type parentRef struct{ coll, id string }
 
 func (s *Store) create(coll, idField string, obj Object, st stamp) (Object, error) {
-	return s.insert(coll, idField, obj, st, false, parentRef{})
+	return s.insert(coll, idField, obj, st, false, parentRef{}, nil)
 }
 
 // insert adds obj to coll. With keepStamps, a created_at or updated_at the
 // object already carries is kept instead of overwritten.
-func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef) (Object, error) {
+func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parentMissing(parent) {
@@ -130,6 +132,9 @@ func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bo
 	}
 	if _, dup := c.objs[id]; dup {
 		return nil, errConflict
+	}
+	if r := c.clash(o, id, unique); r != nil {
+		return nil, &uniqueErr{rule: r}
 	}
 	now := s.stamp()
 	if _, has := o["created_at"]; st.created && (!keepStamps || !has) {
@@ -199,14 +204,14 @@ func (s *Store) listWindow(coll string, win func(n int) (start, end int)) (int, 
 	return len(c.order), out
 }
 
-func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas) (Object, error) {
+func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas, unique []uniqueRule) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
 	if c == nil || c.objs[id] == nil {
 		return nil, errNotFound
 	}
-	o := c.objs[id]
+	o := copyObject(c.objs[id])
 	for k, v := range patch {
 		if k == idField || k == "created_at" {
 			continue
@@ -220,10 +225,14 @@ func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws write
 	if st.updated {
 		o["updated_at"] = s.stamp()
 	}
+	if r := c.clash(o, id, unique); r != nil {
+		return nil, &uniqueErr{rule: r}
+	}
+	c.objs[id] = o
 	return copyObject(o), nil
 }
 
-func (s *Store) replace(coll, id, idField string, obj Object, st stamp) (Object, error) {
+func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique []uniqueRule) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -242,6 +251,9 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp) (Object,
 	}
 	if st.updated {
 		o["updated_at"] = s.stamp()
+	}
+	if r := c.clash(o, id, unique); r != nil {
+		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
 	return copyObject(o), nil

@@ -487,11 +487,13 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	}
 	pobj, _ := s.get(parent.coll, parent.id)
 	fillID(obj, route.IDField, mt, schema, createCtx{now: s.now(), baseURL: scheme + "://" + r.Host, parent: pobj, store: s})
-	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent)
+	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules())
 	switch {
 	case errors.Is(err, errConflict):
 		id, _ := obj[route.IDField].(string)
 		httperr.WriteMgmt(w, http.StatusConflict, "Conflict", fmt.Sprintf("An object with id %s already exists.", id), "already_exists")
+	case errors.Is(err, errUnique):
+		writeUnique(w, err)
 	case errors.Is(err, errNotFound):
 		notFound(w)
 	case errors.Is(err, errLimit):
@@ -510,9 +512,14 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 		err error
 	)
 	if route.Kind == KindMerge {
-		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection))
+		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules())
 	} else {
-		out, err = s.replace(coll, id, route.IDField, obj, st)
+		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules())
+	}
+	var ue *uniqueErr
+	if errors.As(err, &ue) {
+		writeUnique(w, ue)
+		return
 	}
 	if err != nil {
 		notFoundFor(w, mt)

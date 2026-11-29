@@ -67,10 +67,10 @@ func TestMergeShallowAndNullRemoves(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1", "a": 1, "b": Object{"x": 1}}, both)
 	require.NoError(t, err)
 	s.now = func() time.Time { return later }
-	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{})
+	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Object{"id": "1", "b": Object{"y": 2}, "created_at": fixedStamp, "updated_at": "2026-02-02T03:04:05.000Z"}, got)
-	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{})
+	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{}, nil)
 	assert.ErrorIs(t, err, errNotFound)
 }
 
@@ -79,10 +79,10 @@ func TestReplaceKeepsIDAndCreatedAt(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1", "a": 1}, both)
 	require.NoError(t, err)
 	s.now = func() time.Time { return fixedNow().Add(time.Hour) }
-	got, err := s.replace("/c", "1", "id", Object{"id": "zz", "b": 2, "created_at": "zzz"}, both)
+	got, err := s.replace("/c", "1", "id", Object{"id": "zz", "b": 2, "created_at": "zzz"}, both, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Object{"id": "1", "b": 2, "created_at": fixedStamp, "updated_at": "2026-01-02T04:04:05.000Z"}, got)
-	_, err = s.replace("/c", "nope", "id", Object{}, both)
+	_, err = s.replace("/c", "nope", "id", Object{}, both, nil)
 	assert.ErrorIs(t, err, errNotFound)
 }
 
@@ -162,13 +162,13 @@ func TestSettingsInitialMergeReplaceReset(t *testing.T) {
 func TestInsertUnderMissingParent(t *testing.T) {
 	s := newTestStore(t)
 	p := parentRef{"/organizations", "o1"}
-	_, err := s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p)
+	_, err := s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil)
 	assert.ErrorIs(t, err, errNotFound)
 	assert.Empty(t, s.list("/organizations/o1/invitations"))
 
 	_, err = s.create("/organizations", "id", Object{"id": "o1"}, both)
 	require.NoError(t, err)
-	_, err = s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p)
+	_, err = s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil)
 	require.NoError(t, err)
 }
 

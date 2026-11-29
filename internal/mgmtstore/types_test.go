@@ -259,3 +259,89 @@ func TestSeedDefaultsAreIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, string(b), string(b2))
 }
+
+func TestUniqueness(t *testing.T) {
+	const userMsg = "The user already exists."
+	cases := []struct {
+		name, path, a, b, c, patch string
+		clashStatus, okStatus      int
+		msg, code                  string
+	}{
+		{"user email", "/api/v2/users",
+			`{"connection":"Username-Password-Authentication","email":"a@x.io","password":"Passw0rd!"}`,
+			`{"connection":"Username-Password-Authentication","email":"A@X.io","password":"Passw0rd!"}`,
+			`{"connection":"Username-Password-Authentication","email":"c@x.io","password":"Passw0rd!"}`,
+			`{"email":"A@x.io"}`, 409, 201, userMsg, "auth0_idp_error"},
+		{"user username", "/api/v2/users",
+			`{"connection":"Username-Password-Authentication","username":"alice","password":"Passw0rd!"}`,
+			`{"connection":"Username-Password-Authentication","username":"ALICE","password":"Passw0rd!"}`,
+			`{"connection":"Username-Password-Authentication","username":"carol","password":"Passw0rd!"}`,
+			`{"username":"Alice"}`, 409, 201, userMsg, "auth0_idp_error"},
+		{"role name", "/api/v2/roles", `{"name":"admin"}`, `{"name":"Admin"}`, `{"name":"viewer"}`,
+			`{"name":"admin"}`, 409, 200, "Role name already exists", ""},
+		{"organization name", "/api/v2/organizations", `{"name":"acme"}`, `{"name":"ACME"}`, `{"name":"globex"}`,
+			`{"name":"acme"}`, 409, 201, "An organization with this name already exists.", ""},
+		{"connection name", "/api/v2/connections", `{"name":"gh","strategy":"github"}`, `{"name":"GH","strategy":"github"}`,
+			`{"name":"gl","strategy":"github"}`, `{"name":"gh"}`, 409, 201, "A connection with the same name already exists", ""},
+		{"resource server identifier", "/api/v2/resource-servers",
+			`{"identifier":"https://api.a"}`, `{"identifier":"https://API.a"}`, `{"identifier":"https://api.c"}`,
+			`{"identifier":"https://api.a"}`, 409, 201, "A resource server with the same identifier already exists.", ""},
+		{"client grant", "/api/v2/client-grants",
+			`{"client_id":"c1","audience":"a1","scope":[]}`, `{"client_id":"C1","audience":"A1","scope":[]}`,
+			`{"client_id":"c2","audience":"a1","scope":[]}`, `{"client_id":"c1"}`, 409, 201,
+			"A client grant for this client and audience already exists", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			code, _, raw := h.do("POST", tc.path, "", tc.a)
+			require.Less(t, code, 300, string(raw))
+
+			code, got, _ := h.do("POST", tc.path, "", tc.b)
+			assert.Equal(t, tc.clashStatus, code)
+			assert.Equal(t, "Conflict", got["error"])
+			assert.Equal(t, tc.msg, got["message"])
+			if tc.code != "" {
+				assert.Equal(t, tc.code, got["errorCode"])
+			}
+
+			code, c, raw := h.do("POST", tc.path, "", tc.c)
+			require.Equal(t, tc.okStatus, code, string(raw))
+			idKey := "id"
+			if _, ok := c["user_id"]; ok {
+				idKey = "user_id"
+			}
+			item := tc.path + "/" + url.PathEscape(c[idKey].(string))
+
+			code, got, _ = h.do("PATCH", item, "", tc.patch)
+			assert.Equal(t, 409, code)
+			assert.Equal(t, tc.msg, got["message"])
+
+			code, after, _ := h.do("GET", item, "", "")
+			assert.Equal(t, 200, code)
+			assert.Equal(t, c, after)
+		})
+	}
+}
+
+func TestUniquenessAllowsSameEmailOnDifferentConnections(t *testing.T) {
+	h := newHarness(t)
+	for _, conn := range []string{"one", "two"} {
+		code, _, raw := h.do("POST", "/api/v2/users", "", `{"connection":"`+conn+`","email":"a@x.io","password":"Passw0rd!"}`)
+		assert.Equal(t, 201, code, string(raw))
+	}
+}
+
+func TestUniquenessPatchKeepingOwnValue(t *testing.T) {
+	h := newHarness(t)
+	_, c, _ := h.do("POST", "/api/v2/roles", "", `{"name":"admin"}`)
+	code, _, _ := h.do("PATCH", "/api/v2/roles/"+c["id"].(string), "", `{"name":"admin","description":"d"}`)
+	assert.Equal(t, 200, code)
+}
+
+func TestSeedRejectsDuplicates(t *testing.T) {
+	e, _ := loadEngine(t)
+	err := e.NewStore(fixedNow).Load(raw(t, `{"roles": [{"name": "a"}, {"name": "A"}]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "management.roles[1]: Role name already exists")
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -36,7 +37,75 @@ type mainType struct {
 	// The defaults func, when set, fills keys a create body or seed object
 	// omits and never overwrites one that is present.
 	defaults func(obj Object, c createCtx)
+	// Unique lists the rules two objects of this type must not break.
+	unique []uniqueRule
 }
+
+// uniqueRule says two objects of a type clash when every key is present as a
+// string and equal ignoring case in both, and scope gives the same value.
+type uniqueRule struct {
+	keys []string
+	// Scope, when set, limits the rule to objects it maps to the same value.
+	scope     func(o Object) string
+	msg, code string
+}
+
+// uniqueErr wraps errUnique and names the rule broken.
+type uniqueErr struct{ rule *uniqueRule }
+
+func (e *uniqueErr) Error() string { return errUnique.Error() + ": " + e.rule.msg }
+func (e *uniqueErr) Unwrap() error { return errUnique }
+
+// rules returns mt's uniqueness rules; a nil mt has none.
+func (mt *mainType) rules() []uniqueRule {
+	if mt == nil {
+		return nil
+	}
+	return mt.unique
+}
+
+// clashes reports whether a and b break the rule.
+func (r *uniqueRule) clashes(a, b Object) bool {
+	if r.scope != nil && r.scope(a) != r.scope(b) {
+		return false
+	}
+	for _, k := range r.keys {
+		x, okx := a[k].(string)
+		y, oky := b[k].(string)
+		if !okx || !oky || !strings.EqualFold(x, y) {
+			return false
+		}
+	}
+	return true
+}
+
+// clash returns the first rule o breaks against another object of c, or nil.
+// Self is o's own id, which is skipped. The caller holds the store lock.
+func (c *collection) clash(o Object, self string, rules []uniqueRule) *uniqueRule {
+	for i := range rules {
+		for id, other := range c.objs {
+			if id != self && rules[i].clashes(o, other) {
+				return &rules[i]
+			}
+		}
+	}
+	return nil
+}
+
+// writeUnique writes the 409 for a broken uniqueness rule.
+func writeUnique(w http.ResponseWriter, err error) {
+	var ue *uniqueErr
+	errors.As(err, &ue)
+	httperr.WriteMgmt(w, http.StatusConflict, "Conflict", ue.rule.msg, ue.rule.code)
+}
+
+// connectionScope scopes a user rule to the user's connection.
+func connectionScope(o Object) string {
+	s, _ := o["connection"].(string)
+	return s
+}
+
+const userExists = "The user already exists."
 
 // prefixed returns an id generator for prefix + 16 alphanumerics.
 func prefixed(prefix string) func() string {
@@ -45,18 +114,24 @@ func prefixed(prefix string) func() string {
 
 var mainTypes = map[string]*mainType{
 	"/users": {
+		unique: []uniqueRule{
+			{keys: []string{"email"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
+			{keys: []string{"username"}, scope: connectionScope, msg: userExists, code: "auth0_idp_error"},
+		},
 		newID:        func() string { return "auth0|" + newID() },
 		defaults:     userDefaults,
 		notFoundMsg:  "The user does not exist.",
 		notFoundCode: "inexistent_user",
 	},
 	"/roles": {
+		unique:      []uniqueRule{{keys: []string{"name"}, msg: "Role name already exists"}},
 		newID:       prefixed("rol_"),
 		defaults:    func(obj Object, _ createCtx) { setDefaults(obj, Object{"description": ""}) },
 		notFoundMsg: "The role does not exist.",
 	},
 	"/organizations": {
-		newID: prefixed("org_"),
+		unique: []uniqueRule{{keys: []string{"name"}, msg: "An organization with this name already exists."}},
+		newID:  prefixed("org_"),
 		defaults: func(obj Object, _ createCtx) {
 			if name, ok := obj["name"]; ok {
 				setDefaults(obj, Object{"display_name": name})
@@ -79,7 +154,8 @@ var mainTypes = map[string]*mainType{
 		notFoundCode: "inexistent_client",
 	},
 	"/connections": {
-		newID: prefixed("con_"),
+		unique: []uniqueRule{{keys: []string{"name"}, msg: "A connection with the same name already exists"}},
+		newID:  prefixed("con_"),
 		defaults: func(obj Object, _ createCtx) {
 			def := Object{"enabled_clients": []any{}, "options": map[string]any{}, "is_domain_connection": false}
 			if name, ok := obj["name"]; ok {
@@ -91,7 +167,8 @@ var mainTypes = map[string]*mainType{
 		notFoundCode: "inexistent_connection",
 	},
 	"/resource-servers": {
-		newID: newID,
+		unique: []uniqueRule{{keys: []string{"identifier"}, msg: "A resource server with the same identifier already exists."}},
+		newID:  newID,
 		defaults: func(obj Object, _ createCtx) {
 			setDefaults(obj, Object{
 				"signing_alg": "RS256", "token_lifetime": json.Number("86400"), "token_lifetime_for_web": json.Number("7200"),
@@ -103,6 +180,7 @@ var mainTypes = map[string]*mainType{
 		notFoundCode: "inexistent_resource_server",
 	},
 	"/client-grants": {
+		unique:       []uniqueRule{{keys: []string{"client_id", "audience"}, msg: "A client grant for this client and audience already exists"}},
 		newID:        prefixed("cgr_"),
 		defaults:     func(obj Object, _ createCtx) { setDefaults(obj, Object{"scope": []any{}}) },
 		notFoundMsg:  "The grant does not exist.",

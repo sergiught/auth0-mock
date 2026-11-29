@@ -585,10 +585,14 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 		pobj, _ = s.get(pc, pid)
 	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
-	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{})
+	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules())
 	switch {
 	case errors.Is(err, errConflict):
 		return fmt.Errorf("duplicate id %v", obj[t.route.IDField])
+	case errors.Is(err, errUnique):
+		var ue *uniqueErr
+		errors.As(err, &ue)
+		return errors.New(ue.rule.msg)
 	case errors.Is(err, errLimit):
 		return fmt.Errorf("%d objects is the most %s holds", s.max, path)
 	}
