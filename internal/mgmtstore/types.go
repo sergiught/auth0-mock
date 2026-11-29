@@ -118,9 +118,25 @@ func writeUnique(w http.ResponseWriter, err error) {
 }
 
 // connectionScope scopes a user rule to the user's connection.
+// A user with no top-level connection (an exported one) is scoped by the
+// identity the store wrote for it: the first whose provider matches the
+// user_id's provider prefix.
 func connectionScope(o Object) string {
-	s, _ := o["connection"].(string)
-	return s
+	if s, _ := o["connection"].(string); s != "" {
+		return s
+	}
+	userID, _ := o["user_id"].(string)
+	prefix, _, hasPrefix := strings.Cut(userID, "|")
+	ids, _ := o["identities"].([]any)
+	for _, v := range ids {
+		id, _ := v.(map[string]any)
+		conn, _ := id["connection"].(string)
+		provider, _ := id["provider"].(string)
+		if conn != "" && (!hasPrefix || provider == prefix) {
+			return conn
+		}
+	}
+	return ""
 }
 
 const userExists = "The user already exists."
