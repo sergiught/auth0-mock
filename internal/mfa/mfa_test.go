@@ -137,11 +137,14 @@ func TestStore_PeekExpiredIsPermanent(t *testing.T) {
 func TestStore_ForgetSubject(t *testing.T) {
 	t.Parallel()
 	s := NewStore()
-	gone := s.Issue(Context{Subject: "auth0|gone"})
-	kept := s.Issue(Context{Subject: "auth0|kept"})
-	s.ForgetSubject("auth0|gone")
+	gone := s.Issue(Context{Subject: "auth0|gone", Gen: 1})
+	kept := s.Issue(Context{Subject: "auth0|kept", Gen: 1})
+	newer := s.Issue(Context{Subject: "auth0|gone", Gen: 2})
+	s.ForgetSubject("auth0|gone", 1)
 	_, ok := s.Consume(gone)
 	assert.False(t, ok)
 	_, ok = s.Consume(kept)
 	assert.True(t, ok)
+	_, ok = s.Consume(newer)
+	assert.True(t, ok, "a user created again keeps its tokens")
 }

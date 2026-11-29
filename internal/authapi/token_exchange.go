@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/render"
-
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -103,6 +101,7 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "Invalid subject token")
 		return
 	}
+	gen := h.generation(subject)
 	org := resolveOrganization(req.Organization)
 	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
 	org.addClaims(base)
@@ -113,7 +112,7 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(base, aud, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -135,11 +134,12 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, idExtra)
-	render.JSON(w, r, tokenResponse{
+	h.rememberProfile(subject, gen, idExtra)
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name, Gen: gen}, idExtra)
+	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:     access,
 		IDToken:         id,
-		RefreshToken:    h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra),
+		RefreshToken:    rt,
 		TokenType:       "Bearer",
 		ExpiresIn:       int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:           req.Scope,

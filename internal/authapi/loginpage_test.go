@@ -144,7 +144,7 @@ func TestLoginPage_PromptNoneUnchanged(t *testing.T) {
 
 func TestLoginPage_LiveSessionReused(t *testing.T) {
 	r, sessions, clk, _ := newLoginPageRouter(t, true)
-	id := sessions.StartLogin("auth0|jane", clk.Now())
+	id := sessions.StartLogin("auth0|jane", clk.Now(), 0)
 	cookie := &http.Cookie{Name: loginCookieName, Value: id}
 
 	w := loginPageAuthorize(r, cookie, nil)

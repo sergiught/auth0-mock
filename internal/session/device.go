@@ -25,6 +25,7 @@ type Device struct {
 	Status                                          DeviceStatus
 	Subject                                         string // Set on approval, or by SetDeviceStep after login.
 	AuthTime                                        time.Time
+	Gen                                             uint64 // See Grant.Gen.
 }
 
 // PollResult is the outcome of polling a device code.
@@ -160,10 +161,10 @@ func (s *Store) DeviceByUserCode(userCode string, now time.Time) (Device, bool) 
 	return e.dev, true
 }
 
-// SetDeviceStep records subject and authTime on the entry and returns a new
+// SetDeviceStep records subject, authTime and gen on the entry and returns a new
 // random step id replacing any previous one. It reports false, changing
 // nothing, unless the entry exists, is still pending and has not expired.
-func (s *Store) SetDeviceStep(deviceCode, subject string, authTime, now time.Time) (string, bool) {
+func (s *Store) SetDeviceStep(deviceCode, subject string, authTime time.Time, gen uint64, now time.Time) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.devices[deviceCode]
@@ -176,6 +177,7 @@ func (s *Store) SetDeviceStep(deviceCode, subject string, authTime, now time.Tim
 	e.step = randomID()
 	e.dev.Subject = subject
 	e.dev.AuthTime = authTime
+	e.dev.Gen = gen
 	s.deviceSteps[e.step] = deviceCode
 	return e.step, true
 }
@@ -211,7 +213,7 @@ func (s *Store) stepLocked(step string, now time.Time, take bool) (Device, bool)
 }
 
 // ApproveDevice moves a pending entry to approved for subject.
-func (s *Store) ApproveDevice(deviceCode, subject string, authTime time.Time) bool {
+func (s *Store) ApproveDevice(deviceCode, subject string, authTime time.Time, gen uint64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.devices[deviceCode]
@@ -221,6 +223,7 @@ func (s *Store) ApproveDevice(deviceCode, subject string, authTime time.Time) bo
 	e.dev.Status = DeviceApproved
 	e.dev.Subject = subject
 	e.dev.AuthTime = authTime
+	e.dev.Gen = gen
 	return true
 }
 

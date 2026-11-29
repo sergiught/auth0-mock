@@ -41,7 +41,7 @@ func requireClearedCookie(t *testing.T, w *httptest.ResponseRecorder) {
 
 func TestLogoutEndsSession(t *testing.T) {
 	store := session.NewStore()
-	id := store.StartLogin("auth0|u1", time.Now())
+	id := store.StartLogin("auth0|u1", time.Now(), 0)
 	r := newLogoutRouterWithSessions(t, store)
 
 	w := httptest.NewRecorder()
@@ -69,7 +69,7 @@ func TestOIDCLogoutEndsSession(t *testing.T) {
 	r := newLogoutRouterWithSessions(t, store)
 
 	t.Run("GET logged-out page", func(t *testing.T) {
-		id := store.StartLogin("auth0|u1", time.Now())
+		id := store.StartLogin("auth0|u1", time.Now(), 0)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, withLoginCookie(httptest.NewRequest("GET", "/oidc/logout", nil), id))
 		require.Equal(t, http.StatusOK, w.Code)
@@ -79,7 +79,7 @@ func TestOIDCLogoutEndsSession(t *testing.T) {
 	})
 
 	t.Run("POST redirect", func(t *testing.T) {
-		id := store.StartLogin("auth0|u1", time.Now())
+		id := store.StartLogin("auth0|u1", time.Now(), 0)
 		form := url.Values{"client_id": {"demo"}, "post_logout_redirect_uri": {"https://app/bye"}}
 		req := httptest.NewRequest("POST", "/oidc/logout", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -94,7 +94,7 @@ func TestOIDCLogoutEndsSession(t *testing.T) {
 
 func TestOIDCLogoutErrorKeepsSession(t *testing.T) {
 	store := session.NewStore()
-	id := store.StartLogin("auth0|u1", time.Now())
+	id := store.StartLogin("auth0|u1", time.Now(), 0)
 	r := newLogoutRouterWithSessions(t, store)
 
 	w := httptest.NewRecorder()

@@ -60,7 +60,7 @@ func TestLoginCookieNamePerNamespace(t *testing.T) {
 
 func TestCurrentLoginNamespaceCookie(t *testing.T) {
 	s := session.NewStore()
-	id := s.StartLogin("auth0|a", time.Now())
+	id := s.StartLogin("auth0|a", time.Now(), 0)
 	r := httptest.NewRequest(http.MethodGet, "/authorize", nil)
 	r = r.WithContext(namespace.WithID(r.Context(), "a"))
 	r.AddCookie(&http.Cookie{Name: "auth0", Value: id})
@@ -95,7 +95,7 @@ func TestClearLoginCookie(t *testing.T) {
 func TestCurrentLogin(t *testing.T) {
 	s := session.NewStore()
 	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	id := s.StartLogin("auth0|a", t0)
+	id := s.StartLogin("auth0|a", t0, 0)
 
 	req := func(v string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/authorize", nil)

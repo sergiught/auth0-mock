@@ -183,7 +183,7 @@ func TestDeviceGrant_ApprovedSubject(t *testing.T) {
 	r, store, clk, _ := newLoginPageRouter(t, true)
 	dc, _ := startDevice(t, r, url.Values{"client_id": {"app"}, "scope": {"openid email"}})
 	authTime := clk.Now().Add(time.Minute)
-	require.True(t, store.ApproveDevice(dc, "jane@example.com", authTime))
+	require.True(t, store.ApproveDevice(dc, "jane@example.com", authTime, 0))
 
 	resp := decodeToken(t, pollDevice(r, dc, "app"))
 	assert.Equal(t, "jane@example.com", rawClaims(t, resp.AccessToken)["sub"])

@@ -108,7 +108,7 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 
 - Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
 - Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
-- Deleting a user also ends that user's logins and tokens in the same namespace.
+- Deleting a user also ends that user's logins and tokens in the same namespace: its sessions, codes, refresh tokens, device codes and `mfa_token`s stop working. Creating the user again with the same `user_id` does not bring them back; the user has to log in again. While the id is not stored, a login for it works like one for any other subject the mock does not hold.
 
 ## Ids, timestamps and paging
 

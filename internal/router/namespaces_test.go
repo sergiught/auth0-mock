@@ -494,8 +494,8 @@ func TestDeleteUserEndsSessions(t *testing.T) {
 	}
 	rec := do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	sessions.RememberProfile("auth0|x", map[string]any{"sub": "auth0|x"})
-	sessions.RememberProfile("auth0|y", map[string]any{"sub": "auth0|y"})
+	sessions.RememberProfile("auth0|x", map[string]any{"sub": "auth0|x"}, 0)
+	sessions.RememberProfile("auth0|y", map[string]any{"sub": "auth0|y"}, 0)
 
 	rec = do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "")
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
@@ -538,4 +538,195 @@ func TestDeleteUserInvalidatesAuthorizationCodes(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "invalid_grant")
 	assert.Equal(t, http.StatusOK, exchange(kept).Code)
+}
+
+// A credential issued for a stored user must stop working once the user is
+// deleted, in strict and non-strict mode alike: the non-strict stateless
+// fallback for unknown codes and refresh tokens must not mint for it.
+func TestDeleteUserRevokesCredentialsInAnyMode(t *testing.T) {
+	for _, strict := range []bool{true, false} {
+		t.Run("strict="+strconv.FormatBool(strict), func(t *testing.T) {
+			h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+				d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+				d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+				d.TokenEndpointStrict = strict
+			})
+			do := func(method, path, body string) *httptest.ResponseRecorder {
+				return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+			}
+			require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+			code := func(user string) string {
+				rec := nsDo(t, h, http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s&response_type=code&scope=openid+offline_access&login_hint="+user, "", "")
+				u, err := url.Parse(rec.Header().Get("Location"))
+				require.NoError(t, err)
+				require.NotEmpty(t, u.Query().Get("code"), rec.Header().Get("Location"))
+				return u.Query().Get("code")
+			}
+			token := func(form string) *httptest.ResponseRecorder {
+				return nsDo(t, h, http.MethodPost, "/oauth/token", "", form)
+			}
+			exchange := func(c string) *httptest.ResponseRecorder {
+				return token("grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code=" + c)
+			}
+			refreshOf := func(c string) string {
+				rec := exchange(c)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				var tr struct {
+					RefreshToken string `json:"refresh_token"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+				require.NotEmpty(t, tr.RefreshToken)
+				return tr.RefreshToken
+			}
+			refresh := func(rt string) *httptest.ResponseRecorder {
+				return token("grant_type=refresh_token&client_id=app&refresh_token=" + rt)
+			}
+			rtGone := refreshOf(code("auth0%7Cx"))
+			rtKept := refreshOf(code("auth0%7Cy"))
+			codeGone, codeKept := code("auth0%7Cx"), code("auth0%7Cy")
+
+			require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+
+			for name, rec := range map[string]*httptest.ResponseRecorder{
+				"refresh_token":      refresh(rtGone),
+				"authorization_code": exchange(codeGone),
+			} {
+				assert.Equal(t, http.StatusForbidden, rec.Code, name+": "+rec.Body.String())
+				assert.Contains(t, rec.Body.String(), "invalid_grant", name)
+			}
+			assert.Equal(t, http.StatusOK, refresh(rtKept).Code)
+			assert.Equal(t, http.StatusOK, exchange(codeKept).Code)
+		})
+	}
+}
+
+// Deleting a user and creating it again with the same id does not revive the
+// old user's credentials, in strict and non-strict mode alike, while a new
+// login for the recreated user works, and so do its credentials. Between the
+// two, the id is just a subject the store does not hold, which the mock
+// accepts like any other.
+func TestRecreatedUserDoesNotReviveOldCredentials(t *testing.T) {
+	for _, strict := range []bool{true, false} {
+		t.Run("strict="+strconv.FormatBool(strict), func(t *testing.T) {
+			h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+				d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+				d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+				d.TokenEndpointStrict = strict
+			})
+			do := func(method, path, body string) *httptest.ResponseRecorder {
+				return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+			}
+			createUser := func() {
+				require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+			}
+			authorize := func(query string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid+offline_access&"+query, nil)
+				for _, c := range cookies {
+					req.AddCookie(c)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+				return rec
+			}
+			codeOf := func(rec *httptest.ResponseRecorder) string {
+				u, err := url.Parse(rec.Header().Get("Location"))
+				require.NoError(t, err)
+				return u.Query().Get("code")
+			}
+			token := func(form string) *httptest.ResponseRecorder {
+				return nsDo(t, h, http.MethodPost, "/oauth/token", "", form)
+			}
+			exchange := func(c string) *httptest.ResponseRecorder {
+				return token("grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code=" + c)
+			}
+			refresh := func(rt string) *httptest.ResponseRecorder {
+				return token("grant_type=refresh_token&client_id=app&refresh_token=" + url.QueryEscape(rt))
+			}
+			password := func() *httptest.ResponseRecorder {
+				return token("grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid+offline_access")
+			}
+			refreshTokenOf := func(rec *httptest.ResponseRecorder) string {
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				var tr struct {
+					RefreshToken string `json:"refresh_token"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+				require.NotEmpty(t, tr.RefreshToken)
+				return tr.RefreshToken
+			}
+			refused := func(name string, rec *httptest.ResponseRecorder) {
+				t.Helper()
+				assert.Equal(t, http.StatusForbidden, rec.Code, name+": "+rec.Body.String())
+				assert.Contains(t, rec.Body.String(), "invalid_grant", name)
+				assert.NotContains(t, rec.Body.String(), "access_token", name)
+			}
+
+			createUser()
+			login := authorize("login_hint=auth0%7Cx")
+			oldCookies := login.Result().Cookies()
+			require.NotEmpty(t, oldCookies)
+			oldRT := refreshTokenOf(exchange(codeOf(login)))
+			oldCode := codeOf(authorize("login_hint=auth0%7Cx"))
+			oldPasswordRT := refreshTokenOf(password())
+
+			require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+			// Not stored now: a login for the id is one for any unknown subject.
+			assert.Equal(t, http.StatusOK, password().Code)
+			createUser()
+
+			refused("old refresh token", refresh(oldRT))
+			refused("old password refresh token", refresh(oldPasswordRT))
+			refused("old code", exchange(oldCode))
+			assert.Empty(t, codeOf(authorize("prompt=none", oldCookies...)), "old session not reused")
+
+			newLogin := authorize("login_hint=auth0%7Cx")
+			newRT := refreshTokenOf(exchange(codeOf(newLogin)))
+			assert.Equal(t, http.StatusOK, refresh(newRT).Code)
+			assert.NotEmpty(t, codeOf(authorize("prompt=none", newLogin.Result().Cookies()...)), "new session reused")
+			assert.Equal(t, http.StatusOK, refresh(refreshTokenOf(password())).Code)
+		})
+	}
+}
+
+// A delete callback that runs late, for the generation it deleted, leaves the
+// profile of the user created again since, and logged in, alone: /userinfo
+// still answers with the full profile.
+func TestLateDeleteCallbackKeepsRecreatedUsersProfile(t *testing.T) {
+	sessions := session.NewStore()
+	var mgmt *mgmtstore.Store
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+		mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+		d.Mgmt = mgmt
+		d.Sessions = sessions
+	})
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+	}
+	create := func() {
+		require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+	}
+	create()
+	oldGen, ok := mgmt.UserGeneration("auth0|x")
+	require.True(t, ok)
+	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+	create()
+
+	rec := nsDo(t, h, http.MethodPost, "/oauth/token", "", "grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var tr struct {
+		AccessToken string `json:"access_token"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+
+	sessions.ForgetSubject("auth0|x", oldGen) // The old delete's callback, late.
+
+	rec = nsDo(t, h, http.MethodGet, "/userinfo", "", "", "Authorization", "Bearer "+tr.AccessToken)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var info map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &info))
+	assert.Equal(t, "auth0|x", info["sub"])
+	assert.Contains(t, info, "name", "full profile, not only sub")
+	assert.Contains(t, info, "email")
 }
