@@ -211,6 +211,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		return
 	}
 	h.rememberProfile(ctx.Subject, idExtra)
+	h.recordStoredLogin(r, h.storedBySubject(ctx.Subject, ctx.Stored))
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,

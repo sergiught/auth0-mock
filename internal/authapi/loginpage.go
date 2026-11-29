@@ -133,7 +133,11 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.Token.recordStoredLogin(r, stored)
+	// Finish refuses a non-member of the organization, and a refused login
+	// is not counted.
+	if !a.Token.memberRefused(q.Get("organization"), subject, stored != nil) {
+		a.Token.recordStoredLogin(r, stored)
+	}
 	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), false)
 }
 

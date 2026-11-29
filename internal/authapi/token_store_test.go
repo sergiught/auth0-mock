@@ -43,7 +43,9 @@ type storeFixture struct {
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
 
-func newStoreFixture(t *testing.T) *storeFixture {
+func newStoreFixture(t *testing.T) *storeFixture { return newStoreFixtureStrict(t, false) }
+
+func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 	t.Helper()
 	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
 	require.NoError(t, err)
@@ -57,7 +59,7 @@ func newStoreFixture(t *testing.T) *storeFixture {
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
 		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
-		LoginPage: true, PKCE: pkce.NewStore(),
+		LoginPage: true, PKCE: pkce.NewStore(), TokenEndpointStrict: strict,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

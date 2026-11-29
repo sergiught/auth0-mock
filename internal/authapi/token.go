@@ -673,6 +673,14 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
+		// A blocked user is refused before the token is redeemed, so the
+		// refusal does not burn it.
+		if peek, known := h.Sessions.Refresh(req.RefreshToken); known && peek.Stored {
+			if exists, blocked := h.Mgmt.StillActive(peek.Subject); exists && blocked {
+				httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
+				return
+			}
+		}
 		grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 	}
 	switch result {
@@ -869,6 +877,10 @@ type loginTokens struct {
 // token for a completed login and writes the token response. GTY is set as the
 // gty claim only when non-empty.
 func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, req *tokenRequest, t loginTokens) {
+	if h.storedRefused(t.Subject, t.Stored) {
+		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
+		return
+	}
 	accessBase := map[string]any{"azp": req.ClientID}
 	if t.GTY != "" {
 		accessBase["gty"] = t.GTY

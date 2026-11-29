@@ -165,6 +165,10 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 // is reused, and delivers. Auto-approve and the login page both end here so
 // they cannot drift.
 func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time, reuse bool) {
+	if h.Token.storedRefused(subject, stored) {
+		deliver(w, u, mode, errorParams("unauthorized", blockedText, state))
+		return
+	}
 	if h.Token.memberRefused(q.Get("organization"), subject, stored) {
 		deliver(w, u, mode, errorParams("access_denied", notMemberText, state))
 		return

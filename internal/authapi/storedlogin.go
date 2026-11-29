@@ -24,9 +24,23 @@ func (h *TokenHandler) storedLogin(connection, login, password string) (u mgmtst
 		return u, true, &authFailure{http.StatusForbidden, "invalid_grant", "Wrong email or password."}
 	}
 	if u.Blocked {
-		return u, true, &authFailure{http.StatusUnauthorized, "unauthorized", "user is blocked"}
+		return u, true, &authFailure{http.StatusUnauthorized, "unauthorized", blockedText}
 	}
 	return u, true, nil
+}
+
+// blockedText is the description of the refusal of a blocked user.
+const blockedText = "user is blocked"
+
+// storedRefused reports whether a login as subject must be refused because
+// it is a stored user's who has since been blocked or deleted. Any other
+// login is never refused here.
+func (h *TokenHandler) storedRefused(subject string, stored bool) bool {
+	if h == nil || !stored {
+		return false
+	}
+	exists, blocked := h.Mgmt.StillActive(subject)
+	return !exists || blocked
 }
 
 // passwordConnection is the connection the password grant authenticates

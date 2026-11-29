@@ -60,6 +60,10 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, login, live := currentLogin(r, h.Authorize.Sessions); live {
+		if h.Authorize.Token.storedRefused(login.Subject, login.Stored) {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: blockedText})
+			return
+		}
 		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
