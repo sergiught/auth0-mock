@@ -510,10 +510,7 @@ func parseClause(word string) (query, error) {
 		return nil, &querySyntaxErr{"field grouping"}
 	}
 	if field == "_exists_" {
-		if err := checkField(val); err != nil {
-			return nil, err
-		}
-		return existsQ{val}, nil
+		return parseExists(val)
 	}
 	if val[0] == '[' || val[0] == '{' {
 		return parseRange(field, val)
@@ -533,6 +530,25 @@ func parseBare(word string) (query, error) {
 		return nil, &querySyntaxErr{"wildcard in a bare term"}
 	}
 	return anyQ{unquote(word)}, nil
+}
+
+// parseExists parses the operand of _exists_. A quoted operand is a literal
+// field name with its quotes removed, so it behaves like the unquoted form.
+func parseExists(val string) (query, error) {
+	if val[0] != '"' {
+		if err := checkField(val); err != nil {
+			return nil, err
+		}
+		return existsQ{val}, nil
+	}
+	if err := checkValue(val); err != nil {
+		return nil, err
+	}
+	name := unquote(val)
+	if name == "" {
+		return nil, &querySyntaxErr{"empty value"}
+	}
+	return existsQ{name}, nil
 }
 
 func parsePhrase(field, val string) (query, error) {

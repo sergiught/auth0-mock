@@ -354,3 +354,52 @@ func TestQuotedRangeBoundsAreLiteral(t *testing.T) {
 		}
 	}
 }
+
+func TestExistsOperandQuoting(t *testing.T) {
+	has := Object{"email": "a@x.com", "app_metadata": map[string]any{"plan": "pro"}, "odd*key": 1.0, "a b": 2.0}
+	rows := []struct {
+		q    string
+		want bool
+	}{
+		{`_exists_:email`, true},
+		{`_exists_:"email"`, true},
+		{`_exists_:app_metadata.plan`, true},
+		{`_exists_:"app_metadata.plan"`, true},
+		{`_exists_:"a b"`, true},
+		{`_exists_:"odd*key"`, true},
+		{`_exists_:"missing"`, false},
+		{`NOT _exists_:"email"`, false},
+	}
+	for _, r := range rows {
+		q, err := parseQuery(r.q)
+		if err != nil {
+			t.Errorf("%s: %v", r.q, err)
+			continue
+		}
+		if got := q.match(has); got != r.want {
+			t.Errorf("%s: got %v want %v", r.q, got, r.want)
+		}
+	}
+	for q, what := range map[string]string{
+		`_exists_:""`:       "empty value",
+		`_exists_:"email"x`: "unbalanced quote",
+		`_exists_:"em~"`:    "",
+		`_exists_:em*`:      "wildcard in a field name",
+		`_exists_:"a"~2`:    "fuzzy match (~)",
+		`_exists_:em"ail"`:  "unbalanced quote",
+		`"_exists_":email`:  "unbalanced quote",
+		`"na"me:x`:          "unbalanced quote",
+	} {
+		_, err := parseQuery(q)
+		var se *querySyntaxErr
+		if what == "" {
+			if err != nil {
+				t.Errorf("%s: %v", q, err)
+			}
+			continue
+		}
+		if !errors.As(err, &se) || se.what != what {
+			t.Errorf("%s: got %v want %q", q, err, what)
+		}
+	}
+}
