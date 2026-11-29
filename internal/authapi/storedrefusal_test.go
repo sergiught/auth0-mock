@@ -153,6 +153,23 @@ func TestMFALoginCountedOnce(t *testing.T) {
 	assert.Equal(t, float64(1), f.loginCount(t))
 }
 
+func TestMFAGrantRefusesUserBlockedAfterChallenge(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.mfa.SetRequired(true)
+	w := postTokenForm(f.r, url.Values{
+		"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"}, "password": {"Sup3r-secret!"}, "scope": {"openid"},
+	})
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	var ch mfaChallengeResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ch))
+	f.block(t, "auth0|alice", true)
+	got := postTokenForm(f.r, mfaGrantForm(grantMFAOTP, ch.MFAToken, url.Values{"otp": {mfa.AcceptedOTP}}))
+	assert.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
+	assert.JSONEq(t, blockedMessage, got.Body.String())
+	assert.Equal(t, float64(0), f.loginCount(t))
+}
+
 func TestLoginPageOrgRefusalNotCounted(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(storedAlice)

@@ -165,6 +165,10 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 // (mfa-otp / mfa-oob / mfa-recovery-code) so downstream services can tell
 // MFA-stepped-up tokens apart from regular ones.
 func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx mfa.Context, gty string, params map[string]any) {
+	if h.storedRefused(ctx.Subject, ctx.Stored) {
+		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
+		return
+	}
 	extra := map[string]any{"gty": gty, "azp": ctx.ClientID}
 	if ctx.Realm != "" {
 		extra["connection"] = ctx.Realm
