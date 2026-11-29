@@ -546,3 +546,22 @@ func TestOrgConnectionReloadDropsNullField(t *testing.T) {
 	assert.NotContains(t, fields, "is_enabled")
 	assert.Equal(t, true, fields["show_as_button"])
 }
+
+// The snapshot holds the linked objects and the relations from one state:
+// a delete after it cannot leave the relation without its endpoint, and the
+// snapshot keeps both even once the live store has dropped them.
+func TestSnapshotKeepsObjectsAndRelationsTogether(t *testing.T) {
+	h := newHarness(t)
+	o, c := h.mkOrg("acme"), h.mkConn("db")
+	code, _, body := h.do("POST", "/api/v2/organizations/"+o+"/enabled_connections", "", `{"connection_id":"`+c+`"}`)
+	require.Equal(t, 201, code, string(body))
+
+	snap := h.s.snapshot()
+	code, _, body = h.do("DELETE", "/api/v2/connections/"+c, "", "")
+	require.Equal(t, 202, code, string(body))
+
+	require.Len(t, snap.colls["/connections"], 1)
+	rels, _ := snap.rels["organizations/"+o+"/enabled_connections"].([]any)
+	assert.Len(t, rels, 1)
+	assert.Empty(t, h.s.snapshot().rels)
+}
