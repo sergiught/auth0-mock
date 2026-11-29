@@ -415,6 +415,21 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	sc.Step(`^the response body does not contain "([^"]+)"$`, func(needle string) error {
+		if strings.Contains(string(c.LastBody), needle) {
+			return fmt.Errorf("body %s contains %q", string(c.LastBody), needle)
+		}
+		return nil
+	})
+
+	sc.Step(`^the response JSON path "([^"]+)" matches the regexp "([^"]+)"$`, func(path, pattern string) error {
+		got := gjson.GetBytes(c.LastBody, path).String()
+		if !regexp.MustCompile(pattern).MatchString(got) {
+			return fmt.Errorf("JSON path %s: %q does not match %s (body=%s)", path, got, pattern, string(c.LastBody))
+		}
+		return nil
+	})
+
 	sc.Step(`^the response JSON path "([^"]+)" equals "([^"]*)"$`, func(path, want string) error {
 		got := gjson.GetBytes(c.LastBody, path).String()
 		if got != want {
