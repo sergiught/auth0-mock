@@ -695,3 +695,33 @@ func TestOrgConnectionPatchKeepsExportLoadable(t *testing.T) {
 		})
 	}
 }
+
+// An organization created with enabled_connections links them like the link
+// POST does, all or nothing with the organization itself.
+func TestOrgCreateWithEnabledConnections(t *testing.T) {
+	h := newHarness(t)
+	c := h.mkConn("db")
+	code, got, body := h.do("POST", "/api/v2/organizations", "", `{"name":"acme","enabled_connections":[{"connection_id":"`+c+`","is_signup_enabled":true}]}`)
+	require.Equal(t, 201, code, string(body))
+	assert.NotContains(t, got, "enabled_connections")
+	o := got["id"].(string)
+
+	_, _, raw := h.do("GET", "/api/v2/organizations/"+o+"/enabled_connections", "", "")
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &list), string(raw))
+	require.Len(t, list, 1, string(raw))
+	assert.Equal(t, c, list[0]["connection_id"])
+	assert.Equal(t, true, list[0]["is_signup_enabled"])
+	assert.Equal(t, true, list[0]["show_as_button"])
+	assert.Equal(t, false, list[0]["assign_membership_on_login"])
+	h.reloadExport()
+
+	code, got, body = h.do("POST", "/api/v2/organizations", "", `{"name":"globex","enabled_connections":[{"connection_id":"`+c+`"},{"connection_id":"con_missing"}]}`)
+	missing, _, mbody := h.do("POST", "/api/v2/organizations/"+o+"/enabled_connections", "", `{"connection_id":"con_missing"}`)
+	assert.Equal(t, missing, code, string(body))
+	assert.Equal(t, 404, code)
+	var want map[string]any
+	require.NoError(t, json.Unmarshal(mbody, &want))
+	assert.Equal(t, want["message"], got["message"])
+	assert.Len(t, h.ids("/api/v2/organizations", "", "", "name"), 1)
+}

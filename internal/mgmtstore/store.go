@@ -130,6 +130,11 @@ func (s *Store) create(coll, idField string, obj Object, st stamp) (Object, erro
 func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.insertLocked(coll, idField, obj, st, keepStamps, parent, unique, secret)
+}
+
+// insertLocked is insert for a caller already holding s.mu.
+func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	if s.parentMissing(parent) {
 		return nil, errNotFound
 	}
