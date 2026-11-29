@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/api"
+	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
@@ -34,6 +35,7 @@ type storeFixture struct {
 	store    *mgmtstore.Store
 	mfa      *mfa.Store
 	sessions *session.Store
+	claims   *claims.Store
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
@@ -47,11 +49,11 @@ func newStoreFixture(t *testing.T) *storeFixture {
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore()}
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore()}
 	f.r = chi.NewRouter()
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
-		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions,
+		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -200,4 +202,101 @@ func TestRefreshAfterDeleteOrBlock(t *testing.T) {
 	w = refreshWith(f.r, blk.RefreshToken, nil)
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 	assert.JSONEq(t, blockedMessage, w.Body.String())
+}
+
+func jwtClaims(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+	var c map[string]any
+	require.NoError(t, json.Unmarshal(raw, &c))
+	return c
+}
+
+const storedProfileUser = `{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","email_verified":false,` +
+	`"name":"Alice Stored","nickname":"ally","picture":"https://img.example/alice.png","password":"Sup3r-secret!"}`
+
+func (f *storeFixture) userinfo(t *testing.T, accessToken string) map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/userinfo", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	w := httptest.NewRecorder()
+	f.r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	return got
+}
+
+func (f *storeFixture) storedUpdatedAt(t *testing.T) string {
+	t.Helper()
+	w := f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	s, _ := got["updated_at"].(string)
+	require.NotEmpty(t, s)
+	return s
+}
+
+func TestIDTokenStoredProfile(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedProfileUser)
+	want := f.storedUpdatedAt(t)
+	var resp tokenResponse
+	w := f.grant("password", "alice@example.com", "Sup3r-secret!", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	c := jwtClaims(t, resp.IDToken)
+	assert.Equal(t, "alice@example.com", c["email"])
+	assert.Equal(t, false, c["email_verified"])
+	assert.Equal(t, "Alice Stored", c["name"])
+	assert.Equal(t, "ally", c["nickname"])
+	assert.Equal(t, "https://img.example/alice.png", c["picture"])
+	// Auth0 sends updated_at as an ISO 8601 string, as the Management API does.
+	assert.Equal(t, want, c["updated_at"])
+
+	// A refreshed id_token carries the same profile.
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {"demo"}, "refresh_token": {resp.RefreshToken}}
+	w = postTokenForm(f.r, form)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var again tokenResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &again))
+	rc := jwtClaims(t, again.IDToken)
+	for _, k := range []string{"email", "email_verified", "name", "nickname", "picture", "updated_at"} {
+		assert.Equal(t, c[k], rc[k], k)
+	}
+}
+
+func TestUserinfoStoredProfile(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedProfileUser)
+	want := f.storedUpdatedAt(t)
+	var resp tokenResponse
+	w := f.grant("password", "alice@example.com", "Sup3r-secret!", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	got := f.userinfo(t, resp.AccessToken)
+	assert.Equal(t, "auth0|alice", got["sub"])
+	assert.Equal(t, "alice@example.com", got["email"])
+	assert.Equal(t, false, got["email_verified"])
+	assert.Equal(t, "Alice Stored", got["name"])
+	assert.Equal(t, "ally", got["nickname"])
+	assert.Equal(t, "https://img.example/alice.png", got["picture"])
+	assert.Equal(t, want, got["updated_at"])
+}
+
+func TestOverlayStillWins(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedProfileUser)
+	f.claims.Set(map[string]any{"name": "Overlay Name"})
+	var resp tokenResponse
+	w := f.grant("password", "alice@example.com", "Sup3r-secret!", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	got := f.userinfo(t, resp.AccessToken)
+	assert.Equal(t, "Overlay Name", got["name"])
+	assert.Equal(t, "ally", got["nickname"])
 }
