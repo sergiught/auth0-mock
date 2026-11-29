@@ -25,7 +25,7 @@ func (m patternMatcher) MatchString(s string) bool {
 // regexp. Auth0's spec uses Perl-style lookaheads (`(?!`, `(?=`) that Go's
 // regexp rejects, and regexp2 enforces them faithfully.
 func compilePattern(expr string) (openapi3.RegexMatcher, error) {
-	re, err := regexp2.Compile(expr, regexp2.None)
+	re, err := regexp2.Compile(expr, regexp2.RE2)
 	if err != nil {
 		return nil, err
 	}

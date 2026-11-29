@@ -94,3 +94,25 @@ func TestPattern_TimeoutRejects(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, m.MatchString(strings.Repeat("a", 64)+"b"))
 }
+
+func TestPattern_KeepsGoRegexpSemantics(t *testing.T) {
+	s, err := Load(api.ManagementOpenAPIJSON)
+	require.NoError(t, err)
+	opt := openapi3.SetSchemaRegexCompiler(compilePattern)
+
+	name := s.Doc.Components.Schemas["ConnectionName"]
+	require.NotNil(t, name)
+	assert.NoError(t, name.Value.VisitJSON("abc", opt))
+	assert.Error(t, name.Value.VisitJSON("abc\n", opt), "$ must not match before a trailing newline")
+
+	digits := s.Doc.Components.Schemas["ConnectionClientIdLine"]
+	require.NotNil(t, digits)
+	assert.NoError(t, digits.Value.VisitJSON("0123456789", opt))
+	assert.Error(t, digits.Value.VisitJSON("٠١٢٣٤٥٦٧٨٩", opt), `\d must stay ASCII-only`)
+}
+
+func TestCompilePattern_InvalidPattern(t *testing.T) {
+	m, err := compilePattern("(")
+	assert.Error(t, err)
+	assert.Nil(t, m)
+}
