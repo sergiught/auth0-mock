@@ -284,3 +284,19 @@ func TestJournalWithholdsMalformedStoredJSON(t *testing.T) {
 	assert.NotContains(t, string(es[0].Body), "s3cret-pw")
 	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[0].Body))
 }
+
+func TestJournalWithholdsRejectedArrayBody(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`[{"password":"s3cret-pw"}]`), map[string]string{"Content-Type": "application/json"})
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.NotContains(t, string(es[0].Body), "s3cret-pw")
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[0].Body))
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(`"s3cret-pw"`), "application/json")))
+}

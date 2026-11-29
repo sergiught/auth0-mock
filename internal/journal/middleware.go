@@ -174,7 +174,7 @@ const UnparseableBodyPlaceholder = "[unparseable body withheld]"
 // store served, as the store keeps it write-only. ContentType decides how
 // the body is read: a JSON object loses its password key, a form body its
 // password pair. A JSON body that does not parse (malformed, or cut off by
-// a size cap) is replaced by UnparseableBodyPlaceholder. With no JSON or
+// a size cap) or is not an object is replaced by UnparseableBodyPlaceholder. With no JSON or
 // form content type, a body that parses as JSON is treated as JSON, one
 // that looks like JSON but does not parse is withheld, and the rest is
 // filtered as a form.
@@ -219,7 +219,9 @@ func redactJSONBody(body []byte) []byte {
 	}
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil || obj == nil {
-		return body
+		// Valid JSON that is not an object (an array, a bare value) has no
+		// top-level key to drop; a password inside it cannot be located.
+		return []byte(UnparseableBodyPlaceholder)
 	}
 	if _, ok := obj["password"]; !ok {
 		return body
