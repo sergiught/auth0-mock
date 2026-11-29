@@ -3,7 +3,6 @@ package authapi
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -51,7 +50,7 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req signupRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
@@ -75,6 +74,10 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 // created profile, and a duplicate with a generic invalid_signup 400 so that
 // signup cannot be used to find out which emails exist.
 func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http.Request, body []byte, req signupRequest) {
+	if req.Password == "" {
+		writeInvalidSignup(w)
+		return
+	}
 	var raw map[string]any
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
@@ -87,15 +90,11 @@ func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http
 	}
 	id, err := h.Mgmt.SignupUser(fields)
 	if err != nil {
-		description := "Invalid sign up"
-		if !errors.Is(err, mgmtstore.ErrUserExists) {
-			description = err.Error()
+		if mgmtstore.IsLimit(err) {
+			httperr.WriteAuth(w, http.StatusTooManyRequests, "too_many_requests", "Too many users in the mock store")
+			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"name": "BadRequestError", "code": "invalid_signup", "description": description, "statusCode": http.StatusBadRequest,
-		})
+		writeInvalidSignup(w)
 		return
 	}
 	_, stored, _ := strings.Cut(id, "|")
@@ -107,6 +106,16 @@ func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http
 	}
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, resp)
+}
+
+// writeInvalidSignup answers a refused signup with Auth0's generic
+// invalid_signup 400, whatever the cause, so no internal text leaks.
+func writeInvalidSignup(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"name": "BadRequestError", "code": "invalid_signup", "description": "Invalid sign up", "statusCode": http.StatusBadRequest,
+	})
 }
 
 // DBConnectionsChangePasswordHandler handles password change requests.

@@ -130,6 +130,16 @@ func TestSignupUser(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestSignupUserLimit(t *testing.T) {
+	s := newTestStore(t)
+	s.max = 1
+	_, err := s.SignupUser(map[string]any{"connection": "c", "email": "a@x.io", "password": "x"})
+	require.NoError(t, err)
+	_, err = s.SignupUser(map[string]any{"connection": "c", "email": "b@x.io", "password": "x"})
+	assert.True(t, IsLimit(err))
+	assert.False(t, IsLimit(ErrUserExists))
+}
+
 func TestOwnsConnection(t *testing.T) {
 	s := newTestStore(t)
 	assert.False(t, s.OwnsConnection("db"))

@@ -86,6 +86,42 @@ func TestSignupDuplicate(t *testing.T) {
 	assert.JSONEq(t, `{"name":"BadRequestError","code":"invalid_signup","description":"Invalid sign up","statusCode":400}`, w.Body.String())
 }
 
+func TestSignupEmptyPassword(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"","connection":"Username-Password-Authentication"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"name":"BadRequestError","code":"invalid_signup","description":"Invalid sign up","statusCode":400}`, w.Body.String())
+	_, found := f.store.FindLoginUser("Username-Password-Authentication", "a@x.io")
+	assert.False(t, found)
+}
+
+func TestSignupStoreErrorDoesNotLeak(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"Username-Password-Authentication","user_metadata":"nope"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"name":"BadRequestError","code":"invalid_signup","description":"Invalid sign up","statusCode":400}`, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "mgmtstore")
+}
+
+// With the store off, the signup body is parsed as it was before the store
+// existed: an empty body reports EOF and trailing data is ignored.
+func TestDBConnections_Signup_StoreOffBodyParsing(t *testing.T) {
+	r, _ := newAuthRouter(t)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/dbconnections/signup", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	w := post("")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), `"error_description":"EOF"`)
+
+	w = post(`{"email":"a@x.io","password":"p","connection":"x"} {"more":1}`)
+	assert.Equal(t, http.StatusCreated, w.Code)
+}
+
 func TestSignupStoreOnOtherConnection(t *testing.T) {
 	f := newStoreFixture(t)
 	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"nope"}`)

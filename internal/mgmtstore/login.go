@@ -160,6 +160,9 @@ func (s *Store) OwnsConnection(name string) bool {
 	return false
 }
 
+// IsLimit reports whether err says the users collection is full.
+func IsLimit(err error) bool { return errors.Is(err, errLimit) }
+
 // SignupUser creates a stored user from fields as POST /users would, with the
 // same defaults, validation, password hashing and uniqueness rules. It returns
 // the new user's id, ErrUserExists when the email or username is taken, or
