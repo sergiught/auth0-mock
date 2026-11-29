@@ -446,7 +446,11 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 			notFoundFor(w, mt)
 			return
 		}
-		writeJSON(w, status, schema, project(o, schema, req))
+		out := project(o, schema, req)
+		if sel := selectFields(op, r.URL.Query()); sel != nil {
+			out = sel(out)
+		}
+		writeJSON(w, status, schema, out)
 	case KindMerge, KindReplace:
 		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, secret, updateStamp(read, resp))
 	case KindDelete:
@@ -471,7 +475,7 @@ func (s *Store) serveList(w http.ResponseWriter, r *http.Request, op spec.Operat
 		badCursor(w)
 		return
 	}
-	writeJSON(w, status, schema, projectPage(page, itemSchema, req))
+	writeJSON(w, status, schema, applyFields(projectPage(page, itemSchema, req), selectFields(op, r.URL.Query())))
 }
 
 func badCursor(w http.ResponseWriter) {
