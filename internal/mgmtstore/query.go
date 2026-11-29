@@ -466,12 +466,11 @@ func (p *qparser) scanWord() (string, error) {
 			}
 			p.pos += end + 2
 		case '[', '{':
-			closer := "]}"
-			end := strings.IndexAny(p.s[p.pos+1:], closer)
-			if end < 0 {
-				return "", &querySyntaxErr{"unbalanced bracket"}
+			end, _, err := scanRange(p.s[p.pos:])
+			if err != nil {
+				return "", err
 			}
-			p.pos += end + 2
+			p.pos += end + 1
 		default:
 			p.pos++
 		}
@@ -496,13 +495,7 @@ func parseClause(word string) (query, error) {
 	}
 	field, val, found := strings.Cut(word, ":")
 	if !found || word[0] == '"' {
-		if err := checkValue(word); err != nil {
-			return nil, err
-		}
-		if strings.ContainsRune(word, '*') {
-			return nil, &querySyntaxErr{"wildcard in a bare term"}
-		}
-		return anyQ{unquote(word)}, nil
+		return parseBare(word)
 	}
 	if field == "" {
 		return nil, &querySyntaxErr{"empty field name"}
@@ -529,6 +522,17 @@ func parseClause(word string) (query, error) {
 		return parsePhrase(field, val)
 	}
 	return parseTerm(field, val)
+}
+
+// parseBare parses a clause without a field: a bare term or phrase.
+func parseBare(word string) (query, error) {
+	if err := checkValue(word); err != nil {
+		return nil, err
+	}
+	if word[0] != '"' && strings.ContainsRune(word, '*') {
+		return nil, &querySyntaxErr{"wildcard in a bare term"}
+	}
+	return anyQ{unquote(word)}, nil
 }
 
 func parsePhrase(field, val string) (query, error) {
@@ -627,14 +631,14 @@ func phraseTail(tail string) error {
 }
 
 func parseRange(field, val string) (query, error) {
-	last := val[len(val)-1]
-	if last != ']' && last != '}' {
-		return nil, &querySyntaxErr{"unbalanced bracket"}
-	}
-	parts, err := rangeTokens(val[1 : len(val)-1])
+	end, parts, err := scanRange(val)
 	if err != nil {
 		return nil, err
 	}
+	if end != len(val)-1 {
+		return nil, &querySyntaxErr{"unbalanced bracket"}
+	}
+	last := val[end]
 	if len(parts) != 3 || parts[1] != "TO" {
 		return nil, &querySyntaxErr{"malformed range"}
 	}
@@ -668,27 +672,41 @@ func parseRange(field, val string) (query, error) {
 	return rangeQ{field: field, lo: bs[0], hi: bs[1]}, nil
 }
 
-// rangeTokens splits a range body on whitespace, keeping a quoted bound
-// (with its quotes) in one token.
-func rangeTokens(s string) ([]string, error) {
-	var out []string
-	for i := 0; i < len(s); {
-		if s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' {
-			i++
+// scanRange reads a range from its opening bracket in one quote-aware pass.
+// It returns the index of the unquoted closing bracket and the tokens in
+// between; a quoted token keeps its quotes, and everything inside quotes is
+// literal. A quote has no escape: a second quote always closes it, as in
+// quoted terms.
+func scanRange(s string) (end int, toks []string, err error) {
+	start := -1
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case ']', '}':
+			if start >= 0 {
+				toks = append(toks, s[start:i])
+			}
+			return i, toks, nil
+		case ' ', '\t', '\n', '\r':
+			if start >= 0 {
+				toks = append(toks, s[start:i])
+				start = -1
+			}
+			continue
+		case '"':
+			j := strings.IndexByte(s[i+1:], '"')
+			if j < 0 {
+				return 0, nil, &querySyntaxErr{"unbalanced quote"}
+			}
+			if start < 0 {
+				start = i
+			}
+			i += j + 1
 			continue
 		}
-		start := i
-		for i < len(s) && !strings.ContainsRune(" \t\n\r", rune(s[i])) {
-			if s[i] == '"' {
-				end := strings.IndexByte(s[i+1:], '"')
-				if end < 0 {
-					return nil, &querySyntaxErr{"unbalanced quote"}
-				}
-				i += end + 1
-			}
-			i++
+		if start < 0 {
+			start = i
 		}
-		out = append(out, s[start:i])
 	}
-	return out, nil
+	return 0, nil, &querySyntaxErr{"unbalanced bracket"}
 }

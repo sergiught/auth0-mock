@@ -298,3 +298,49 @@ func TestRangeBoundWildcards(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotedRangeBoundsAreLiteral(t *testing.T) {
+	rows := []struct {
+		q, v string
+		want bool
+	}{
+		{`label:["A] B" TO "Z"]`, "B", true},
+		{`label:["A] B" TO "Z"]`, "A", false},
+		{`label:{"a}" TO "z"}`, "b", true},
+		{`label:{"a}" TO "z"}`, "a}", false},
+		{`label:["a TO b" TO "z"]`, "b", true},
+		{`label:["a TO b" TO "z"]`, "a", false},
+		{`label:["(x" TO "z"]`, "y", true},
+		{`label:["a:b" TO "z"]`, "c", true},
+		{`label:["a&&b" TO "z||"]`, "c", true},
+		{`label:["a[b" TO "z{"]`, "c", true},
+		{`label:["a" TO "z"] AND label:c`, "c", true},
+		{`(label:["a" TO "z"])`, "c", true},
+		{`"a*b"`, "a*b", true},
+		{`"a?b"`, "a?b", true},
+	}
+	for _, r := range rows {
+		q, err := parseQuery(r.q)
+		if err != nil {
+			t.Errorf("%s: %v", r.q, err)
+			continue
+		}
+		if got := q.match(Object{"label": r.v}); got != r.want {
+			t.Errorf("%s on %q: got %v want %v", r.q, r.v, got, r.want)
+		}
+	}
+	for q, what := range map[string]string{
+		`label:["a TO z]`:       "unbalanced quote",
+		`label:["a\"b" TO "z"]`: "unbalanced quote", // Quoted terms have no escapes either.
+		`label:["a" TO "z]`:     "unbalanced quote",
+		`label:["a" TO "z"`:     "unbalanced bracket",
+		`label:["a" TO "z"]x`:   "unbalanced bracket",
+		`label:[a TO b TO c]`:   "malformed range",
+	} {
+		_, err := parseQuery(q)
+		var se *querySyntaxErr
+		if !errors.As(err, &se) || se.what != what {
+			t.Errorf("%s: got %v want %q", q, err, what)
+		}
+	}
+}
