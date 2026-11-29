@@ -258,7 +258,7 @@ func TestClientCredentialsOrganization(t *testing.T) {
 	assert.Equal(t, "acme", c.Extra["org_name"])
 }
 
-func TestPasswordCarriesOrganization(t *testing.T) {
+func TestPasswordIgnoresOrganization(t *testing.T) {
 	r, ks, _ := newOrgRouter(t)
 	resp := orgTokenPost(t, r, url.Values{
 		"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice"}, "password": {"x"},
