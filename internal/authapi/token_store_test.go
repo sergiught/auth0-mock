@@ -39,6 +39,7 @@ type storeFixture struct {
 	sessions *session.Store
 	claims   *claims.Store
 	perms    *permissions.Store
+	pkce     *pkce.Store
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
@@ -54,12 +55,12 @@ func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore()}
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
 	f.r = chi.NewRouter()
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
 		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
-		LoginPage: true, PKCE: pkce.NewStore(), TokenEndpointStrict: strict,
+		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

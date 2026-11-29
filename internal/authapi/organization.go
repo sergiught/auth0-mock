@@ -3,8 +3,29 @@ package authapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"strings"
+
+	"github.com/sergiught/auth0-mock/internal/httperr"
 )
+
+// refuseRetained writes the /oauth/token refusal of a login that mints from
+// state kept since an earlier step (a code, a refresh grant, a device code or
+// an MFA challenge) and reports whether it did. A stored user who has since
+// been blocked or deleted, or who has left the organization orgID that the
+// state carries, is refused. Every such mint calls it before it redeems
+// anything, so a refusal does not consume the state.
+func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, stored bool, orgID string) bool {
+	switch {
+	case h.storedRefused(subject, stored):
+		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
+	case orgID != "" && h.memberRefused(orgID, subject, stored):
+		httperr.WriteAuth(w, http.StatusForbidden, "access_denied", notMemberText)
+	default:
+		return false
+	}
+	return true
+}
 
 // organization is the /authorize organization parameter, resolved. No
 // organizations are stored: a value starting with org_ is an id used as is,

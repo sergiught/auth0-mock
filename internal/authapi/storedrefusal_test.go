@@ -11,7 +11,59 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/pkce"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
+
+// TestRetainedGrantWithOrgRefusesFormerMember logs a stored user in with an
+// organization, removes the membership, and then mints from each kept piece
+// of state that carries the organization.
+func TestRetainedGrantWithOrgRefusesFormerMember(t *testing.T) {
+	const notMember = `{"error":"access_denied","error_description":"` + notMemberText + `"}`
+	setup := func(t *testing.T, strict bool) (*storeFixture, string) {
+		f := newStoreFixtureStrict(t, strict)
+		f.create(storedAlice)
+		org := f.post(t, "/api/v2/organizations", `{"name":"acme"}`)
+		f.post(t, "/api/v2/organizations/"+org+"/members", `{"members":["auth0|alice"]}`)
+		return f, org
+	}
+	leave := func(t *testing.T, f *storeFixture, org string) {
+		w := f.serve(http.MethodDelete, "/api/v2/organizations/"+org+"/members", `{"members":["auth0|alice"]}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	}
+	paths := map[string]func(t *testing.T) *httptest.ResponseRecorder{
+		"code exchange": func(t *testing.T) *httptest.ResponseRecorder {
+			f, org := setup(t, false)
+			f.pkce.Put("code-org", pkce.Entry{ClientID: "app", Redirect: "https://app/cb", LoginHint: "auth0|alice", Stored: true, OrgID: org, OrgName: "acme"})
+			leave(t, f, org)
+			return postTokenForm(f.r, url.Values{"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {"code-org"}, "redirect_uri": {"https://app/cb"}})
+		},
+		"refresh": func(t *testing.T) *httptest.ResponseRecorder {
+			f, org := setup(t, false)
+			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Scope: "openid", OrgID: org})
+			leave(t, f, org)
+			return refreshWith(f.r, "rt-org", nil)
+		},
+		"strict refresh": func(t *testing.T) *httptest.ResponseRecorder {
+			f, org := setup(t, true)
+			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Scope: "openid", OrgID: org})
+			leave(t, f, org)
+			got := refreshWith(f.r, "rt-org", nil)
+			// The refusal did not consume the token: once the user is a member
+			// again the same token refreshes.
+			f.post(t, "/api/v2/organizations/"+org+"/members", `{"members":["auth0|alice"]}`)
+			assert.Equal(t, http.StatusOK, refreshWith(f.r, "rt-org", nil).Code)
+			return got
+		},
+	}
+	for name, run := range paths {
+		t.Run(name, func(t *testing.T) {
+			got := run(t)
+			assert.Equal(t, http.StatusForbidden, got.Code, got.Body.String())
+			assert.JSONEq(t, notMember, got.Body.String())
+		})
+	}
+}
 
 func (f *storeFixture) block(t *testing.T, userID string, blocked bool) {
 	t.Helper()
