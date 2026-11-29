@@ -729,21 +729,51 @@ func (e *Engine) checkLinkObject(rp *relPath, item any) error {
 		case len(refs) == 0:
 			return fmt.Errorf("property %q is unsupported", k)
 		}
-		var err error
-		for _, ref := range refs {
-			if ref.Value == nil {
-				err = nil
-				break
-			}
-			if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
-				break
-			}
-		}
+		err := checkAgainst(refs, v)
 		if err != nil {
 			return fmt.Errorf("property %q: %w", k, err)
 		}
 	}
 	return nil
+}
+
+// checkAgainst reports whether v fits one of refs; a schema-less ref accepts.
+func checkAgainst(refs []*openapi3.SchemaRef, v any) error {
+	var err error
+	for _, ref := range refs {
+		if ref.Value == nil {
+			return nil
+		}
+		if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// linkPatch returns the keys of a link PATCH body worth storing: those a
+// POST or PATCH schema of the relation's paths describes (or a default
+// names), never IDField or SubKey, so Export always reloads. A known key of
+// the wrong type is an error. Nulls pass, as a seed accepts them.
+func (e *Engine) linkPatch(rp *relPath, patch Object) (Object, error) {
+	schemas := e.linkFieldSchemas(rp.Rel)
+	out := Object{}
+	for _, k := range slices.Sorted(maps.Keys(patch)) {
+		v := patch[k]
+		_, defaulted := rp.Rel.Defaults[k]
+		refs := schemas[k]
+		switch {
+		case k == rp.IDField || k == rp.SubKey, len(refs) == 0 && !defaulted:
+			continue
+		case v == nil, len(refs) == 0:
+		default:
+			if err := checkAgainst(refs, v); err != nil {
+				return nil, fmt.Errorf("property %q: %w", k, err)
+			}
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
 // loadLinks links the owner the path names to each seed item. Both ends must

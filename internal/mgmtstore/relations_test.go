@@ -661,3 +661,37 @@ func TestEveryRelationRoundTripsItsRichestBody(t *testing.T) {
 	}
 	h.reloadExport()
 }
+
+// A PATCH on an organization connection never stores what Export cannot
+// reload: unknown keys are dropped, a mistyped known key is a 400.
+func TestOrgConnectionPatchKeepsExportLoadable(t *testing.T) {
+	for _, alias := range []string{"enabled_connections", "connections"} {
+		t.Run(alias, func(t *testing.T) {
+			h := newHarness(t)
+			o, c := h.mkOrg("acme"), h.mkConn("db")
+			base := "/api/v2/organizations/" + o + "/" + alias
+			code, _, body := h.do("POST", base, "", `{"connection_id":"`+c+`"}`)
+			require.Equal(t, 201, code, string(body))
+
+			code, got, body := h.do("PATCH", base+"/"+c, "", `{"bogus":1,"connection":{"name":"zz"},"connection_id":"other"}`)
+			require.Equal(t, 200, code, string(body))
+			assert.NotContains(t, got, "bogus")
+			assert.NotEqual(t, "zz", got["connection"].(map[string]any)["name"])
+			h.reloadExport()
+
+			_, before, _ := h.do("GET", base+"/"+c, "", "")
+			code, got, body = h.do("PATCH", base+"/"+c, "", `{"is_enabled":"yes"}`)
+			assert.Equal(t, 400, code, string(body))
+			assert.Equal(t, "invalid_body", got["errorCode"])
+			_, after, _ := h.do("GET", base+"/"+c, "", "")
+			assert.Equal(t, before, after)
+
+			code, _, body = h.do("PATCH", base+"/"+c, "", `{"assign_membership_on_login":true}`)
+			require.Equal(t, 200, code, string(body))
+			s2 := h.reloadExport()
+			h2 := &harness{t: t, s: s2, v: h.v}
+			_, again, _ := h2.do("GET", base+"/"+c, "", "")
+			assert.Equal(t, true, again["assign_membership_on_login"])
+		})
+	}
+}

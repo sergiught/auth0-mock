@@ -565,6 +565,10 @@ func (s *Store) linkItemLocked(route Route, params map[string]string, owner, sco
 		s.removeLinks(rp.Rel, scope, []link{s.links[key][i]})
 		return func() { writeJSON(w, status, schema, nil) }
 	case KindLinkUpdate:
+		patch, err := s.engine.linkPatch(rp, patch)
+		if err != nil {
+			return func() { badBody(w, err.Error()) }
+		}
 		fields := copyObject(s.links[key][i].fields)
 		for k, v := range patch {
 			if v == nil {
