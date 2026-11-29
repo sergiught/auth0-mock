@@ -1,6 +1,7 @@
 package mgmtstore
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -107,6 +108,9 @@ func TestParseUnsupported(t *testing.T) {
 		{`na*me:ann`, "wildcard in a field name"},
 		{`name:ann||name:bob`, "symbolic operator (&&, ||, !)"},
 		{`name:ann&&blocked:true`, "symbolic operator (&&, ||, !)"},
+		{`_exists_:email*`, "wildcard in a field name"},
+		{`logins_count:["5 TO *]`, "unbalanced quote"},
+		{`logins_count:[5 TO "]`, "unbalanced quote"},
 		{`:x`, "empty field name"},
 		{`name:("example name" OR "test user")`, "field grouping"},
 		{`name:(jo OR test*)`, "field grouping"},
@@ -187,5 +191,50 @@ func TestRangeIgnoresIncompatibleTypes(t *testing.T) {
 		if got := q.match(o); got != r.want {
 			t.Errorf("%s on %#v: got %v, want %v", r.q, r.v, got, r.want)
 		}
+	}
+}
+
+func TestNumericTermsMatchByValue(t *testing.T) {
+	match := func(q string, v any) bool {
+		p, err := parseQuery(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.match(Object{"n": v})
+	}
+	for _, v := range []any{json.Number("10"), json.Number("10.0"), json.Number("1e1"), 10.0} {
+		if !match("n:10", v) {
+			t.Errorf("n:10 should match %#v", v)
+		}
+	}
+	if match("n:10", json.Number("11")) || match("n:10", "10.0") {
+		t.Error("n:10 matched a different value or a differently spelled string")
+	}
+	if !match("n:10", "10") || !match("n:1*", json.Number("10")) {
+		t.Error("text matching broke")
+	}
+	if match("n:9007199254740993", json.Number("9007199254740992")) {
+		t.Error("precision lost")
+	}
+}
+
+func TestQuotedRangeBounds(t *testing.T) {
+	q, err := parseQuery(`created_at:["2026-01-01" TO "2026-12-31"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := q.(rangeQ)
+	if u.lo != "2026-01-01" || u.hi != "2026-12-31" {
+		t.Fatalf("bounds %q %q", u.lo, u.hi)
+	}
+	var got []string
+	for _, o := range queryUsers {
+		if q.match(o) {
+			got = append(got, o["id"].(string))
+		}
+	}
+	want := []string{"1", "2", "4", "5", "6", "7"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
 	}
 }

@@ -2,6 +2,7 @@ package mgmtstore
 
 import (
 	"encoding/json"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ type (
 	termQ struct {
 		field, value   string
 		prefix, suffix bool
+		num            *big.Rat // set for a plain numeric term, matched by value
 	}
 	rangeQ struct {
 		field, lo, hi  string // "*" leaves a bound open.
@@ -78,6 +80,14 @@ func (q anyQ) match(o Object) bool {
 func (q termQ) match(o Object) bool {
 	want := strings.ToLower(q.value)
 	for _, v := range lookup(o, q.field) {
+		if q.num != nil {
+			if r, ok := ratOf(v); ok {
+				if r.Cmp(q.num) == 0 {
+					return true
+				}
+				continue
+			}
+		}
 		got, ok := scalarString(v)
 		if !ok {
 			continue
@@ -474,7 +484,7 @@ func parseClause(word string) (query, error) {
 		return nil, &querySyntaxErr{"field grouping"}
 	}
 	if field == "_exists_" {
-		if err := checkValue(val); err != nil {
+		if err := checkField(val); err != nil {
 			return nil, err
 		}
 		return existsQ{val}, nil
@@ -514,6 +524,9 @@ func parseTerm(field, val string) (query, error) {
 	}
 	if strings.ContainsRune(t.value, '*') {
 		return nil, &querySyntaxErr{"wildcard inside a term"}
+	}
+	if !t.prefix && !t.suffix {
+		t.num, _ = parseRat(t.value)
 	}
 	return t, nil
 }
@@ -583,16 +596,23 @@ func parseRange(field, val string) (query, error) {
 	if len(parts) != 3 || parts[1] != "TO" {
 		return nil, &querySyntaxErr{"malformed range"}
 	}
-	for _, b := range []string{parts[0], parts[2]} {
+	bounds := [2]string{parts[0], parts[2]}
+	for i, b := range bounds {
 		if b == "*" {
 			continue
 		}
-		if err := checkValue(b); err != nil {
+		if b[0] == '"' {
+			if len(b) < 2 || b[len(b)-1] != '"' {
+				return nil, &querySyntaxErr{"unbalanced quote"}
+			}
+			bounds[i] = b[1 : len(b)-1]
+		}
+		if err := checkValue(bounds[i]); err != nil {
 			return nil, err
 		}
 	}
 	return rangeQ{
-		field: field, lo: parts[0], hi: parts[2],
+		field: field, lo: bounds[0], hi: bounds[1],
 		loIncl: val[0] == '[', hiIncl: last == ']',
 	}, nil
 }

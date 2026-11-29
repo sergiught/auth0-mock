@@ -462,7 +462,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
 	default:
-		s.serveSettings(w, route, coll, parent, status, schema, req, obj)
+		s.serveSettings(w, route, coll, parent, status, schema, req, obj, selectFields(op, r.URL.Query()))
 	}
 }
 
@@ -642,7 +642,7 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 	writeJSON(w, status, schema, project(out, schema, req))
 }
 
-func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
+func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object, sel func(Object) Object) {
 	initial, _ := s.engine.initial[route.Collection].(map[string]any)
 	var out Object
 	switch route.Kind {
@@ -666,7 +666,11 @@ func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, p
 	if out == nil {
 		out = Object{}
 	}
-	writeJSON(w, status, schema, project(out, schema, req))
+	res := project(out, schema, req)
+	if sel != nil && route.Kind == KindSettingsRead {
+		res = sel(res)
+	}
+	writeJSON(w, status, schema, res)
 }
 
 // andMatchers combines two matchers; a nil one accepts everything.

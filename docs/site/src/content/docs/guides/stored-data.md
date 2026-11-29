@@ -169,10 +169,10 @@ Each stored collection holds at most 10000 objects. Past that, a create gets `42
 
 Rules:
 
-- Matching ignores case. A wildcard may start a value on any field.
+- Matching ignores case. A plain numeric term (`logins_count:10`) matches a stored number by value, so `10`, `10.0` and `1e1` all match; strings and wildcard terms match by text. A wildcard may start a value on any field.
 - `NOT` binds first, then `AND` (written, or just a space between clauses), then `OR`.
 - An array field matches when any element matches.
-- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates. A range only matches values of a type its bounds can compare with: a numeric bound skips non-numeric strings and booleans, a date bound skips anything that is not a valid date string, and a string bound skips non-strings. Bounds follow the same unsupported-syntax rules as other values, so `[1 TO 2~]` is rejected.
+- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates. A range only matches values of a type its bounds can compare with: a numeric bound skips non-numeric strings and booleans, a date bound skips anything that is not a valid date string, and a string bound skips non-strings. Range bounds may be quoted (`["2026-01-01" TO "2026-12-31"]`). Bounds follow the same unsupported-syntax rules as other values, so `[1 TO 2~]` is rejected.
 - A date-only range bound (`2024-12-31`) stands for the whole day. `[* TO 2024-12-31]` includes anything on that day, `{2024-12-31 TO *}` excludes all of it, `[2024-12-01 TO *]` starts at midnight and `{* TO 2024-12-31}` stops before midnight. A bound with a time (RFC 3339) is exact.
 - A bare term must not contain `*`.
 - Nesting is capped at 100 levels, counting brackets and `NOT` or `-` chains.
@@ -205,7 +205,7 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 | `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"`, or one of `( ) [ ] { }` inside a value, as in `name:ann]` |
 | `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, a `q` of only spaces, or a query that ends after an operator (`a AND`, `a OR`, a bare `NOT` or `-`) |
 | `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b`, or an operator right before `)`, as in `(a OR)` |
-| `wildcard in a field name` | a `*` in a field name, as in `na*me:ann` (field names also get the escape, `?`, `~`, `^` and bracket checks) |
+| `wildcard in a field name` | a `*` in a field name or in an `_exists_` operand, as in `na*me:ann` (field names also get the escape, `?`, `~`, `^` and bracket checks) |
 
 ### fields, sort and filters
 

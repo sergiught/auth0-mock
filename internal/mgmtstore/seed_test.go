@@ -590,3 +590,20 @@ func TestSeedRelationsRejectBadTypes(t *testing.T) {
 		require.Error(t, err, name)
 	}
 }
+
+func TestSettingsReadHonoursFields(t *testing.T) {
+	h := newHarness(t)
+	code, _, body := h.do("PATCH", "/api/v2/tenants/settings", "", `{"friendly_name":"x","picture_url":"https://a.example/p.png"}`)
+	require.Equal(t, 200, code, string(body))
+	code, _, body = h.do("GET", "/api/v2/tenants/settings", "fields=friendly_name", "")
+	require.Equal(t, 200, code, string(body))
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(body, &out))
+	assert.Equal(t, map[string]any{"friendly_name": "x"}, out)
+	code, _, body = h.do("GET", "/api/v2/tenants/settings", "fields=friendly_name&include_fields=false", "")
+	require.Equal(t, 200, code, string(body))
+	out = nil
+	require.NoError(t, json.Unmarshal(body, &out))
+	assert.NotContains(t, out, "friendly_name")
+	assert.Contains(t, out, "picture_url")
+}
