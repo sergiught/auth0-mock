@@ -109,7 +109,7 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 - Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
 - Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
 - Deleting a user also ends that user's logins and tokens in the same namespace.
-- A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). The same holds for a token-exchange whose subject is a stored user. A login name that is not a stored user is not membership-checked.
+- A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). The same holds for a token-exchange whose subject is a stored user. A refused code, device code or refresh token is left unspent, so it works again once the user is unblocked or re-added. Eligibility is read from the store by user id at the moment of the exchange, so a token or grant issued before the user existed is refused once that user is blocked. A login name that is not a stored user is not membership-checked.
 
 ## Logins
 

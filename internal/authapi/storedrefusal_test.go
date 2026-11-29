@@ -358,3 +358,55 @@ func TestTokenExchangeChecksStoredUserOrgMembership(t *testing.T) {
 	f.block(t, "auth0|alice", true)
 	assert.Equal(t, http.StatusUnauthorized, exchange("auth0|alice", org).Code)
 }
+
+func TestRefusedCodeExchangeKeepsCode(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		f := newStoreFixtureStrict(t, strict)
+		f.create(storedAlice)
+		w, _ := f.pageLogin(t)
+		loc, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+		form := url.Values{"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {loc.Query().Get("code")}, "redirect_uri": {"https://app/cb"}}
+		f.block(t, "auth0|alice", true)
+		got := postTokenForm(f.r, form)
+		require.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
+		f.block(t, "auth0|alice", false)
+		got = postTokenForm(f.r, form)
+		assert.Equal(t, http.StatusOK, got.Code, "the refusal consumed the code: "+got.Body.String())
+		if strict {
+			// Once redeemed, the code is single use.
+			assert.Equal(t, http.StatusForbidden, postTokenForm(f.r, form).Code)
+		}
+	}
+}
+
+func TestRefusedDevicePollKeepsDeviceCode(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	dc, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+	w := postActivate(f.r, nil, url.Values{"code": {uc}, "action": {"default"}})
+	require.Equal(t, http.StatusOK, w.Code)
+	w = postActivate(f.r, nil, url.Values{"state": {stateOf(t, w)}, "username": {"alice@example.com"}, "password": {"Sup3r-secret!"}, "action": {"default"}})
+	w = postActivate(f.r, nil, url.Values{"state": {stateOf(t, w)}, "action": {"confirm"}})
+	require.Contains(t, w.Body.String(), "all set")
+	f.block(t, "auth0|alice", true)
+	require.Equal(t, http.StatusUnauthorized, pollDevice(f.r, dc, "app").Code)
+	f.block(t, "auth0|alice", false)
+	got := pollDevice(f.r, dc, "app")
+	assert.Equal(t, http.StatusOK, got.Code, "the refusal consumed the device code: "+got.Body.String())
+}
+
+// Eligibility comes from the store as it is now, not from the Stored marker a
+// grant carried: a grant made before the user existed is refused once the
+// user is blocked.
+func TestRefreshGrantIssuedBeforeUserExistedIsRefusedWhenBlocked(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		f := newStoreFixtureStrict(t, strict)
+		f.sessions.RememberRefresh("rt-early", session.Grant{Subject: "auth0|alice", ClientID: "demo", Scope: "openid"})
+		f.create(storedAlice)
+		f.block(t, "auth0|alice", true)
+		got := refreshWith(f.r, "rt-early", nil)
+		assert.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
+		assert.JSONEq(t, blockedMessage, got.Body.String())
+	}
+}

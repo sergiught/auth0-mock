@@ -127,6 +127,23 @@ func (s *Store) Consume(code string) (Entry, bool) {
 	return e, true
 }
 
+// Peek returns the Entry registered against code without removing it. An
+// expired entry is removed and reported unknown, as Consume does. Callers
+// that go on to redeem the code call Consume afterwards.
+func (s *Store) Peek(code string) (Entry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.entries[code]
+	if !ok {
+		return Entry{}, false
+	}
+	if s.now().After(e.expiresAt) {
+		delete(s.entries, code)
+		return Entry{}, false
+	}
+	return e, true
+}
+
 // Verify reports whether the supplied verifier matches the entry's challenge
 // per the entry's Method. Returns a descriptive error on mismatch.
 func (e *Entry) Verify(verifier string) error {

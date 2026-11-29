@@ -119,6 +119,17 @@ func (s *Store) StartDevice(d Device) Device {
 // PollUnknown; an expired entry is PollExpired and deleted; an approved one is
 // PollApproved and deleted; denied and pending entries stay.
 func (s *Store) PollDevice(deviceCode, clientID string, now time.Time) (Device, PollResult) {
+	return s.judgeDevice(deviceCode, clientID, now, true)
+}
+
+// CheckDevice judges a poll like PollDevice but leaves an approved entry in
+// place, so a caller can refuse the user before redeeming it. An expired entry
+// is still deleted.
+func (s *Store) CheckDevice(deviceCode, clientID string, now time.Time) (Device, PollResult) {
+	return s.judgeDevice(deviceCode, clientID, now, false)
+}
+
+func (s *Store) judgeDevice(deviceCode, clientID string, now time.Time, consume bool) (Device, PollResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.devices[deviceCode]
@@ -132,7 +143,9 @@ func (s *Store) PollDevice(deviceCode, clientID string, now time.Time) (Device, 
 	}
 	switch d.Status {
 	case DeviceApproved:
-		s.removeDevice(deviceCode)
+		if consume {
+			s.removeDevice(deviceCode)
+		}
 		return d, PollApproved
 	case DeviceDenied:
 		return d, PollDenied

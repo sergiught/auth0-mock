@@ -105,9 +105,8 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	}
 	org := h.orgFor(req.Organization)
 	// A subject that names a stored user is held to the same checks as a
-	// stored login: still present, not blocked, member of the organization.
-	_, isStored := h.Mgmt.LoginUserByID(subject)
-	if h.refuseRetained(w, subject, isStored, org.ID) {
+	// stored login: not blocked, member of the organization.
+	if h.refuseRetained(w, subject, false, org.ID) {
 		return
 	}
 	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}

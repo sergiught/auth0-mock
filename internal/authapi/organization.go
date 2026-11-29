@@ -15,7 +15,15 @@ import (
 // been blocked or deleted, or who has left the organization orgID that the
 // state carries, is refused. Every such mint calls it before it redeems
 // anything, so a refusal does not consume the state.
+//
+// Who counts as a stored user is decided from the store as it is now: the
+// stored marker the state carried only adds the case of a user who has since
+// been deleted. A grant issued before the user was created is held to the same
+// checks as any other.
 func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, stored bool, orgID string) bool {
+	if exists, _ := h.Mgmt.StillActive(subject); exists {
+		stored = true
+	}
 	switch {
 	case h.storedRefused(subject, stored):
 		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)

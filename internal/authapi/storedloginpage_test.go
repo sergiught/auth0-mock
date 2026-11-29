@@ -230,11 +230,15 @@ func TestPasswordGrantUserIDTypedIsNotStored(t *testing.T) {
 		}
 		resp := decodeToken(t, postTokenForm(f.r, form))
 		f.requireNotStoredAlice(t, resp)
-		// Refresh, and block the stored user: the unstored login is unaffected.
+		// The login gets no stored profile or roles, but a refresh decides
+		// eligibility from the store by subject: blocking the stored user
+		// refuses it, and unblocking lets it through, still unstored.
 		f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"blocked":true}`)
 		w := refreshWith(f.r, resp.RefreshToken, nil)
+		require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+		f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"blocked":false}`)
+		w = refreshWith(f.r, resp.RefreshToken, nil)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		f.requireNotStoredAlice(t, decodeToken(t, w))
-		f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"blocked":false}`)
 	}
 }

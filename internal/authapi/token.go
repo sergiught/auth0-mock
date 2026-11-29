@@ -835,19 +835,33 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	var entry pkce.Entry
 	var hasEntry bool
 	if h.PKCE != nil && req.Code != "" {
-		entry, hasEntry = h.PKCE.Consume(req.Code)
+		// Check, refuse, consume: every check of the code runs first (a
+		// failed one still spends the code), then a refused user is refused
+		// with the code left unspent, and only then is the code redeemed.
+		entry, hasEntry = h.PKCE.Peek(req.Code)
 		if h.Strict && strictCodeError(entry, hasEntry, req) {
+			h.PKCE.Consume(req.Code)
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
 			return
 		}
 		if msg := pkceFailure(entry, hasEntry, req.CodeVerifier); msg != "" {
+			h.PKCE.Consume(req.Code)
 			httperr.WriteAuth(w, http.StatusBadRequest, "invalid_grant", msg)
 			return
 		}
+		if hasEntry {
+			if h.refuseRetained(w, entryOrDefaultSubject(entry), entry.Stored, entry.OrgID) {
+				return
+			}
+			if _, won := h.PKCE.Consume(req.Code); !won {
+				httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
+				return
+			}
+		}
 	}
 	subject := DefaultSubject
-	if hasEntry && entry.LoginHint != "" {
-		subject = entry.LoginHint
+	if hasEntry {
+		subject = entryOrDefaultSubject(entry)
 	}
 	aud, scope := codeAudienceScope(entry, aud, req.Scope, h.Strict && hasEntry)
 	authTime := h.Keys.Cfg().Now()
@@ -860,6 +874,14 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
 		AuthTime: authTime,
 	})
+}
+
+// entryOrDefaultSubject is the user a stored code logs in.
+func entryOrDefaultSubject(e pkce.Entry) string {
+	if e.LoginHint != "" {
+		return e.LoginHint
+	}
+	return DefaultSubject
 }
 
 // loginTokens is what a grant that logs a user in hands to issueLoginTokens.
@@ -934,7 +956,15 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidDeviceCode)
 		return
 	}
-	d, res := h.Devices.PollDevice(req.DeviceCode, req.ClientID, h.Keys.Cfg().Now())
+	now := h.Keys.Cfg().Now()
+	d, res := h.Devices.CheckDevice(req.DeviceCode, req.ClientID, now)
+	if res == session.PollApproved {
+		// Refuse before redeeming, so the refusal leaves the device code.
+		if h.refuseRetained(w, d.Subject, d.Stored, "") {
+			return
+		}
+		d, res = h.Devices.PollDevice(req.DeviceCode, req.ClientID, now)
+	}
 	switch res {
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
