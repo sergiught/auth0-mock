@@ -194,10 +194,20 @@ func (c *Context) RestartWithSeed(content string) error {
 // MGMT_STORE on. A non-empty seed becomes the SEED_FILE; one that fails to
 // load is returned as the error.
 func (c *Context) RestartMgmtStore(seedContent string) error {
+	return c.restartMgmtStore(seedContent, false)
+}
+
+// RestartMgmtStoreLoginPage is RestartMgmtStore with LOGIN_PAGE on as well.
+func (c *Context) RestartMgmtStoreLoginPage(seedContent string) error {
+	return c.restartMgmtStore(seedContent, true)
+}
+
+func (c *Context) restartMgmtStore(seedContent string, loginPage bool) error {
 	c.shutdown()
 	o := bootOptions{
 		issuerFor: func(addr string) string { return "http://" + addr + "/" },
 		mgmtStore: true,
+		loginPage: loginPage,
 	}
 	if seedContent != "" {
 		dir, err := os.MkdirTemp(c.t.TempDir(), "seed")

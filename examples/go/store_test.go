@@ -2,7 +2,10 @@ package example
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -225,6 +228,109 @@ func TestSDKStoreSearch(t *testing.T) {
 	}
 	_, err = mgmt.Organizations.GetByName(ctx, "search-missing")
 	assertNotFound(t, "organization by name", err)
+}
+
+// TestSDKStoreLogin creates a user with a password and a role through the
+// Management API, then logs in with the password-realm grant and reads the
+// stored user_id and the role's permission from the access token. It needs a
+// mock started with MGMT_STORE=true and registers no stubs. The login is a
+// plain HTTP call: go-auth0's authentication package needs a module this
+// example's go.sum does not have.
+func TestSDKStoreLogin(t *testing.T) {
+	storeURL := os.Getenv("AUTH0_MOCK_STORE_URL")
+	if storeURL == "" {
+		t.Skip("AUTH0_MOCK_STORE_URL is not set; start a mock with MGMT_STORE=true to run this test")
+	}
+	mock, err := url.Parse(storeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mgmt, err := client.New(mock.Host, option.WithClientCredentials(ctx, "demo", "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	email := "store-login@example.com"
+	password := "S3cret-passw0rd!"
+	audience := "https://store-login.example.com/api"
+	user, err := mgmt.Users.Create(ctx, &management.CreateUserRequestContent{
+		Connection: "Username-Password-Authentication",
+		Email:      &email,
+		Password:   &password,
+	})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	role, err := mgmt.Roles.Create(ctx, &management.CreateRoleRequestContent{Name: "store-login-role"})
+	if err != nil {
+		t.Fatalf("create role: %v", err)
+	}
+	if err := mgmt.Roles.Permissions.Add(ctx, *role.ID, &management.AddRolePermissionsRequestContent{
+		Permissions: []*management.PermissionRequestPayload{{ResourceServerIdentifier: audience, PermissionName: "read:reports"}},
+	}); err != nil {
+		t.Fatalf("add role permission: %v", err)
+	}
+	if err := mgmt.Users.Roles.Assign(ctx, *user.UserID, &management.AssignUserRolesRequestContent{Roles: []string{*role.ID}}); err != nil {
+		t.Fatalf("assign role: %v", err)
+	}
+
+	login := func(password string) (int, []byte) {
+		t.Helper()
+		res, err := http.PostForm(mock.JoinPath("oauth/token").String(), url.Values{
+			"grant_type": {"http://auth0.com/oauth/grant-type/password-realm"},
+			"client_id":  {"demo"},
+			"username":   {email},
+			"password":   {password},
+			"realm":      {"Username-Password-Authentication"},
+			"audience":   {audience},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, body
+	}
+
+	status, body := login(password)
+	if status != http.StatusOK {
+		t.Fatalf("login status = %d, body %s", status, body)
+	}
+	var tokens struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(body, &tokens); err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(tokens.AccessToken, ".")
+	if len(parts) != 3 {
+		t.Fatalf("access token has %d parts, want 3", len(parts))
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims struct {
+		Sub         string   `json:"sub"`
+		Permissions []string `json:"permissions"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+	if claims.Sub != *user.UserID {
+		t.Fatalf("sub = %q, want %q", claims.Sub, *user.UserID)
+	}
+	if len(claims.Permissions) != 1 || claims.Permissions[0] != "read:reports" {
+		t.Fatalf("permissions = %v, want [read:reports]", claims.Permissions)
+	}
+
+	if status, body := login("wrong"); status != http.StatusForbidden {
+		t.Fatalf("wrong password status = %d, want 403, body %s", status, body)
+	}
 }
 
 func ptr[T any](v T) *T { return &v }

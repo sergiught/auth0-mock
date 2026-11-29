@@ -61,6 +61,10 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return c.RestartMgmtStore(body.Content)
 	})
 
+	sc.Step(`^the mock restarts with the Management store and LOGIN_PAGE on and seed file:$`, func(body *godog.DocString) error {
+		return c.RestartMgmtStoreLoginPage(body.Content)
+	})
+
 	// Like the plain bearer steps, with each {{name}} in the path and body
 	// replaced by a saved value.
 	sc.Step(`^I send "([^"]+)" using saved values with a valid bearer$`, func(target string) error {
