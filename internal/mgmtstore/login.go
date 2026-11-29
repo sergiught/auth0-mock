@@ -118,15 +118,17 @@ func (s *Store) CheckPassword(userID, password string) bool {
 }
 
 // RecordLogin counts a login of userID: it adds one to logins_count, sets
-// last_login to the clock and, when ip is not empty, last_ip to ip.
-func (s *Store) RecordLogin(userID, ip string) {
+// last_login to the clock and, when ip is not empty, last_ip to ip. It does
+// nothing unless the user is stored at generation gen, so a login that passed
+// for a user since deleted, or created again, changes nothing.
+func (s *Store) RecordLogin(userID string, gen uint64, ip string) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls["/users"]
-	if c == nil || c.objs[userID] == nil {
+	if c == nil || c.objs[userID] == nil || s.gens[userID] != gen {
 		return
 	}
 	o := c.objs[userID]

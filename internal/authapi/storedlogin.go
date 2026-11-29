@@ -88,16 +88,18 @@ func withStoredProfile(extra map[string]any, u *mgmtstore.LoginUser) map[string]
 	return extra
 }
 
-// recordStoredLogin counts a successful login of the stored user u, if any.
-func (h *TokenHandler) recordStoredLogin(r *http.Request, u *mgmtstore.LoginUser) {
-	if u == nil {
+// recordStoredLogin counts a successful login of a stored user at generation
+// gen, if the login was of one. Callers use it only once every refusal has
+// passed; the store ignores it when the user has changed since the check.
+func (h *TokenHandler) recordStoredLogin(r *http.Request, subject string, stored bool, gen uint64) {
+	if !stored {
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		ip = r.RemoteAddr
 	}
-	h.Mgmt.RecordLogin(u.UserID, ip)
+	h.Mgmt.RecordLogin(subject, gen, ip)
 }
 
 // storedBySubject returns the stored user whose user_id is subject, or nil.

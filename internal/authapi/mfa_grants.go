@@ -238,6 +238,6 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        ctx.Scope,
 	}) {
-		h.recordStoredLogin(r, h.storedBySubject(ctx.Subject, ctx.Stored))
+		h.recordStoredLogin(r, ctx.Subject, ctx.Stored, ctx.Gen)
 	}
 }

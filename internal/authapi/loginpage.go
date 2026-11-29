@@ -133,11 +133,6 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Finish refuses a blocked user and a non-member of the organization, and
-	// a refused login is not counted.
-	if status, _, _ := a.Token.userRefusal(subject, q.Get("organization")); status == 0 {
-		a.Token.recordStoredLogin(r, stored)
-	}
 	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), a.Token.loginGen(subject, stored), false)
 }
 

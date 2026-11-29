@@ -180,6 +180,10 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 		deliver(w, u, mode, errorParams("access_denied", errWrongCredentials, state))
 		return
 	}
+	// Only a login that passed every check is counted, not a reused session.
+	if !reuse {
+		h.Token.recordStoredLogin(r, subject, stored, gen)
+	}
 
 	deliver(w, u, mode, params)
 }

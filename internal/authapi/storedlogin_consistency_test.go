@@ -1,6 +1,7 @@
 package authapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,7 +12,8 @@ import (
 )
 
 // A user deleted, or deleted and created again, between the password check
-// and the mint must not get tokens: the login is minted at the generation read
+// and the mint must not get tokens, and a new user's login counters stay as
+// they were: the login is minted at the generation read
 // with the password check, which the mint then finds stale.
 func TestUserChangedAfterPasswordCheckGetsNoTokens(t *testing.T) {
 	const realm = "http://auth0.com/oauth/grant-type/password-realm"
@@ -73,6 +75,15 @@ func TestUserChangedAfterPasswordCheckGetsNoTokens(t *testing.T) {
 					}
 					t.Cleanup(func() { afterStoredLogin = func() {} })
 					run(t, f)
+					if cname == "recreated" {
+						w := f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
+						require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+						var u map[string]any
+						require.NoError(t, json.Unmarshal(w.Body.Bytes(), &u))
+						assert.Empty(t, u["logins_count"], "the new user is not counted")
+						assert.Empty(t, u["last_login"])
+						assert.Empty(t, u["last_ip"])
+					}
 				})
 			}
 		}

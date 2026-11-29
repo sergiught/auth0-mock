@@ -113,7 +113,8 @@ func strictCodeError(entry pkce.Entry, found bool, req *tokenRequest) bool {
 // /userinfo, for subject resolved at generation gen. Call it only after the
 // id_token minted successfully.
 func (h *TokenHandler) rememberProfile(subject string, gen uint64, extra map[string]any) {
-	if h.Sessions != nil {
+	// A stored user deleted or created again since the login is not remembered.
+	if h.Sessions != nil && h.current(subject, gen) {
 		h.Sessions.RememberProfile(subject, profileOf(extra), gen)
 	}
 }
@@ -394,7 +395,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
 	}) {
-		h.recordStoredLogin(r, stored)
+		h.recordStoredLogin(r, subject, stored != nil, gen)
 	}
 }
 
@@ -736,7 +737,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
 	}) {
-		h.recordStoredLogin(r, stored)
+		h.recordStoredLogin(r, subject, stored != nil, gen)
 	}
 }
 

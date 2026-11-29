@@ -72,18 +72,22 @@ func TestCheckPassword(t *testing.T) {
 func TestRecordLogin(t *testing.T) {
 	s := newTestStore(t)
 	mkUser(t, s, `{"user_id":"auth0|a","connection":"c","logins_count":0}`, nil)
-	s.RecordLogin("auth0|a", "203.0.113.9")
+	s.RecordLogin("auth0|a", s.gens["auth0|a"], "203.0.113.9")
 	later := fixedNow().Add(time.Hour)
 	s.now = func() time.Time { return later }
-	s.RecordLogin("auth0|a", "")
+	s.RecordLogin("auth0|a", s.gens["auth0|a"], "")
 	o, ok := s.get("/users", "auth0|a")
 	require.True(t, ok)
 	assert.Equal(t, json.Number("2"), o["logins_count"])
 	assert.Equal(t, later.UTC().Format(timeFormat), o["last_login"])
 	assert.Equal(t, "203.0.113.9", o["last_ip"], "an empty ip keeps the last one")
-	s.RecordLogin("auth0|nobody", "1.1.1.1")
+	s.RecordLogin("auth0|a", s.gens["auth0|a"]+1, "9.9.9.9")
+	o, _ = s.get("/users", "auth0|a")
+	assert.Equal(t, json.Number("2"), o["logins_count"], "a login of another generation is not counted")
+	assert.Equal(t, "203.0.113.9", o["last_ip"])
+	s.RecordLogin("auth0|nobody", 1, "1.1.1.1")
 	var nilStore *Store
-	nilStore.RecordLogin("auth0|a", "1.1.1.1")
+	nilStore.RecordLogin("auth0|a", 1, "1.1.1.1")
 }
 
 func TestEffectivePermissionsNilStore(t *testing.T) {
