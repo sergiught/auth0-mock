@@ -494,8 +494,8 @@ func TestDeleteUserEndsSessions(t *testing.T) {
 	}
 	rec := do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	sessions.RememberProfile("auth0|x", map[string]any{"sub": "auth0|x"})
-	sessions.RememberProfile("auth0|y", map[string]any{"sub": "auth0|y"})
+	sessions.RememberProfile("auth0|x", map[string]any{"sub": "auth0|x"}, 0)
+	sessions.RememberProfile("auth0|y", map[string]any{"sub": "auth0|y"}, 0)
 
 	rec = do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "")
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
@@ -687,4 +687,46 @@ func TestRecreatedUserDoesNotReviveOldCredentials(t *testing.T) {
 			assert.Equal(t, http.StatusOK, refresh(refreshTokenOf(password())).Code)
 		})
 	}
+}
+
+// A delete callback that runs late, for the generation it deleted, leaves the
+// profile of the user created again since, and logged in, alone: /userinfo
+// still answers with the full profile.
+func TestLateDeleteCallbackKeepsRecreatedUsersProfile(t *testing.T) {
+	sessions := session.NewStore()
+	var mgmt *mgmtstore.Store
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+		mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+		d.Mgmt = mgmt
+		d.Sessions = sessions
+	})
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+	}
+	create := func() {
+		require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+	}
+	create()
+	oldGen, ok := mgmt.UserGeneration("auth0|x")
+	require.True(t, ok)
+	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+	create()
+
+	rec := nsDo(t, h, http.MethodPost, "/oauth/token", "", "grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var tr struct {
+		AccessToken string `json:"access_token"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+
+	sessions.ForgetSubject("auth0|x", oldGen) // The old delete's callback, late.
+
+	rec = nsDo(t, h, http.MethodGet, "/userinfo", "", "", "Authorization", "Bearer "+tr.AccessToken)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var info map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &info))
+	assert.Equal(t, "auth0|x", info["sub"])
+	assert.Contains(t, info, "name", "full profile, not only sub")
+	assert.Contains(t, info, "email")
 }

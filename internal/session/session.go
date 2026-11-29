@@ -21,7 +21,7 @@ const MaxEntries = 10000
 // Store is a mutex-guarded session registry.
 type Store struct {
 	mu       sync.Mutex
-	profiles map[string]map[string]any
+	profiles map[string]profileEntry
 	order    []string // Subjects in insertion order, oldest first.
 
 	refresh      map[string]refreshEntry // Refresh tokens with their chain and used flag.
@@ -39,6 +39,13 @@ type Store struct {
 	userCodes    map[string]string       // Canonical user code to device code.
 	deviceSteps  map[string]string       // Step id to device code.
 	deviceOrder  []string                // Device codes in insertion order, oldest first.
+}
+
+// profileEntry is a remembered profile with the generation of the subject's
+// stored user it was remembered for, or 0 (see Grant.Gen).
+type profileEntry struct {
+	claims map[string]any
+	gen    uint64
 }
 
 // pendingLogin is an /authorize query waiting for the login page to be filled in.
@@ -78,21 +85,28 @@ type Grant struct {
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
-	return &Store{profiles: map[string]map[string]any{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
+	return &Store{profiles: map[string]profileEntry{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
 }
 
-// RememberProfile stores a copy of profile for subject; last write wins.
-func (s *Store) RememberProfile(subject string, profile map[string]any) {
+// RememberProfile stores a copy of profile for subject, remembered at
+// generation gen of its stored user (0 when not stored); last write wins,
+// except that a late write for an older stored generation never replaces the
+// profile of the user created again since.
+func (s *Store) RememberProfile(subject string, profile map[string]any, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.profiles[subject]; !exists {
+	p, exists := s.profiles[subject]
+	if exists && gen != 0 && gen < p.gen {
+		return
+	}
+	if !exists {
 		if len(s.order) >= MaxEntries {
 			delete(s.profiles, s.order[0])
 			s.order = s.order[1:]
 		}
 		s.order = append(s.order, subject)
 	}
-	s.profiles[subject] = maps.Clone(profile)
+	s.profiles[subject] = profileEntry{claims: maps.Clone(profile), gen: gen}
 }
 
 // Profile returns a copy of the profile last remembered for subject.
@@ -103,18 +117,26 @@ func (s *Store) Profile(subject string) (map[string]any, bool) {
 	if !ok {
 		return nil, false
 	}
-	return maps.Clone(p), true
+	return maps.Clone(p.claims), true
 }
 
-// ForgetSubject drops the profile, and the login sessions, device
-// authorizations, refresh tokens and opaque access tokens of subject issued
-// at generation gen or before. Newer ones belong to a user created again
-// with the same id, and stay.
+// forgetProfileLocked drops subject's profile and its order entry when they
+// were remembered at generation gen or before. Caller must hold s.mu.
+func (s *Store) forgetProfileLocked(subject string, gen uint64) {
+	if p, ok := s.profiles[subject]; ok && p.gen <= gen {
+		delete(s.profiles, subject)
+		s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
+	}
+}
+
+// ForgetSubject drops the profile, login sessions, device authorizations,
+// refresh tokens and opaque access tokens of subject remembered or issued at
+// generation gen or before. Newer ones belong to a user created again with
+// the same id, and stay.
 func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.profiles, subject)
-	s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
+	s.forgetProfileLocked(subject, gen)
 	for id, l := range s.logins {
 		if l.Subject == subject && l.Gen <= gen {
 			delete(s.logins, id)
@@ -146,7 +168,7 @@ func (s *Store) ForgetSubject(subject string, gen uint64) {
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.profiles = map[string]map[string]any{}
+	s.profiles = map[string]profileEntry{}
 	s.order = nil
 	s.refresh = map[string]refreshEntry{}
 	s.refreshOrder = nil

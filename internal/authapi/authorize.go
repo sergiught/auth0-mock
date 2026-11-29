@@ -346,11 +346,11 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		if err != nil {
 			return fail(err.Error())
 		}
-		h.Token.rememberProfile(subject, idExtra)
+		h.Token.rememberProfile(subject, gen, idExtra)
 		params.Set("id_token", id)
 	} else {
 		// Token-only clients read the profile from /userinfo.
-		h.Token.rememberProfile(subject, deriveProfile(subject))
+		h.Token.rememberProfile(subject, gen, deriveProfile(subject))
 	}
 	return true
 }

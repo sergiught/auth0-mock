@@ -106,10 +106,11 @@ func strictCodeError(entry pkce.Entry, found bool, req *tokenRequest) bool {
 }
 
 // rememberProfile records the profile claims of an id_token's extra for
-// /userinfo. Call it only after the id_token minted successfully.
-func (h *TokenHandler) rememberProfile(subject string, extra map[string]any) {
+// /userinfo, for subject resolved at generation gen. Call it only after the
+// id_token minted successfully.
+func (h *TokenHandler) rememberProfile(subject string, gen uint64, extra map[string]any) {
 	if h.Sessions != nil {
-		h.Sessions.RememberProfile(subject, profileOf(extra))
+		h.Sessions.RememberProfile(subject, profileOf(extra), gen)
 	}
 }
 
@@ -357,7 +358,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, idExtra)
+	h.rememberProfile(subject, gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
 	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -432,7 +433,7 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, idExtra)
+	h.rememberProfile(subject, gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
 	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -697,7 +698,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, idExtra)
+	h.rememberProfile(subject, gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, Gen: gen}, idExtra)
 	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -823,7 +824,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(grant.Subject, idExtra)
+	h.rememberProfile(grant.Subject, grant.Gen, idExtra)
 	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
 	rt := issue(grant, idExtra)
 	h.writeTokens(w, r, grant.Subject, grant.Gen, errUnknownRefreshToken, tokenResponse{
@@ -980,7 +981,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(t.Subject, idExtra)
+	h.rememberProfile(t.Subject, t.Gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime, Gen: t.Gen}, idExtra)
 	h.writeTokens(w, r, t.Subject, t.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
