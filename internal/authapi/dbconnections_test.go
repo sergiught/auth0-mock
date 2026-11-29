@@ -48,3 +48,48 @@ func TestDBConnections_ChangePassword_200(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "We've just sent you an email")
 }
+
+func (f *storeFixture) signup(body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/dbconnections/signup", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	f.r.ServeHTTP(w, req)
+	return w
+}
+
+const signupBody = `{"client_id":"x","email":"a@x.io","password":"P4ss!","connection":"Username-Password-Authentication","user_metadata":{"k":"v"}}`
+
+func TestSignupStoresUser(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(signupBody)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	id, _ := resp["_id"].(string)
+	assert.Regexp(t, `^[0-9a-f]{24}$`, id)
+	assert.Equal(t, map[string]any{"_id": id, "email": "a@x.io", "email_verified": false}, resp)
+
+	got := f.serve(http.MethodGet, "/api/v2/users/auth0%7C"+id, "")
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	assert.Contains(t, got.Body.String(), `"user_metadata":{"k":"v"}`)
+	assert.NotContains(t, got.Body.String(), "P4ss!")
+
+	grant := f.grant("password", "a@x.io", "P4ss!", "")
+	assert.Equal(t, http.StatusOK, grant.Code, grant.Body.String())
+}
+
+func TestSignupDuplicate(t *testing.T) {
+	f := newStoreFixture(t)
+	require.Equal(t, http.StatusOK, f.signup(signupBody).Code)
+	w := f.signup(signupBody)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, `{"name":"BadRequestError","code":"invalid_signup","description":"Invalid sign up","statusCode":400}`, w.Body.String())
+}
+
+func TestSignupStoreOnOtherConnection(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"nope"}`)
+	assert.Equal(t, http.StatusCreated, w.Code)
+	_, found := f.store.FindLoginUser("nope", "a@x.io")
+	assert.False(t, found)
+}

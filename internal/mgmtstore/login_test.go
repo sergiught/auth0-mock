@@ -108,3 +108,35 @@ func TestStillActive(t *testing.T) {
 	exists, _ = nilStore.StillActive("auth0|a")
 	assert.False(t, exists)
 }
+
+func TestSignupUser(t *testing.T) {
+	const conn = "Username-Password-Authentication"
+	s := newTestStore(t)
+	id, err := s.SignupUser(map[string]any{"connection": conn, "email": "a@x.io", "password": "P4ss!", "username": "ann"})
+	require.NoError(t, err)
+	assert.Regexp(t, `^auth0\|[0-9a-f]{24}$`, id)
+	u, ok := s.FindLoginUser(conn, "A@x.io")
+	require.True(t, ok)
+	assert.Equal(t, id, u.UserID)
+	assert.True(t, s.CheckPassword(id, "P4ss!"))
+
+	_, err = s.SignupUser(map[string]any{"connection": conn, "email": "a@x.io", "password": "x"})
+	assert.ErrorIs(t, err, ErrUserExists)
+	_, err = s.SignupUser(map[string]any{"connection": conn, "email": "b@x.io", "username": "ann", "password": "x"})
+	assert.ErrorIs(t, err, ErrUserExists)
+
+	var nilStore *Store
+	_, err = nilStore.SignupUser(map[string]any{"connection": conn})
+	assert.Error(t, err)
+}
+
+func TestOwnsConnection(t *testing.T) {
+	s := newTestStore(t)
+	assert.False(t, s.OwnsConnection("db"))
+	_, err := s.create("/connections", "id", Object{"name": "db", "strategy": "auth0"}, stamp{})
+	require.NoError(t, err)
+	assert.True(t, s.OwnsConnection("db"))
+	assert.False(t, s.OwnsConnection("other"))
+	var nilStore *Store
+	assert.False(t, nilStore.OwnsConnection("db"))
+}

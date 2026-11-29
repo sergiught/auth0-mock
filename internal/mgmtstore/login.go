@@ -3,6 +3,7 @@ package mgmtstore
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -139,4 +140,54 @@ func (s *Store) StillActive(userID string) (exists, blocked bool) {
 	}
 	blocked, _ = c.objs[userID]["blocked"].(bool)
 	return true, blocked
+}
+
+// ErrUserExists is what SignupUser returns when the email or username is
+// already taken on the connection.
+var ErrUserExists = errors.New("mgmtstore: user exists")
+
+// OwnsConnection reports whether the store has a database connection named
+// name. A nil store owns none.
+func (s *Store) OwnsConnection(name string) bool {
+	if s == nil {
+		return false
+	}
+	for _, c := range s.list("/connections") {
+		if c["name"] == name && (c["strategy"] == nil || c["strategy"] == "auth0") {
+			return true
+		}
+	}
+	return false
+}
+
+// SignupUser creates a stored user from fields as POST /users would, with the
+// same defaults, validation, password hashing and uniqueness rules. It returns
+// the new user's id, ErrUserExists when the email or username is taken, or
+// another error when the user is not valid.
+func (s *Store) SignupUser(fields map[string]any) (string, error) {
+	if s == nil {
+		return "", errors.New("no store")
+	}
+	t, ok := s.engine.lookup("/users")
+	if !ok {
+		return "", errors.New("users are not stored")
+	}
+	obj := fields
+	if err := t.checkObject(obj); err != nil {
+		return "", err
+	}
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), store: s})
+	var secret *string
+	if pw, ok := mt.takeSecret(obj); ok {
+		secret = &pw
+	}
+	if _, err := s.insert("/users", t.route.IDField, obj, stampFor(t.response), false, parentRef{}, mt.rules(), secret); err != nil {
+		if errors.Is(err, errUnique) {
+			return "", ErrUserExists
+		}
+		return "", err
+	}
+	id, _ := obj[t.route.IDField].(string)
+	return id, nil
 }
