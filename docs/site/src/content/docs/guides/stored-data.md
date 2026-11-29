@@ -109,7 +109,7 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 - Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
 - Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
 - Deleting a user also ends that user's logins and tokens in the same namespace.
-- A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). A login name that is not a stored user is not membership-checked.
+- A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). The same holds for a token-exchange whose subject is a stored user. A login name that is not a stored user is not membership-checked.
 
 ## Logins
 
@@ -147,7 +147,7 @@ A stored password never appears in a token, a log, the journal or the page.
 
 ### Signup
 
-`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken, an empty `password`, a body with a wrongly typed field or data after the JSON value, or a user the store rejects for any other reason gets `400` `invalid_signup` with `Invalid sign up` (the same body each time, so signup does not reveal which emails exist). A full store gets `429`. On any other connection, and with the store off, signup answers the canned `201`.
+`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken, an empty `password` or `email`, a body that is not valid JSON, a body with a wrongly typed field or data after the JSON value, or a user the store rejects for any other reason gets `400` `invalid_signup` with `Invalid sign up` (the same body each time, so signup does not reveal which emails exist). A full store gets `429` `too_many_requests`, in the same `{name, code, description, statusCode}` shape. On any other connection, and with the store off, signup answers the canned `201`.
 
 ### Organizations
 

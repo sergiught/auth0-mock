@@ -53,14 +53,25 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	var req signupRequest
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
 		// A field of the wrong type leaves the connection decoded, so a
-		// signup that targets a stored connection still gets the generic
-		// invalid_signup; any other error keeps the legacy answer.
+		// signup that targets a stored connection gets the generic
+		// invalid_signup. A syntax error or empty body does not say which
+		// connection was meant, so with a store it gets it too; with no
+		// store the legacy answer stays.
 		var typeErr *json.UnmarshalTypeError
-		if errors.As(err, &typeErr) && h.storesConnection(req.Connection) {
+		if errors.As(err, &typeErr) {
+			if h.storesConnection(req.Connection) {
+				writeInvalidSignup(w)
+				return
+			}
+		} else if h.Mgmt != nil {
 			writeInvalidSignup(w)
 			return
 		}
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if req.Email == "" && h.storesConnection(req.Connection) {
+		writeInvalidSignup(w)
 		return
 	}
 	if req.Email == "" || req.Connection == "" {
@@ -111,7 +122,7 @@ func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http
 	id, err := h.Mgmt.SignupUser(fields)
 	if err != nil {
 		if mgmtstore.IsLimit(err) {
-			httperr.WriteAuth(w, http.StatusTooManyRequests, "too_many_requests", "Too many users in the mock store")
+			writeSignupLimit(w)
 			return
 		}
 		writeInvalidSignup(w)
@@ -131,10 +142,21 @@ func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http
 // writeInvalidSignup answers a refused signup with Auth0's generic
 // invalid_signup 400, whatever the cause, so no internal text leaks.
 func writeInvalidSignup(w http.ResponseWriter) {
+	writeSignupError(w, http.StatusBadRequest, "BadRequestError", "invalid_signup", "Invalid sign up")
+}
+
+// writeSignupLimit answers a signup the full store cannot take.
+func writeSignupLimit(w http.ResponseWriter) {
+	writeSignupError(w, http.StatusTooManyRequests, "TooManyRequestsError", "too_many_requests", "Too many users in the mock store")
+}
+
+// writeSignupError writes the Auth0 error shape every refusal of a stored
+// signup shares, with statusCode equal to the HTTP status.
+func writeSignupError(w http.ResponseWriter, status int, name, code, description string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"name": "BadRequestError", "code": "invalid_signup", "description": "Invalid sign up", "statusCode": http.StatusBadRequest,
+		"name": name, "code": code, "description": description, "statusCode": status,
 	})
 }
 

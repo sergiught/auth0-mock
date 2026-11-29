@@ -103,6 +103,61 @@ func TestSignupStoreErrorDoesNotLeak(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "mgmtstore")
 }
 
+// Every refusal of a signup on a stored connection has the Auth0 error shape
+// (name, code, description, statusCode equal to the HTTP status).
+func TestSignupStoredErrorBodies(t *testing.T) {
+	const conn = `"connection":"Username-Password-Authentication"`
+	tests := []struct {
+		name   string
+		body   string
+		status int
+		want   string
+	}{
+		{"malformed json", `{"email":`, 400, invalidSignupJSON},
+		{"empty body", ``, 400, invalidSignupJSON},
+		{"wrong type", `{"email":"a@x.io","password":"p",` + conn + `,"username":1}`, 400, invalidSignupJSON},
+		{"trailing data", `{"email":"a@x.io","password":"p",` + conn + `} {}`, 400, invalidSignupJSON},
+		{"missing password", `{"email":"a@x.io",` + conn + `}`, 400, invalidSignupJSON},
+		{"empty password", `{"email":"a@x.io","password":"",` + conn + `}`, 400, invalidSignupJSON},
+		{"empty email", `{"email":"","password":"p",` + conn + `}`, 400, invalidSignupJSON},
+		{"bad metadata", `{"email":"a@x.io","password":"p",` + conn + `,"user_metadata":"x"}`, 400, invalidSignupJSON},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			w := f.signup(tt.body)
+			assert.Equal(t, tt.status, w.Code)
+			assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+			assert.JSONEq(t, tt.want, w.Body.String())
+		})
+	}
+
+	// Filling the store takes too long to do here, so the limit answer is
+	// checked at its writer.
+	t.Run("store limit", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		writeSignupLimit(w)
+		assert.Equal(t, http.StatusTooManyRequests, w.Code)
+		assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"name":"TooManyRequestsError","code":"too_many_requests","description":"Too many users in the mock store","statusCode":429}`, w.Body.String())
+	})
+
+	t.Run("duplicate", func(t *testing.T) {
+		f := newStoreFixture(t)
+		require.Equal(t, http.StatusOK, f.signup(signupBody).Code)
+		w := f.signup(signupBody)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.JSONEq(t, invalidSignupJSON, w.Body.String())
+	})
+	// Fields the mock does not know, and a client_id it does not check, are
+	// not errors.
+	t.Run("unknown fields and client", func(t *testing.T) {
+		f := newStoreFixture(t)
+		w := f.signup(`{"client_id":"nobody","bogus":1,"email":"a@x.io","password":"p",` + conn + `}`)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+}
+
 // With the store off, the signup body is parsed as it was before the store
 // existed: an empty body reports EOF and trailing data is ignored.
 func TestDBConnections_Signup_StoreOffBodyParsing(t *testing.T) {
