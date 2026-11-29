@@ -1,10 +1,14 @@
 package mgmtstore
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -72,4 +76,130 @@ func TestFieldsOnRelationList(t *testing.T) {
 	_, _, raw := h.do("GET", "/api/v2/organizations/"+o+"/members", "fields=user_id", "")
 	require.NoError(t, json.Unmarshal(raw, &items))
 	assert.Equal(t, []map[string]any{{"user_id": u}}, items)
+}
+
+func (h *harness) names(path, query, key string) []string {
+	h.t.Helper()
+	code, _, raw := h.do("GET", path, query, "")
+	require.Equal(h.t, 200, code, string(raw))
+	var items []map[string]any
+	require.NoError(h.t, json.Unmarshal(raw, &items))
+	out := []string{}
+	for _, it := range items {
+		out = append(out, it[key].(string))
+	}
+	return out
+}
+
+func TestRoleNameFilter(t *testing.T) {
+	h := newHarness(t)
+	h.mkRole("Admin")
+	h.mkRole("admin-lite")
+	h.mkRole("viewer")
+	assert.Equal(t, []string{"Admin", "admin-lite"}, h.names("/api/v2/roles", "name_filter=adm", "name"))
+	assert.Equal(t, []string{"admin-lite"}, h.names("/api/v2/roles", "name_filter=LITE", "name"))
+	_, m, _ := h.do("GET", "/api/v2/roles", "name_filter=adm&include_totals=true", "")
+	assert.EqualValues(t, 2, m["total"])
+}
+
+func TestConnectionFilters(t *testing.T) {
+	h := newHarness(t)
+	h.mkConn("Username-Password-Authentication")
+	h.do("POST", "/api/v2/connections", "", `{"name":"google","strategy":"google-oauth2"}`)
+	h.do("POST", "/api/v2/connections", "", `{"name":"gh","strategy":"github"}`)
+	assert.Equal(t, []string{"Username-Password-Authentication"}, h.names("/api/v2/connections", "strategy=auth0", "name"))
+	assert.Equal(t, []string{"Username-Password-Authentication", "google"}, h.names("/api/v2/connections", "strategy=auth0&strategy=google-oauth2", "name"))
+	assert.Equal(t, []string{"Username-Password-Authentication"}, h.names("/api/v2/connections", "name=Username-Password-Authentication", "name"))
+	assert.Empty(t, h.names("/api/v2/connections", "name=Username", "name"))
+}
+
+func TestClientFilters(t *testing.T) {
+	h := newHarness(t)
+	h.mkClient("spa1")
+	h.do("POST", "/api/v2/clients", "", `{"name":"nat","app_type":"native"}`)
+	h.do("POST", "/api/v2/clients", "", `{"name":"m2m","app_type":"non_interactive","is_first_party":false}`)
+	assert.Equal(t, []string{"spa1", "nat"}, h.names("/api/v2/clients", "app_type=spa,native", "name"))
+	assert.Equal(t, []string{"m2m"}, h.names("/api/v2/clients", "is_first_party=false", "name"))
+	assert.Equal(t, []string{"spa1", "nat"}, h.names("/api/v2/clients", "is_first_party=true", "name"))
+}
+
+func TestIgnoredFilterLogs(t *testing.T) {
+	h := newHarness(t)
+	var buf bytes.Buffer
+	h.s.log = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	h.mkClient("a")
+	h.mkClient("b")
+	buf.Reset()
+	assert.Len(t, h.names("/api/v2/clients", "is_global=true&app_type=spa&q=x&fields=name", "name"), 2)
+	out := buf.String()
+	assert.Equal(t, 1, strings.Count(out, "\n"), out)
+	assert.Contains(t, out, "is_global")
+	assert.NotContains(t, out, "app_type")
+	assert.NotContains(t, out, `"q"`)
+	assert.Contains(t, out, `"level":"debug"`)
+}
+
+func TestSort(t *testing.T) {
+	h := newHarness(t)
+	mk := func(id, email string, extra string) {
+		code, _, raw := h.do("POST", "/api/v2/users", "", `{"user_id":"`+id+`","connection":"x"`+email+extra+`}`)
+		require.Equal(t, 201, code, string(raw))
+	}
+	mk("auth0|1", `,"email":"b@x.co"`, ``)
+	mk("auth0|2", `,"email":"A@x.co"`, ``)
+	mk("auth0|3", ``, ``)
+	mk("auth0|4", `,"email":"c@x.co"`, ``)
+	mk("auth0|5", ``, ``)
+	asc := h.names("/api/v2/users", "sort=email:1", "user_id")
+	assert.Equal(t, []string{"auth0|2", "auth0|1", "auth0|4", "auth0|3", "auth0|5"}, asc)
+	desc := h.names("/api/v2/users", "sort=email:-1", "user_id")
+	assert.Equal(t, []string{"auth0|4", "auth0|1", "auth0|2", "auth0|3", "auth0|5"}, desc)
+	assert.Equal(t, []string{"auth0|1", "auth0|2", "auth0|3", "auth0|4", "auth0|5"}, h.names("/api/v2/users", "", "user_id"))
+
+	// Times compare as times.
+	h.s.now = func() time.Time { return fixedNow().Add(time.Hour) }
+	mk("auth0|6", `,"email":"z@x.co"`, ``)
+	got := h.names("/api/v2/users", "sort=created_at:-1", "user_id")
+	assert.Equal(t, "auth0|6", got[0])
+
+	// Paging follows the sort.
+	_, m, _ := h.do("GET", "/api/v2/users", "sort=email:1&per_page=2&include_totals=true", "")
+	assert.EqualValues(t, 6, m["total"])
+	first := m["users"].([]any)[0].(map[string]any)
+	assert.Equal(t, "auth0|2", first["user_id"])
+
+	code, m, _ := h.do("GET", "/api/v2/users", "sort=bad", "")
+	assert.Equal(t, 400, code)
+	assert.Equal(t, "Bad Request", m["error"])
+	assert.Equal(t, "invalid_query_string", m["errorCode"])
+	assert.Equal(t, "sort: expected field:1 or field:-1", m["message"])
+	for _, bad := range []string{"email:2", ":1", "email:"} {
+		code, _, _ = h.do("GET", "/api/v2/users", "sort="+bad, "")
+		assert.Equal(t, 400, code, bad)
+	}
+}
+
+func TestSortIgnoredWhenNotDeclared(t *testing.T) {
+	h := newHarness(t)
+	h.mkRole("b")
+	h.mkRole("a")
+	assert.Equal(t, []string{"b", "a"}, h.names("/api/v2/roles", "sort=name:1", "name"))
+	code, _, _ := h.do("GET", "/api/v2/roles", "sort=bad", "")
+	assert.Equal(t, 200, code)
+}
+
+func TestSortLessNumbersAndTimes(t *testing.T) {
+	less := sortLess("n", false)
+	assert.True(t, less(Object{"n": json.Number("9")}, Object{"n": json.Number("10")}))
+	assert.False(t, less(Object{"n": json.Number("10")}, Object{"n": json.Number("9")}))
+	assert.True(t, less(Object{"n": 2.5}, Object{"n": json.Number("10")}))
+	assert.True(t, less(Object{"n": 1.0}, Object{}))
+	assert.False(t, less(Object{}, Object{"n": 1.0}))
+	desc := sortLess("n", true)
+	assert.True(t, desc(Object{"n": json.Number("10")}, Object{"n": json.Number("9")}))
+	assert.True(t, desc(Object{"n": json.Number("1")}, Object{}))
+	assert.False(t, desc(Object{}, Object{"n": json.Number("1")}))
+
+	tl := sortLess("t", false)
+	assert.True(t, tl(Object{"t": "2026-01-01T10:00:00.000Z"}, Object{"t": "2026-01-01T09:00:00-02:00"}))
 }

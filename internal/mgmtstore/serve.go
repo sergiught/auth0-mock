@@ -437,7 +437,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 
 	switch route.Kind {
 	case KindList:
-		s.serveList(w, r, op, coll, status, schema, req)
+		s.serveList(w, r, route, op, coll, status, schema, req)
 	case KindCreate:
 		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj, secret)
 	case KindRead:
@@ -466,10 +466,26 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	}
 }
 
-func (s *Store) serveList(w http.ResponseWriter, r *http.Request, op spec.Operation, coll string, status int, schema, req *openapi3.SchemaRef) {
+func (s *Store) serveList(w http.ResponseWriter, r *http.Request, route Route, op spec.Operation, coll string, status int, schema, req *openapi3.SchemaRef) {
 	shape := listShapeOf(schema)
+	q := r.URL.Query()
+	match, ignored := simpleFilters(route, op, q)
+	if len(ignored) > 0 {
+		s.log.Debug().Str("path", r.URL.Path).Strs("params", ignored).Msg("ignored list filters the store does not implement")
+	}
+	var less func(a, b Object) bool
+	if declares(op, "sort") {
+		field, desc, ok, err := sortSpec(q)
+		if err != nil {
+			httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", err.Error(), "invalid_query_string")
+			return
+		}
+		if ok {
+			less = sortLess(field, desc)
+		}
+	}
 	page, itemSchema, badFrom := pageList(op, r, shape, func(win func(n int) (int, int)) (int, []Object) {
-		return s.listWindow(coll, win)
+		return s.listMatching(coll, match, less, win)
 	})
 	if badFrom {
 		badCursor(w)
