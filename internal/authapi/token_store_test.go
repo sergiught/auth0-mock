@@ -371,6 +371,7 @@ func TestPermissionsNeedRBACSwitch(t *testing.T) {
 	assert.NotContains(t, jwtClaims(t, decodeToken(t, postTokenForm(r, form)).AccessToken), "permissions")
 }
 
+// TestPermissionsFromOrgRoles uses a seeded refresh grant because no password grant reads `organization` yet.
 func TestPermissionsFromOrgRoles(t *testing.T) {
 	f := newStoreFixture(t)
 	f.seedRoleUser(t)
@@ -408,4 +409,20 @@ func TestUnstoredUserKeepsPerAudienceList(t *testing.T) {
 		"password": {"x"}, "audience": {permAudA}, "scope": {"openid"},
 	}
 	assert.Equal(t, []any{"per:audience"}, f.accessPermissions(t, postTokenForm(f.r, form)))
+}
+
+func TestResourceServerDeleteDropsTokenPermissions(t *testing.T) {
+	f := newStoreFixture(t)
+	roleID := f.seedRoleUser(t)
+	rs := f.post(t, "/api/v2/resource-servers", `{"identifier":"`+permAudA+`","name":"A"}`)
+	require.NotEmpty(t, rs)
+	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, f.passwordFor(permAudA)))
+
+	w := f.serve(http.MethodDelete, "/api/v2/resource-servers/"+rs, "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	w = f.serve(http.MethodGet, "/api/v2/roles/"+roleID+"/permissions", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.JSONEq(t, `[]`, w.Body.String())
+	assert.NotContains(t, jwtClaims(t, decodeToken(t, f.passwordFor(permAudA)).AccessToken), "permissions")
 }
