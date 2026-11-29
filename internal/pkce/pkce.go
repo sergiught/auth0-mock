@@ -54,7 +54,11 @@ type Entry struct {
 	// AuthTime is the login instant, set by /authorize (a reused session keeps
 	// its original one). Store.Put stamps the store clock only when it is
 	// zero. It becomes the id_token auth_time claim.
-	AuthTime  time.Time
+	AuthTime time.Time
+	// Gen is the generation of LoginHint's Management API user when the code
+	// was issued, or 0 for a subject never stored. The code is valid only
+	// while that user exists with the same generation.
+	Gen       uint64
 	expiresAt time.Time
 }
 
@@ -63,13 +67,8 @@ type Entry struct {
 type Store struct {
 	mu      sync.Mutex
 	entries map[string]Entry
-	// The codes ForgetSubject dropped are kept in forgotten (oldest first in
-	// forgottenOrder, at most maxForgotten), so a redemption can tell a
-	// revoked code from one that never existed.
-	forgotten      map[string]struct{}
-	forgottenOrder []string
-	ttl            time.Duration
-	now            func() time.Time
+	ttl     time.Duration
+	now     func() time.Time
 }
 
 // Option configures a Store at construction.
@@ -152,37 +151,17 @@ func (e *Entry) Verify(verifier string) error {
 	return nil
 }
 
-// ForgetSubject drops every outstanding code issued for subject, so a user
-// deleted from the Management API store cannot exchange one afterwards.
-func (s *Store) ForgetSubject(subject string) {
+// ForgetSubject drops every outstanding code issued for subject at
+// generation gen or before, to free them once the Management API user is
+// deleted. Newer codes belong to a user created again with the same id.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for code, e := range s.entries {
-		if e.LoginHint == subject {
+		if e.LoginHint == subject && e.Gen <= gen {
 			delete(s.entries, code)
-			if s.forgotten == nil {
-				s.forgotten = map[string]struct{}{}
-			}
-			if len(s.forgottenOrder) >= maxForgotten {
-				delete(s.forgotten, s.forgottenOrder[0])
-				s.forgottenOrder = s.forgottenOrder[1:]
-			}
-			s.forgotten[code] = struct{}{}
-			s.forgottenOrder = append(s.forgottenOrder, code)
 		}
 	}
-}
-
-// maxForgotten bounds how many revoked codes are remembered.
-const maxForgotten = 10000
-
-// Forgotten reports whether code was dropped by ForgetSubject, so the token
-// endpoint can refuse it even when it does not check codes strictly.
-func (s *Store) Forgotten(code string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.forgotten[code]
-	return ok
 }
 
 // Reset drops every stored challenge.
@@ -190,7 +169,6 @@ func (s *Store) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries = make(map[string]Entry)
-	s.forgotten, s.forgottenOrder = nil, nil
 }
 
 // sweepLocked removes expired entries. Caller must hold s.mu.

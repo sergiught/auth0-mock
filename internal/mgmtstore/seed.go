@@ -516,6 +516,13 @@ func (s *Store) Load(data map[string]json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.colls, s.settings, s.secrets, s.links = scratch.colls, scratch.settings, scratch.secrets, scratch.links
+	// Fresh generations from this store's counter, never reusing one.
+	s.gens = map[string]uint64{}
+	if c := s.colls["/users"]; c != nil {
+		for _, id := range c.order {
+			s.assignGenLocked("/users", id)
+		}
+	}
 	return nil
 }
 

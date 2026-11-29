@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
@@ -113,13 +111,13 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subject, authTime, reuse, ok := h.resolveLogin(r, q)
+	subject, authTime, gen, reuse, ok := h.resolveLogin(r, q)
 	if !ok {
 		deliver(w, u, mode, errorParams("login_required", "Login required", state))
 		return
 	}
 
-	h.finish(w, r, u, mode, q, rt, state, subject, authTime, reuse)
+	h.finish(w, r, u, mode, q, rt, state, subject, authTime, gen, reuse)
 }
 
 // target builds the redirect URL, delivery mode and response types for a
@@ -153,7 +151,7 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 	if slices.Contains(prompts, "none") {
 		return false
 	}
-	_, login, live := currentLogin(r, h.Sessions)
+	_, login, live := h.liveLogin(r)
 	if !live || slices.Contains(prompts, "login") {
 		return true
 	}
@@ -161,19 +159,20 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 	return hint != "" && hint != login.Subject
 }
 
-// finish issues the response for subject, starts a session unless the live one
-// is reused, and delivers. Auto-approve and the login page both end here so
-// they cannot drift.
-func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time, reuse bool) {
-	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, authTime)
+// finish issues the response for subject, resolved at generation gen, starts
+// a session unless the live one is reused, and delivers. Auto-approve and the
+// login page both end here so they cannot drift.
+func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time, gen uint64, reuse bool) {
+	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, authTime, gen)
 	if !ok {
 		return
 	}
 	if !reuse && h.Sessions != nil {
-		h.startSession(w, r, subject, authTime)
+		h.startSession(w, r, subject, authTime, gen)
 	}
-	// The code and the session are saved: a user deleted meanwhile gets neither.
-	if h.Token.forgetDeleted(subject) {
+	// The code and the session are saved with gen: a user deleted or created
+	// again meanwhile gets neither, and they fail when used.
+	if !h.Token.current(subject, gen) {
 		deliver(w, u, mode, errorParams("access_denied", errWrongCredentials, state))
 		return
 	}
@@ -183,19 +182,19 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 
 // issue builds the success parameters: the code, any tokens, and state. It
 // delivers the error itself and returns false when minting fails.
-func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time) (url.Values, bool) {
+func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time, gen uint64) (url.Values, bool) {
 	params := url.Values{}
 	var issuedCode string
 	if rt.code {
-		issuedCode = uuid.NewString()
+		issuedCode = newToken(gen != 0 && h.PKCE != nil)
 		params.Set("code", issuedCode)
 	}
 	if rt.token || rt.idToken {
-		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, subject, authTime, params) {
+		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, subject, authTime, gen, params) {
 			return nil, false
 		}
 	}
-	h.recordCode(q, issuedCode, subject, authTime)
+	h.recordCode(q, issuedCode, subject, authTime, gen)
 	if state != "" {
 		params.Set("state", state)
 	}
@@ -210,34 +209,45 @@ func (h *AuthorizeHandler) now() time.Time {
 	return time.Now()
 }
 
-// resolveLogin decides who is logging in and when they authenticated.
-// Reuse reports that the request's live session stays as is. Ok is false when
-// prompt=none finds no live session, which is a login_required error.
-func (h *AuthorizeHandler) resolveLogin(r *http.Request, q url.Values) (subject string, authTime time.Time, reuse, ok bool) {
-	_, login, live := currentLogin(r, h.Sessions)
+// resolveLogin decides who is logging in, when they authenticated, and the
+// generation of their stored user (0 when not stored). Reuse reports that the
+// request's live session stays as is. Ok is false when prompt=none finds no
+// live session, which is a login_required error.
+func (h *AuthorizeHandler) resolveLogin(r *http.Request, q url.Values) (subject string, authTime time.Time, gen uint64, reuse, ok bool) {
+	_, login, live := h.liveLogin(r)
 	prompts := strings.Fields(q.Get("prompt"))
 	if slices.Contains(prompts, "none") {
-		return login.Subject, login.AuthTime, true, live
+		return login.Subject, login.AuthTime, login.Gen, true, live
 	}
 	if hint := q.Get("login_hint"); hint != "" {
 		if live && hint == login.Subject && !slices.Contains(prompts, "login") {
-			return login.Subject, login.AuthTime, true, true
+			return login.Subject, login.AuthTime, login.Gen, true, true
 		}
-		return hint, h.now(), false, true
+		return hint, h.now(), h.Token.generation(hint), false, true
 	}
 	if live && !slices.Contains(prompts, "login") {
-		return login.Subject, login.AuthTime, true, true
+		return login.Subject, login.AuthTime, login.Gen, true, true
 	}
-	return DefaultSubject, h.now(), false, true
+	return DefaultSubject, h.now(), h.Token.generation(DefaultSubject), false, true
+}
+
+// liveLogin is currentLogin, except that a session whose user was deleted, or
+// deleted and created again, since it started is not live.
+func (h *AuthorizeHandler) liveLogin(r *http.Request) (string, session.Login, bool) {
+	id, login, live := currentLogin(r, h.Sessions)
+	if live && !h.Token.current(login.Subject, login.Gen) {
+		return id, session.Login{}, false
+	}
+	return id, login, live
 }
 
 // startSession replaces the request's login session, if any, with a new one
-// for subject and sets its cookie.
-func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, subject string, authTime time.Time) {
+// for subject, at generation gen, and sets its cookie.
+func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, subject string, authTime time.Time, gen uint64) {
 	if old, _, live := currentLogin(r, h.Sessions); live {
 		h.Sessions.EndLogin(old)
 	}
-	setLoginCookie(w, r, h.Sessions.StartLogin(subject, authTime))
+	setLoginCookie(w, r, h.Sessions.StartLogin(subject, authTime, gen))
 }
 
 // vetRedirect parses redirect and applies the allow-list, writing the 400
@@ -289,7 +299,7 @@ func validateResponseType(q url.Values, raw string, rt responseTypes, valid bool
 // mintTokens adds the access_token / id_token parameters for the requested
 // response types to params. It delivers a server_error and returns false when
 // minting fails.
-func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state, subject string, authTime time.Time, params url.Values) bool {
+func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state, subject string, authTime time.Time, gen uint64, params url.Values) bool {
 	fail := func(desc string) bool {
 		deliver(w, u, mode, errorParams("server_error", desc, state))
 		return false
@@ -303,7 +313,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 	var access string
 	if rt.token {
 		var err error
-		access, err = h.accessToken(r, q, subject, clientID)
+		access, err = h.accessToken(r, q, subject, clientID, gen)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -346,7 +356,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 }
 
 // accessToken mints the access token for a response type that includes token.
-func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, clientID string) (string, error) {
+func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, clientID string, gen uint64) (string, error) {
 	aud := h.Token.resolveAudience(q.Get("audience"))
 	params := make(map[string]any, len(q))
 	for k := range q {
@@ -361,13 +371,13 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, c
 		Scope:    q.Get("scope"),
 		TTL:      h.Token.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.Token.augmentExtra(base, aud, params),
-	}, clientID)
+	}, clientID, gen)
 }
 
 // recordCode stores the per-code authorization state for /oauth/token: the
 // nonce, the resolved subject, its auth_time and, when sent, the validated
 // PKCE challenge. Only meaningful for the "code" response type.
-func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, authTime time.Time) {
+func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, authTime time.Time, gen uint64) {
 	if h.PKCE == nil || issuedCode == "" {
 		return
 	}
@@ -382,6 +392,7 @@ func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, 
 		Scope:     q.Get("scope"),
 		OrgID:     org.ID,
 		OrgName:   org.Name,
+		Gen:       gen,
 	}
 	if challenge := q.Get("code_challenge"); challenge != "" {
 		entry.Challenge = challenge

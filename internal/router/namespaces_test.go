@@ -600,29 +600,91 @@ func TestDeleteUserRevokesCredentialsInAnyMode(t *testing.T) {
 	}
 }
 
-// A delete that lands before a request saves its credential leaves nothing for
-// ForgetSubject to drop, so the request must notice the user is gone after it
-// saves. Creating the user again makes the id usable again.
-func TestDeletedUserCannotGetCredentialsAfterDelete(t *testing.T) {
-	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
-		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
-		d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
-	})
-	do := func(method, path, body string) *httptest.ResponseRecorder {
-		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
-	}
-	grant := func() *httptest.ResponseRecorder {
-		return nsDo(t, h, http.MethodPost, "/oauth/token", "",
-			"grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid+offline_access")
-	}
-	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
-	require.Equal(t, http.StatusOK, grant().Code)
-	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+// Deleting a user and creating it again with the same id does not revive the
+// old user's credentials, in strict and non-strict mode alike, while a new
+// login for the recreated user works, and so do its credentials. Between the
+// two, the id is just a subject the store does not hold, which the mock
+// accepts like any other.
+func TestRecreatedUserDoesNotReviveOldCredentials(t *testing.T) {
+	for _, strict := range []bool{true, false} {
+		t.Run("strict="+strconv.FormatBool(strict), func(t *testing.T) {
+			h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+				d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+				d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+				d.TokenEndpointStrict = strict
+			})
+			do := func(method, path, body string) *httptest.ResponseRecorder {
+				return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+			}
+			createUser := func() {
+				require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+			}
+			authorize := func(query string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid+offline_access&"+query, nil)
+				for _, c := range cookies {
+					req.AddCookie(c)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+				return rec
+			}
+			codeOf := func(rec *httptest.ResponseRecorder) string {
+				u, err := url.Parse(rec.Header().Get("Location"))
+				require.NoError(t, err)
+				return u.Query().Get("code")
+			}
+			token := func(form string) *httptest.ResponseRecorder {
+				return nsDo(t, h, http.MethodPost, "/oauth/token", "", form)
+			}
+			exchange := func(c string) *httptest.ResponseRecorder {
+				return token("grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code=" + c)
+			}
+			refresh := func(rt string) *httptest.ResponseRecorder {
+				return token("grant_type=refresh_token&client_id=app&refresh_token=" + url.QueryEscape(rt))
+			}
+			password := func() *httptest.ResponseRecorder {
+				return token("grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid+offline_access")
+			}
+			refreshTokenOf := func(rec *httptest.ResponseRecorder) string {
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				var tr struct {
+					RefreshToken string `json:"refresh_token"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tr))
+				require.NotEmpty(t, tr.RefreshToken)
+				return tr.RefreshToken
+			}
+			refused := func(name string, rec *httptest.ResponseRecorder) {
+				t.Helper()
+				assert.Equal(t, http.StatusForbidden, rec.Code, name+": "+rec.Body.String())
+				assert.Contains(t, rec.Body.String(), "invalid_grant", name)
+				assert.NotContains(t, rec.Body.String(), "access_token", name)
+			}
 
-	rec := grant()
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	assert.NotContains(t, rec.Body.String(), "refresh_token")
+			createUser()
+			login := authorize("login_hint=auth0%7Cx")
+			oldCookies := login.Result().Cookies()
+			require.NotEmpty(t, oldCookies)
+			oldRT := refreshTokenOf(exchange(codeOf(login)))
+			oldCode := codeOf(authorize("login_hint=auth0%7Cx"))
+			oldPasswordRT := refreshTokenOf(password())
 
-	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
-	assert.Equal(t, http.StatusOK, grant().Code)
+			require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+			// Not stored now: a login for the id is one for any unknown subject.
+			assert.Equal(t, http.StatusOK, password().Code)
+			createUser()
+
+			refused("old refresh token", refresh(oldRT))
+			refused("old password refresh token", refresh(oldPasswordRT))
+			refused("old code", exchange(oldCode))
+			assert.Empty(t, codeOf(authorize("prompt=none", oldCookies...)), "old session not reused")
+
+			newLogin := authorize("login_hint=auth0%7Cx")
+			newRT := refreshTokenOf(exchange(codeOf(newLogin)))
+			assert.Equal(t, http.StatusOK, refresh(newRT).Code)
+			assert.NotEmpty(t, codeOf(authorize("prompt=none", newLogin.Result().Cookies()...)), "new session reused")
+			assert.Equal(t, http.StatusOK, refresh(refreshTokenOf(password())).Code)
+		})
+	}
 }

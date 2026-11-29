@@ -58,8 +58,8 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: errInvalidCode})
 		return
 	}
-	if _, login, live := currentLogin(r, h.Authorize.Sessions); live {
-		step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, login.Subject, login.AuthTime, now)
+	if _, login, live := h.Authorize.liveLogin(r); live {
+		step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, login.Subject, login.AuthTime, login.Gen, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
@@ -67,7 +67,7 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		writeActivate(w, http.StatusOK, activateData{View: "confirm", State: step, Code: dev.UserCode})
 		return
 	}
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, "", time.Time{}, now)
+	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, "", time.Time{}, 0, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
@@ -113,8 +113,9 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
-	a.startSession(w, r, username, now)
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, username, now, now)
+	gen := a.Token.generation(username)
+	a.startSession(w, r, username, now, gen)
+	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, username, now, gen, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
@@ -129,11 +130,12 @@ func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bo
 		return
 	}
 	if confirm {
-		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime)
-		if h.Authorize.Token.forgetDeleted(dev.Subject) {
+		// A user deleted or created again since the login cannot approve.
+		if !h.Authorize.Token.current(dev.Subject, dev.Gen) {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
 		}
+		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime, dev.Gen)
 		writeActivate(w, http.StatusOK, activateData{View: "done"})
 		return
 	}

@@ -59,9 +59,10 @@ func (h *DeviceCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.Status = session.DeviceApproved
 		d.Subject = DefaultSubject
 		d.AuthTime = now
+		d.Gen = h.Token.generation(DefaultSubject)
 	}
 	d = h.Devices.StartDevice(d)
-	if d.Subject != "" && h.Token.forgetDeleted(d.Subject) {
+	if d.Subject != "" && !h.Token.current(d.Subject, d.Gen) {
 		httperr.WriteAuth(w, http.StatusForbidden, "access_denied", errWrongCredentials)
 		return
 	}

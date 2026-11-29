@@ -184,7 +184,7 @@ func TestStore_AccessRememberAndClear(t *testing.T) {
 func TestLoginStartLookupEnd(t *testing.T) {
 	s := NewStore()
 	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	id := s.StartLogin("auth0|a", t0)
+	id := s.StartLogin("auth0|a", t0, 0)
 	assert.Len(t, id, 43)
 
 	l, ok := s.Login(id)
@@ -200,12 +200,12 @@ func TestLoginStartLookupEnd(t *testing.T) {
 
 func TestLoginIDsUnique(t *testing.T) {
 	s := NewStore()
-	assert.NotEqual(t, s.StartLogin("a", time.Now()), s.StartLogin("a", time.Now()))
+	assert.NotEqual(t, s.StartLogin("a", time.Now(), 0), s.StartLogin("a", time.Now(), 0))
 }
 
 func TestLoginClear(t *testing.T) {
 	s := NewStore()
-	id := s.StartLogin("a", time.Now())
+	id := s.StartLogin("a", time.Now(), 0)
 	s.Clear()
 	_, ok := s.Login(id)
 	assert.False(t, ok)
@@ -213,10 +213,10 @@ func TestLoginClear(t *testing.T) {
 
 func TestLoginEvictsOldest(t *testing.T) {
 	s := NewStore()
-	first := s.StartLogin("first", time.Now())
+	first := s.StartLogin("first", time.Now(), 0)
 	var last string
 	for i := 0; i < MaxEntries; i++ {
-		last = s.StartLogin("u", time.Now())
+		last = s.StartLogin("u", time.Now(), 0)
 	}
 	_, ok := s.Login(first)
 	assert.False(t, ok)
@@ -401,12 +401,16 @@ func TestForgetSubject(t *testing.T) {
 	now := time.Now()
 	for _, sub := range []string{"auth0|x", "auth0|y"} {
 		s.RememberProfile(sub, map[string]any{"sub": sub})
-		s.RememberRefresh("rt-"+sub, Grant{Subject: sub})
-		s.RememberAccess("at-"+sub, Access{Subject: sub, ExpiresAt: now.Add(time.Hour)})
+		s.RememberRefresh("rt-"+sub, Grant{Subject: sub, Gen: 1})
+		s.RememberAccess("at-"+sub, Access{Subject: sub, ExpiresAt: now.Add(time.Hour), Gen: 1})
 	}
-	lx, ly := s.StartLogin("auth0|x", now), s.StartLogin("auth0|y", now)
+	lx, ly := s.StartLogin("auth0|x", now, 1), s.StartLogin("auth0|y", now, 1)
+	// The same id created again: generation 2 must outlive forgetting generation 1.
+	s.RememberRefresh("rt-new", Grant{Subject: "auth0|x", Gen: 2})
+	s.RememberAccess("at-new", Access{Subject: "auth0|x", ExpiresAt: now.Add(time.Hour), Gen: 2})
+	lnew := s.StartLogin("auth0|x", now, 2)
 
-	s.ForgetSubject("auth0|x")
+	s.ForgetSubject("auth0|x", 1)
 
 	_, ok := s.Profile("auth0|x")
 	assert.False(t, ok)
@@ -425,16 +429,11 @@ func TestForgetSubject(t *testing.T) {
 	assert.True(t, ok)
 	_, ok = s.Access("at-auth0|y")
 	assert.True(t, ok)
-}
 
-func TestRefreshForgotten(t *testing.T) {
-	s := NewStore()
-	s.RememberRefresh("rt-gone", Grant{Subject: "auth0|gone"})
-	s.RememberRefresh("rt-kept", Grant{Subject: "auth0|kept"})
-	s.ForgetSubject("auth0|gone")
-	assert.True(t, s.RefreshForgotten("rt-gone"))
-	assert.False(t, s.RefreshForgotten("rt-kept"))
-	assert.False(t, s.RefreshForgotten("never"))
-	s.Clear()
-	assert.False(t, s.RefreshForgotten("rt-gone"))
+	_, ok = s.Login(lnew)
+	assert.True(t, ok, "newer generation kept")
+	_, ok = s.Refresh("rt-new")
+	assert.True(t, ok, "newer generation kept")
+	_, ok = s.Access("at-new")
+	assert.True(t, ok, "newer generation kept")
 }

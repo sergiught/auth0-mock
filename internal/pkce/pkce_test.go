@@ -189,23 +189,14 @@ func TestStore_PutKeepsPresetAuthTime(t *testing.T) {
 
 func TestStore_ForgetSubject(t *testing.T) {
 	s := NewStore()
-	s.Put("gone", Entry{LoginHint: "auth0|gone"})
-	s.Put("kept", Entry{LoginHint: "auth0|kept"})
-	s.ForgetSubject("auth0|gone")
+	s.Put("gone", Entry{LoginHint: "auth0|gone", Gen: 1})
+	s.Put("kept", Entry{LoginHint: "auth0|kept", Gen: 1})
+	s.Put("newer", Entry{LoginHint: "auth0|gone", Gen: 2})
+	s.ForgetSubject("auth0|gone", 1)
 	_, ok := s.Consume("gone")
 	assert.False(t, ok)
 	_, ok = s.Consume("kept")
 	assert.True(t, ok)
-}
-
-func TestStore_ForgottenCodes(t *testing.T) {
-	s := NewStore()
-	s.Put("gone", Entry{LoginHint: "auth0|gone"})
-	s.Put("kept", Entry{LoginHint: "auth0|kept"})
-	s.ForgetSubject("auth0|gone")
-	assert.True(t, s.Forgotten("gone"))
-	assert.False(t, s.Forgotten("kept"))
-	assert.False(t, s.Forgotten("never"))
-	s.Reset()
-	assert.False(t, s.Forgotten("gone"))
+	_, ok = s.Consume("newer")
+	assert.True(t, ok, "a user created again keeps its codes")
 }

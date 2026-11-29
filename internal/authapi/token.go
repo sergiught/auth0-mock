@@ -58,11 +58,11 @@ type TokenHandler struct {
 	// is remembered per subject so /userinfo can return it, and each refresh
 	// token's grant is remembered so refreshes keep the same user.
 	Sessions *session.Store
-	// UserDeleted may be nil. When set it reports whether a subject's user
-	// was deleted from the Management API store; handlers call it after
-	// saving a credential so a delete that raced the request cannot leave a
-	// usable one behind.
-	UserDeleted func(subject string) bool
+	// UserGeneration may be nil. When set it returns the generation of the
+	// Management API user stored under a subject, reporting false when there
+	// is none. A credential issued for a stored user records it and is
+	// refused once that user is deleted or created again.
+	UserGeneration func(subject string) (uint64, bool)
 	// Devices holds the device authorization entries of /oauth/device/code.
 	Devices *session.Store
 	// Strict makes the authorization_code grant fail with 403 invalid_grant
@@ -128,7 +128,22 @@ func (h *TokenHandler) issueRefreshToken(g session.Grant, idExtra map[string]any
 // the id_token claims idExtra.
 func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.Grant) {
 	g.Profile = profileOf(idExtra)
-	return uuid.NewString(), g
+	return newToken(g.Gen != 0), g
+}
+
+// storedUserMark starts every refresh token and authorization code the mock
+// stores for a Management API user. Once such a value is no longer stored
+// (its user was deleted, or it was evicted) the lenient token endpoint
+// refuses it instead of treating it as a value the mock never issued.
+const storedUserMark = "su_"
+
+// newToken returns a random refresh token or authorization code, marked with
+// storedUserMark when stored is set.
+func newToken(stored bool) string {
+	if stored {
+		return storedUserMark + uuid.NewString()
+	}
+	return uuid.NewString()
 }
 
 // offlineRefreshToken is issueRefreshToken for the non-refresh grants. In
@@ -142,13 +157,14 @@ func (h *TokenHandler) offlineRefreshToken(g session.Grant, idExtra map[string]a
 }
 
 // writeTokens is where every token response that carries a user's subject is
-// written. The user is resolved and any credential saved by now, so a user
-// deleted meanwhile is caught here whatever the grant, mode or scope: the
-// saved credentials are forgotten and the request is refused with 403
+// written. The user was resolved at generation gen and any credential saved
+// by now, so a user deleted or created again meanwhile is caught here
+// whatever the grant, mode or scope: the request is refused with 403
 // invalid_grant carrying desc, the text that grant already used for a user it
-// does not know.
-func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject, desc string, resp tokenResponse) {
-	if h.refuseDeleted(w, subject, desc) {
+// does not know. The saved credentials carry gen, so they fail later too.
+func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject string, gen uint64, desc string, resp tokenResponse) {
+	if !h.current(subject, gen) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
 		return
 	}
 	render.JSON(w, r, resp)
@@ -157,41 +173,39 @@ func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subje
 // errWrongCredentials is what Auth0 answers when the user does not exist.
 const errWrongCredentials = "Wrong email or password." //nolint:gosec // Auth0 error text, not a credential.
 
-// deleted reports whether the Management API deleted subject's user.
-func (h *TokenHandler) deleted(subject string) bool {
-	return h != nil && h.UserDeleted != nil && h.UserDeleted(subject)
+// generation returns the generation of subject's stored Management API user,
+// or 0 when subject is not a stored user.
+func (h *TokenHandler) generation(subject string) uint64 {
+	if h == nil || h.UserGeneration == nil {
+		return 0
+	}
+	gen, _ := h.UserGeneration(subject)
+	return gen
 }
 
-// forgetDeleted checks, after a credential was saved for subject, that the
-// user was not deleted meanwhile. A delete that ran before this check is
-// caught here; one that runs later finds the credential and drops it. When
-// the user is gone it forgets everything saved for subject.
-func (h *TokenHandler) forgetDeleted(subject string) bool {
-	if !h.deleted(subject) {
-		return false
+// current reports whether a credential issued for subject at generation gen
+// is still valid.
+func (h *TokenHandler) current(subject string, gen uint64) bool {
+	var lookup func(string) (uint64, bool)
+	if h != nil {
+		lookup = h.UserGeneration
 	}
-	if h.Sessions != nil {
-		h.Sessions.ForgetSubject(subject)
-	}
-	if h.Devices != nil && h.Devices != h.Sessions {
-		h.Devices.ForgetSubject(subject)
-	}
-	if h.PKCE != nil {
-		h.PKCE.ForgetSubject(subject)
-	}
-	if h.MFA != nil {
-		h.MFA.ForgetSubject(subject)
-	}
-	return true
+	return userCurrent(lookup, subject, gen)
 }
 
-// refuseDeleted is forgetDeleted that also writes the 403 invalid_grant.
-func (h *TokenHandler) refuseDeleted(w http.ResponseWriter, subject, desc string) bool {
-	if !h.forgetDeleted(subject) {
+// userCurrent reports whether a credential issued for subject at generation
+// gen is still valid. Gen 0 is a subject never stored, which stays valid.
+// Otherwise the user must still be stored, with the same generation: one
+// deleted, or deleted and created again, no longer matches.
+func userCurrent(lookup func(string) (uint64, bool), subject string, gen uint64) bool {
+	if gen == 0 {
+		return true
+	}
+	if lookup == nil {
 		return false
 	}
-	httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
-	return true
+	now, ok := lookup(subject)
+	return ok && now == gen
 }
 
 // mfaChallengeResponse is the body returned alongside the 403 mfa_required.
@@ -208,7 +222,8 @@ func (h *TokenHandler) requireMFA(w http.ResponseWriter, r *http.Request, ctx mf
 		return false
 	}
 	tok := h.MFA.Issue(ctx)
-	if h.refuseDeleted(w, ctx.Subject, errWrongCredentials) {
+	if !h.current(ctx.Subject, ctx.Gen) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errWrongCredentials)
 		return true
 	}
 	render.Status(r, http.StatusForbidden)
@@ -299,8 +314,9 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 	if subject == "" {
 		subject = "auth0|" + uuid.NewString()
 	}
+	gen := h.generation(subject)
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Gen: gen,
 	}) {
 		return
 	}
@@ -316,7 +332,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 			"connection":              req.Realm,
 			"https://auth0.com/realm": req.Realm,
 		}, aud, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -342,8 +358,8 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
+	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -378,8 +394,9 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	subject, profile := passwordlessUser(req.Realm, req.Username)
+	gen := h.generation(subject)
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Profile: profile, Login: strings.TrimSpace(req.Username),
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Profile: profile, Login: strings.TrimSpace(req.Username), Gen: gen,
 	}) {
 		return
 	}
@@ -394,7 +411,7 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 			"azp":        req.ClientID,
 			"connection": req.Realm,
 		}, aud, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -416,8 +433,8 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.rememberProfile(subject, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
+	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -558,7 +575,7 @@ func (h *TokenHandler) resolveAudience(requested string) string {
 // token, as an Auth0 tenant without a default audience does: 32 random bytes,
 // remembered in the session store so only /userinfo accepts it. Otherwise it
 // returns a signed JWT.
-func (h *TokenHandler) mintAccess(opts jwks.MintOpts, clientID string) (string, error) {
+func (h *TokenHandler) mintAccess(opts jwks.MintOpts, clientID string, gen uint64) (string, error) {
 	if len(opts.Audience) > 0 && strings.TrimSpace(opts.Audience[0]) != "" {
 		return h.Keys.Mint(opts)
 	}
@@ -572,6 +589,7 @@ func (h *TokenHandler) mintAccess(opts jwks.MintOpts, clientID string) (string, 
 			Subject: opts.Subject, ClientID: clientID, Scope: opts.Scope,
 			Issuer:    opts.Issuer,
 			ExpiresAt: h.Keys.Cfg().Now().Add(opts.TTL),
+			Gen:       gen,
 		})
 	}
 	return token, nil
@@ -642,8 +660,9 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 	if subject == "" {
 		subject = "auth0|" + uuid.NewString()
 	}
+	gen := h.generation(subject)
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Gen: gen,
 	}) {
 		return
 	}
@@ -654,7 +673,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -679,8 +698,8 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	h.rememberProfile(subject, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, Gen: gen}, idExtra)
+	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -700,11 +719,14 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 	if h.Sessions != nil {
 		grant, known = h.Sessions.Refresh(req.RefreshToken)
 	}
+	// Refused: a token of a user deleted or created again since, and a marked
+	// one no longer stored, as it was issued for a stored user.
+	stale := known && !h.current(grant.Subject, grant.Gen)
+	if stale || !known && strings.HasPrefix(req.RefreshToken, storedUserMark) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+		return
+	}
 	if !known {
-		if h.Sessions != nil && h.Sessions.RefreshForgotten(req.RefreshToken) {
-			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
-			return
-		}
 		h.respondUnknownRefreshToken(w, r, req, aud)
 		return
 	}
@@ -722,6 +744,11 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
+		// A token whose user is gone is refused before it is redeemed.
+		if g, ok := h.Sessions.Refresh(req.RefreshToken); ok && !h.current(g.Subject, g.Gen) {
+			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+			return
+		}
 		grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 	}
 	switch result {
@@ -770,7 +797,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		Scope:    scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(accessBase, aud, req.Params),
-	}, clientID)
+	}, clientID, grant.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -799,7 +826,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	h.rememberProfile(grant.Subject, idExtra)
 	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
 	rt := issue(grant, idExtra)
-	h.writeTokens(w, r, grant.Subject, errUnknownRefreshToken, tokenResponse{
+	h.writeTokens(w, r, grant.Subject, grant.Gen, errUnknownRefreshToken, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -820,7 +847,7 @@ func (h *TokenHandler) respondUnknownRefreshToken(w http.ResponseWriter, r *http
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(map[string]any{"gty": "refresh-token", "azp": req.ClientID}, aud, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, 0)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -869,7 +896,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	var hasEntry bool
 	if h.PKCE != nil && req.Code != "" {
 		entry, hasEntry = h.PKCE.Consume(req.Code)
-		if !hasEntry && h.PKCE.Forgotten(req.Code) {
+		if !hasEntry && strings.HasPrefix(req.Code, storedUserMark) {
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
 			return
 		}
@@ -883,8 +910,11 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 		}
 	}
 	subject := DefaultSubject
+	var gen uint64
 	if hasEntry && entry.LoginHint != "" {
-		subject = entry.LoginHint
+		subject, gen = entry.LoginHint, entry.Gen
+	} else {
+		gen = h.generation(subject)
 	}
 	aud, scope := codeAudienceScope(entry, aud, req.Scope, h.Strict && hasEntry)
 	authTime := h.Keys.Cfg().Now()
@@ -895,7 +925,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	h.issueLoginTokens(w, r, req, loginTokens{
 		Subject: subject, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
-		AuthTime: authTime,
+		AuthTime: authTime, Gen: gen,
 	})
 }
 
@@ -904,12 +934,17 @@ type loginTokens struct {
 	Subject, Audience, Scope, Nonce, GTY string
 	Org                                  organization
 	AuthTime                             time.Time
+	Gen                                  uint64 // See session.Grant.Gen.
 }
 
 // issueLoginTokens mints the access and ID tokens and the offline refresh
 // token for a completed login and writes the token response. GTY is set as the
 // gty claim only when non-empty.
 func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, req *tokenRequest, t loginTokens) {
+	if !h.current(t.Subject, t.Gen) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errWrongCredentials)
+		return
+	}
 	accessBase := map[string]any{"azp": req.ClientID}
 	if t.GTY != "" {
 		accessBase["gty"] = t.GTY
@@ -922,7 +957,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		Scope:    t.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(accessBase, t.Audience, req.Params),
-	}, req.ClientID)
+	}, req.ClientID, t.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -946,8 +981,8 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	h.rememberProfile(t.Subject, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime}, idExtra)
-	h.writeTokens(w, r, t.Subject, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime, Gen: t.Gen}, idExtra)
+	h.writeTokens(w, r, t.Subject, t.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -971,7 +1006,7 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 	switch res {
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
-			Subject: d.Subject, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime,
+			Subject: d.Subject, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime, Gen: d.Gen,
 		})
 	case session.PollExpired:
 		httperr.WriteAuth(w, http.StatusForbidden, "expired_token", "The device code has expired.")

@@ -27,9 +27,6 @@ type Store struct {
 	refresh      map[string]refreshEntry // Refresh tokens with their chain and used flag.
 	refreshOrder []string                // Refresh tokens in insertion order, oldest first.
 
-	forgotten      map[string]struct{} // Refresh tokens ForgetSubject dropped, so a redemption can tell them from unknown ones.
-	forgottenOrder []string            // The same tokens, oldest first, bounded by MaxEntries.
-
 	access      map[string]Access
 	accessOrder []string // Opaque access tokens in insertion order, oldest first.
 
@@ -55,6 +52,7 @@ type pendingLogin struct {
 type Login struct {
 	Subject  string
 	AuthTime time.Time
+	Gen      uint64 // Generation of the subject's stored user, or 0 (see Grant.Gen).
 }
 
 // Access is what the mock remembers about an opaque access token, issued when
@@ -62,6 +60,7 @@ type Login struct {
 type Access struct {
 	Subject, ClientID, Scope, Issuer string
 	ExpiresAt                        time.Time
+	Gen                              uint64 // See Grant.Gen.
 }
 
 // Grant is what the mock remembers about a refresh token it issued, so the
@@ -71,6 +70,10 @@ type Grant struct {
 	OrgID, OrgName                            string
 	AuthTime                                  time.Time
 	Profile                                   map[string]any
+	// Gen is the generation of the subject's Management API user when the
+	// grant was issued, or 0 for a subject never stored. The grant is valid
+	// only while that user exists with the same generation.
+	Gen uint64
 }
 
 // NewStore returns an empty Store.
@@ -103,62 +106,40 @@ func (s *Store) Profile(subject string) (map[string]any, bool) {
 	return maps.Clone(p), true
 }
 
-// ForgetSubject drops the profile, login sessions, device authorizations,
-// refresh tokens and opaque access tokens of subject.
-func (s *Store) ForgetSubject(subject string) {
+// ForgetSubject drops the profile, and the login sessions, device
+// authorizations, refresh tokens and opaque access tokens of subject issued
+// at generation gen or before. Newer ones belong to a user created again
+// with the same id, and stay.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.profiles, subject)
 	s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
 	for id, l := range s.logins {
-		if l.Subject == subject {
+		if l.Subject == subject && l.Gen <= gen {
 			delete(s.logins, id)
 		}
 	}
 	s.loginOrder = slices.DeleteFunc(s.loginOrder, func(id string) bool { _, ok := s.logins[id]; return !ok })
 	for tok, e := range s.refresh {
-		if e.grant.Subject == subject {
+		if e.grant.Subject == subject && e.grant.Gen <= gen {
 			delete(s.refresh, tok)
-			s.forgetRefresh(tok)
 		}
 	}
 	s.refreshOrder = slices.DeleteFunc(s.refreshOrder, func(tok string) bool { _, ok := s.refresh[tok]; return !ok })
 	for tok, a := range s.access {
-		if a.Subject == subject {
+		if a.Subject == subject && a.Gen <= gen {
 			delete(s.access, tok)
 		}
 	}
 	s.accessOrder = slices.DeleteFunc(s.accessOrder, func(tok string) bool { _, ok := s.access[tok]; return !ok })
 	if subject != "" {
 		for code, e := range s.devices {
-			if e.dev.Subject == subject {
+			if e.dev.Subject == subject && e.dev.Gen <= gen {
 				s.removeDevice(code)
 			}
 		}
 	}
-}
-
-// forgetRefresh remembers a revoked refresh token, evicting the oldest at the
-// cap. The caller holds s.mu.
-func (s *Store) forgetRefresh(tok string) {
-	if s.forgotten == nil {
-		s.forgotten = map[string]struct{}{}
-	}
-	if len(s.forgottenOrder) >= MaxEntries {
-		delete(s.forgotten, s.forgottenOrder[0])
-		s.forgottenOrder = s.forgottenOrder[1:]
-	}
-	s.forgotten[tok] = struct{}{}
-	s.forgottenOrder = append(s.forgottenOrder, tok)
-}
-
-// RefreshForgotten reports whether token was dropped by ForgetSubject, so the
-// token endpoint can refuse it even when it does not check tokens strictly.
-func (s *Store) RefreshForgotten(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.forgotten[token]
-	return ok
 }
 
 // Clear forgets everything.
@@ -169,7 +150,6 @@ func (s *Store) Clear() {
 	s.order = nil
 	s.refresh = map[string]refreshEntry{}
 	s.refreshOrder = nil
-	s.forgotten, s.forgottenOrder = nil, nil
 	s.access = map[string]Access{}
 	s.accessOrder = nil
 	s.logins = map[string]Login{}
@@ -321,7 +301,7 @@ func (s *Store) Access(token string) (Access, bool) {
 
 // StartLogin records a login session for subject and returns its random id.
 // It is bounded by MaxEntries like the other maps, evicting the oldest first.
-func (s *Store) StartLogin(subject string, authTime time.Time) string {
+func (s *Store) StartLogin(subject string, authTime time.Time, gen uint64) string {
 	// The system random source does not fail on supported platforms.
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -335,7 +315,7 @@ func (s *Store) StartLogin(subject string, authTime time.Time) string {
 		s.loginOrder = s.loginOrder[1:]
 	}
 	s.loginOrder = append(s.loginOrder, id)
-	s.logins[id] = Login{Subject: subject, AuthTime: authTime}
+	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Gen: gen}
 	return id
 }
 

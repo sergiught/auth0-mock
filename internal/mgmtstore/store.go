@@ -48,15 +48,17 @@ type Store struct {
 	// Secrets holds write-only values, user id to password, kept
 	// outside the stored objects so no read path can return them.
 	secrets map[string]string
-	// Deleted holds ids of users removed and not recreated since, oldest
-	// first in deletedOrder (at most maxDeleted), so UserDeleted can tell a
-	// request that raced a delete.
-	deleted      map[string]struct{}
-	deletedOrder []string
+	// Gens holds each stored user's generation, user id to value. A user gets
+	// a new one every time it is created, so a credential recorded with an
+	// older one no longer matches once the user is deleted or recreated.
+	gens map[string]uint64
+	// LastGen is the last generation handed out. Clear and Load keep it, so
+	// no generation is ever handed out twice.
+	lastGen uint64
 	// Links holds relation links, keyed by relKey.
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
-	onUserDelete []func(userID string)
+	onUserDelete []func(userID string, gen uint64)
 	// Seeded holds organizations' enabled_connections a seed carries, linked
 	// once every connection is loaded. Used only while loading.
 	seeded []seededConns
@@ -82,6 +84,7 @@ func (e *Engine) NewStore(now func() time.Time) *Store {
 		colls:    map[string]*collection{},
 		settings: map[string]Object{},
 		secrets:  map[string]string{},
+		gens:     map[string]uint64{},
 		links:    map[string][]link{},
 	}
 }
@@ -91,7 +94,7 @@ func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.colls = map[string]*collection{}
-	s.deleted, s.deletedOrder = nil, nil
+	s.gens = map[string]uint64{}
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
 	s.links = map[string][]link{}
@@ -155,6 +158,15 @@ func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bo
 	return s.insertLocked(coll, idField, obj, st, keepStamps, parent, unique, secret)
 }
 
+// assignGenLocked gives a user just stored in coll a new generation, one never
+// handed out before by this store. Caller must hold s.mu.
+func (s *Store) assignGenLocked(coll, id string) {
+	if coll == "/users" {
+		s.lastGen++
+		s.gens[id] = s.lastGen
+	}
+}
+
 // insertLocked is insert for a caller already holding s.mu.
 func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	if s.parentMissing(parent) {
@@ -192,7 +204,7 @@ func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepSta
 	}
 	c.objs[id] = o
 	c.order = append(c.order, id)
-	s.unmarkDeleted(coll, id)
+	s.assignGenLocked(coll, id)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -362,60 +374,30 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 	return copyObject(o), nil
 }
 
-// maxDeleted bounds how many deleted user ids UserDeleted remembers.
-const maxDeleted = 10000
-
-// markDeleted records id as a deleted user. The caller holds s.mu, and
-// marks before the OnUserDelete callbacks run, so a request that saved a
-// credential for id either sees the mark or has it forgotten by them.
-func (s *Store) markDeleted(id string) {
-	if s.deleted == nil {
-		s.deleted = map[string]struct{}{}
-	}
-	if _, ok := s.deleted[id]; ok {
-		return
-	}
-	if len(s.deletedOrder) >= maxDeleted {
-		delete(s.deleted, s.deletedOrder[0])
-		s.deletedOrder = s.deletedOrder[1:]
-	}
-	s.deleted[id] = struct{}{}
-	s.deletedOrder = append(s.deletedOrder, id)
-}
-
-// unmarkDeleted forgets that user id was deleted, when coll is the users
-// collection. The caller holds s.mu.
-func (s *Store) unmarkDeleted(coll, id string) {
-	if _, ok := s.deleted[id]; !ok || coll != "/users" {
-		return
-	}
-	delete(s.deleted, id)
-	s.deletedOrder = slices.DeleteFunc(s.deletedOrder, func(x string) bool { return x == id })
-}
-
-// UserDeleted reports whether the user was stored and then deleted, and not
-// created again since. Token issuance calls it after saving a credential, to
-// catch a delete that ran between resolving the user and saving.
-func (s *Store) UserDeleted(id string) bool {
+// UserGeneration returns the generation of the stored user id. It reports
+// false when no user with that id is stored. The value is never 0.
+func (s *Store) UserGeneration(id string) (uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, ok := s.deleted[id]
-	return ok
+	g, ok := s.gens[id]
+	return g, ok
 }
 
 // OnUserDelete registers fn to run after a user is removed, outside the
-// store's lock, with the user's id.
-func (s *Store) OnUserDelete(fn func(userID string)) {
+// store's lock, with the user's id and the generation it had. It only frees
+// memory: a credential of a removed user fails its generation check anyway.
+func (s *Store) OnUserDelete(fn func(userID string, gen uint64)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onUserDelete = append(s.onUserDelete, fn)
 }
 
 func (s *Store) remove(coll, id string) bool {
-	var notify []func(string)
+	var notify []func(string, uint64)
+	var gen uint64
 	defer func() { // Runs after the unlock below.
 		for _, fn := range notify {
-			fn(id)
+			fn(id, gen)
 		}
 	}()
 	s.mu.Lock()
@@ -431,7 +413,8 @@ func (s *Store) remove(coll, id string) bool {
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)
-		s.markDeleted(id)
+		gen = s.gens[id]
+		delete(s.gens, id)
 		notify = slices.Clone(s.onUserDelete)
 	}
 	for i, x := range c.order {
