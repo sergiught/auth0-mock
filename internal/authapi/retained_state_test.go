@@ -256,6 +256,11 @@ func TestFormerOrgMemberRefusedOnRetainedDeviceAndMFA(t *testing.T) {
 			leave(t, f, org)
 			return associateJSON(f.r, mt, `{"authenticator_types":["otp"]}`)
 		}},
+		{"mfa authenticators list", func(t *testing.T, f *storeFixture, org string) *httptest.ResponseRecorder {
+			mt := mfaToken(f, org)
+			leave(t, f, org)
+			return authenticatorsReq(f.r, http.MethodGet, "/mfa/authenticators", mt)
+		}},
 		{"refresh of an mfa token", func(t *testing.T, f *storeFixture, org string) *httptest.ResponseRecorder {
 			tok := decodeToken(t, otp(f, mfaToken(f, org)))
 			require.NotEmpty(t, tok.RefreshToken)

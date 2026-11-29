@@ -92,10 +92,11 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clock})
 		require.NoError(t, err)
 		r := chi.NewRouter()
+		ms := mfa.NewStore(mfa.WithNow(clock))
 		Mount(Deps{
 			Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: mode.aud,
 			Log: zerolog.Nop(), Sessions: session.NewStore(), PKCE: pkce.NewStore(pkce.WithNow(clock)),
-			MFA: mfa.NewStore(mfa.WithNow(clock)), TokenEndpointStrict: strict,
+			MFA: ms, TokenEndpointStrict: strict,
 		})
 		serve := func(req *http.Request) *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()
@@ -148,6 +149,23 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		record("unknown-code-su", exchange("su_unknown-code"))
 		record("unknown-opaque", userinfo("unknown-opaque-token"))
 		record("unknown-opaque-su", userinfo("su_unknown-opaque-token"))
+
+		// The organization parameter is ignored by the device flow and, with
+		// MFA, by the password grant behind the mfa_token.
+		devReq := httptest.NewRequest(http.MethodPost, "/oauth/device/code", strings.NewReader(url.Values{
+			"client_id": {"app"}, "scope": {"openid offline_access"}, "organization": {"acme"},
+		}.Encode()))
+		devReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		dev := serve(devReq)
+		record("device-org", token(url.Values{
+			"grant_type": {grantDeviceCode}, "client_id": {"app"}, "device_code": {field(dev, "device_code")},
+		}))
+		ms.SetRequired(true)
+		ch := token(url.Values{"grant_type": {"password"}, "client_id": {"app"}, "username": {"auth0|u1"}, "password": {"pw"}, "scope": {"openid"}, "organization": {"acme"}})
+		require.Equal(t, http.StatusForbidden, ch.Code, ch.Body.String())
+		record("mfa-org", token(url.Values{
+			"grant_type": {grantMFAOTP}, "client_id": {"app"}, "mfa_token": {field(ch, "mfa_token")}, "otp": {mfa.AcceptedOTP},
+		}))
 	}
 
 	if os.Getenv("STORE_OFF_GOLDEN_UPDATE") == "1" {

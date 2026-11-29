@@ -49,7 +49,7 @@ func (h *MFAAuthenticatorsHandler) resolveUser(r *http.Request, scope string, al
 	}
 	if allowMFAToken {
 		if ctx, peeked := h.MFA.Peek(token); peeked {
-			if status, code, text := h.Token.retainedRefusal(ctx.Subject, ctx.Gen, "", errWrongCredentials); status != 0 {
+			if status, code, text := h.Token.retainedRefusal(ctx.Subject, ctx.Gen, ctx.OrgID, errWrongCredentials); status != 0 {
 				return "", cfg, false, &authFailure{status, code, text}
 			}
 			key, cfg, found = h.MFA.Lookup(ctx)

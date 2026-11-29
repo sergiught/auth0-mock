@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +48,28 @@ type storeFixture struct {
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
 
+var (
+	specOnce      sync.Once
+	sharedSpecDoc *spec.Spec
+	sharedSpecVal *spec.Validator
+	sharedSpecErr error
+)
+
+// sharedSpec parses the Management API spec and builds its validator once per
+// test binary; both are read-only after construction, and parsing costs
+// hundreds of milliseconds.
+func sharedSpec(t *testing.T) (*spec.Spec, *spec.Validator) {
+	t.Helper()
+	specOnce.Do(func() {
+		sharedSpecDoc, sharedSpecErr = spec.Load(api.ManagementOpenAPIJSON)
+		if sharedSpecErr == nil {
+			sharedSpecVal, sharedSpecErr = spec.NewValidator(sharedSpecDoc)
+		}
+	})
+	require.NoError(t, sharedSpecErr)
+	return sharedSpecDoc, sharedSpecVal
+}
+
 func newStoreFixture(t *testing.T) *storeFixture { return newStoreFixtureStrict(t, false) }
 
 func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
@@ -58,10 +81,7 @@ func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 // dump is set, the debug request dump in front of every route.
 func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump io.Writer) *storeFixture {
 	t.Helper()
-	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(openapi)
-	require.NoError(t, err)
+	openapi, v := sharedSpec(t)
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
@@ -72,7 +92,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	}
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
-		Log: log, Mgmt: store, UserGeneration: store.UserGeneration, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
+		Log: log, Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
 		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {

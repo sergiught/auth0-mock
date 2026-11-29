@@ -71,6 +71,20 @@ func Mount(d Deps) {
 	if devices == nil {
 		devices = session.NewStore()
 	}
+	if d.Mgmt != nil {
+		// Given the store, Mount alone gives full deletion semantics: the
+		// generation guard, and forgetting what a deleted user left behind.
+		if d.UserGeneration == nil {
+			d.UserGeneration = d.Mgmt.UserGeneration
+		}
+		d.Mgmt.OnUserDelete(devices.ForgetSubject)
+		if d.PKCE != nil {
+			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
+		}
+		if d.MFA != nil {
+			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
+		}
+	}
 	tok := &TokenHandler{
 		Keys:             d.Keys,
 		Issuer:           d.Issuer,

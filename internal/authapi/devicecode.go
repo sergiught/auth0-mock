@@ -55,8 +55,11 @@ func (h *DeviceCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Scope:    req.Scope,
 		Expires:  now.Add(deviceCodeTTL),
 	}
-	org := h.Token.orgFor(req.Organization)
-	d.OrgID, d.OrgName = org.ID, org.Name
+	if h.Token.Mgmt != nil {
+		// With the store off the device flow ignores organization.
+		org := h.Token.orgFor(req.Organization)
+		d.OrgID, d.OrgName = org.ID, org.Name
+	}
 	if !h.LoginPage {
 		d.Status = session.DeviceApproved
 		d.Subject = DefaultSubject
