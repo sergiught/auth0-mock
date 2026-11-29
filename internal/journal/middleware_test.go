@@ -220,3 +220,23 @@ func TestMiddleware_WriteHeaderWriteFlushSingleEntry(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.Equal(t, 201, es[0].Status)
 }
+
+func TestJournalRedactsStoredPassword(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/stored", func(w http.ResponseWriter, r *http.Request) {
+		MarkStored(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	r.Post("/api/v2/plain", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	raw := `{"email":"a@x.io","password":"p"}`
+	do(r, "POST", "/api/v2/stored", strings.NewReader(raw), nil)
+	do(r, "POST", "/api/v2/plain", strings.NewReader(raw), nil)
+	do(r, "POST", "/api/v2/stored", strings.NewReader("email=a%40x.io&password=p%21&x=1"), nil)
+	es := j.List(Filter{})
+	require.Len(t, es, 3)
+	assert.Equal(t, `{"email":"a@x.io"}`, string(es[0].Body))
+	assert.Equal(t, raw, string(es[1].Body), "unmarked entry keeps the body byte for byte")
+	assert.JSONEq(t, `"email=a%40x.io&x=1"`, string(es[2].Body))
+}

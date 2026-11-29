@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type slot struct {
 	outcome       Outcome
 	expectationID string
 	nearMisses    []matches.NearMiss
+	stored        bool
 }
 
 // MarkMatched records that a stub served the call. ExpectationID is empty
@@ -43,7 +45,7 @@ func MarkMatched(ctx context.Context, expectationID string) {
 func MarkStored(ctx context.Context) {
 	if s, ok := ctx.Value(slotKey{}).(*slot); ok {
 		s.mu.Lock()
-		s.outcome = OutcomeStored
+		s.outcome, s.stored = OutcomeStored, true
 		s.mu.Unlock()
 	}
 }
@@ -123,11 +125,46 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 		Headers:    headers,
 		Status:     status,
 	}
-	e.Body, e.BodyTruncated = encodeBody(body)
 	s.mu.Lock()
 	e.Outcome, e.ExpectationID, e.NearMisses = s.outcome, s.expectationID, s.nearMisses
+	stored := s.stored
 	s.mu.Unlock()
+	if stored {
+		body = RedactStoredBody(body)
+	}
+	e.Body, e.BodyTruncated = encodeBody(body)
 	return e
+}
+
+// RedactStoredBody removes a top-level password from a request body the
+// store served, as the store keeps it write-only. A JSON object loses its
+// password key, a form body its password pair; any other body is returned
+// as is.
+func RedactStoredBody(body []byte) []byte {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(body, &obj) == nil && obj != nil {
+		if _, ok := obj["password"]; !ok {
+			return body
+		}
+		delete(obj, "password")
+		if out, err := json.Marshal(obj); err == nil {
+			return out
+		}
+		return body
+	}
+	if json.Valid(body) || !bytes.Contains(body, []byte("password")) {
+		return body
+	}
+	pairs := strings.Split(string(body), "&")
+	kept := pairs[:0]
+	for _, p := range pairs {
+		k, _, _ := strings.Cut(p, "=")
+		if name, err := url.QueryUnescape(k); err == nil && name == "password" {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return []byte(strings.Join(kept, "&"))
 }
 
 // encodeBody stores valid JSON as-is and anything else (or anything cut at
