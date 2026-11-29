@@ -147,6 +147,18 @@ func (e *Entry) Verify(verifier string) error {
 	return nil
 }
 
+// ForgetSubject drops every outstanding code issued for subject, so a user
+// deleted from the Management API store cannot exchange one afterwards.
+func (s *Store) ForgetSubject(subject string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for code, e := range s.entries {
+		if e.LoginHint == subject {
+			delete(s.entries, code)
+		}
+	}
+}
+
 // Reset drops every stored challenge.
 func (s *Store) Reset() {
 	s.mu.Lock()

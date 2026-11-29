@@ -267,6 +267,12 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 	}
 	if d.Mgmt != nil {
 		d.Mgmt.OnUserDelete(d.Sessions.ForgetSubject)
+		if d.PKCE != nil {
+			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
+		}
+		if d.MFA != nil {
+			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
+		}
 	}
 	if d.AuthorizeErrors == nil {
 		d.AuthorizeErrors = authorizeerr.NewStore()
