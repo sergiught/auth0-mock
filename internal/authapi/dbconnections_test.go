@@ -122,6 +122,35 @@ func TestDBConnections_Signup_StoreOffBodyParsing(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, w.Code)
 }
 
+const invalidSignupJSON = `{"name":"BadRequestError","code":"invalid_signup","description":"Invalid sign up","statusCode":400}`
+
+func TestSignupTypeInvalidBodyOnStoredConnection(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"Username-Password-Authentication","username":123}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.JSONEq(t, invalidSignupJSON, w.Body.String())
+	_, found := f.store.FindLoginUser("Username-Password-Authentication", "a@x.io")
+	assert.False(t, found)
+}
+
+func TestSignupTypeInvalidBodyOnOtherConnectionKeepsLegacyError(t *testing.T) {
+	f := newStoreFixture(t)
+	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"nope","username":123}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "invalid_request")
+}
+
+func TestSignupTrailingDataOnStoredConnection(t *testing.T) {
+	f := newStoreFixture(t)
+	for _, tail := range []string{` {"more":1}`, ` garbage`} {
+		w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"Username-Password-Authentication"}` + tail)
+		assert.Equal(t, http.StatusBadRequest, w.Code, tail)
+		assert.JSONEq(t, invalidSignupJSON, w.Body.String(), tail)
+	}
+	_, found := f.store.FindLoginUser("Username-Password-Authentication", "a@x.io")
+	assert.False(t, found)
+}
+
 func TestSignupStoreOnOtherConnection(t *testing.T) {
 	f := newStoreFixture(t)
 	w := f.signup(`{"client_id":"x","email":"a@x.io","password":"p","connection":"nope"}`)

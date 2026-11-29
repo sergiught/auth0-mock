@@ -123,6 +123,30 @@ func TestDevicePollRefusesUserBlockedAfterApproval(t *testing.T) {
 	assert.JSONEq(t, blockedMessage, got.Body.String())
 }
 
+// The fixture does not wire OnUserDelete, so the grant outlives the user, as
+// when the Auth API is mounted without the session cleanup.
+func TestRefreshOfDeletedUserIsRefused(t *testing.T) {
+	for name, strict := range map[string]bool{"lenient": false, "strict": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixtureStrict(t, strict)
+			f.create(storedAlice)
+			tok := decodeToken(t, f.grant("password", "alice@example.com", "Sup3r-secret!", ""))
+			require.NotEmpty(t, tok.RefreshToken)
+			w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice", "")
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+			got := refreshWith(f.r, tok.RefreshToken, nil)
+			assert.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
+			assert.JSONEq(t, blockedMessage, got.Body.String())
+			if strict {
+				// A refused token is not consumed: it is refused again, not reported reused.
+				again := refreshWith(f.r, tok.RefreshToken, nil)
+				assert.Equal(t, http.StatusUnauthorized, again.Code, again.Body.String())
+			}
+		})
+	}
+}
+
 func TestStrictRefreshOfBlockedUserKeepsToken(t *testing.T) {
 	f := newStoreFixtureStrict(t, true)
 	f.create(storedAlice)

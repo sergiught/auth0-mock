@@ -3,6 +3,7 @@ package authapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -51,6 +52,14 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 	}
 	var req signupRequest
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&req); err != nil {
+		// A field of the wrong type leaves the connection decoded, so a
+		// signup that targets a stored connection still gets the generic
+		// invalid_signup; any other error keeps the legacy answer.
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) && h.storesConnection(req.Connection) {
+			writeInvalidSignup(w)
+			return
+		}
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
@@ -58,7 +67,7 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "email and connection are required")
 		return
 	}
-	if h.Mgmt != nil && (req.Connection == passwordConnection || h.Mgmt.OwnsConnection(req.Connection)) {
+	if h.storesConnection(req.Connection) {
 		h.signupStored(w, r, body, req)
 		return
 	}
@@ -68,6 +77,12 @@ func (h *DBConnectionsSignupHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 		Email:         req.Email,
 		EmailVerified: false,
 	})
+}
+
+// storesConnection reports whether a signup on connection creates a stored
+// user: the store is on and holds the connection, or it is the default one.
+func (h *DBConnectionsSignupHandler) storesConnection(connection string) bool {
+	return h.Mgmt != nil && connection != "" && (connection == passwordConnection || h.Mgmt.OwnsConnection(connection))
 }
 
 // signupStored creates the stored user. Auth0 answers a signup with 200 and the
@@ -82,6 +97,11 @@ func (h *DBConnectionsSignupHandler) signupStored(w http.ResponseWriter, r *http
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
 	_ = d.Decode(&raw)
+	// The body must be exactly one JSON value.
+	if err := d.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeInvalidSignup(w)
+		return
+	}
 	fields := map[string]any{"connection": req.Connection, "email": req.Email, "password": req.Password}
 	for _, k := range signupPassthrough {
 		if v, ok := raw[k]; ok {

@@ -673,13 +673,11 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
-		// A blocked user is refused before the token is redeemed, so the
-		// refusal does not burn it.
-		if peek, known := h.Sessions.Refresh(req.RefreshToken); known && peek.Stored {
-			if exists, blocked := h.Mgmt.StillActive(peek.Subject); exists && blocked {
-				httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
-				return
-			}
+		// A blocked or deleted user is refused before the token is redeemed,
+		// so the refusal does not burn it.
+		if peek, known := h.Sessions.Refresh(req.RefreshToken); known && h.storedRefused(peek.Subject, peek.Stored) {
+			httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
+			return
 		}
 		grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 	}
@@ -703,16 +701,12 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 // Issue returns the refresh token to hand back, called only after the mints
 // succeeded.
 func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string, grant session.Grant, issue func(session.Grant, map[string]any) string) {
-	exists, blocked := false, false
-	if grant.Stored {
-		exists, blocked = h.Mgmt.StillActive(grant.Subject)
-	}
-	if exists && blocked {
-		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", "user is blocked")
+	if h.storedRefused(grant.Subject, grant.Stored) {
+		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
 		return
 	}
 	storedUser := ""
-	if exists {
+	if grant.Stored {
 		storedUser = grant.Subject
 	}
 	// Request values win; an omitted audience/scope falls back to the stored
