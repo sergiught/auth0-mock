@@ -100,6 +100,33 @@ func (s *Store) Profile(subject string) (map[string]any, bool) {
 	return maps.Clone(p), true
 }
 
+// ForgetSubject drops the profile, login sessions, refresh tokens and opaque
+// access tokens of subject.
+func (s *Store) ForgetSubject(subject string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.profiles, subject)
+	s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
+	for id, l := range s.logins {
+		if l.Subject == subject {
+			delete(s.logins, id)
+		}
+	}
+	s.loginOrder = slices.DeleteFunc(s.loginOrder, func(id string) bool { _, ok := s.logins[id]; return !ok })
+	for tok, e := range s.refresh {
+		if e.grant.Subject == subject {
+			delete(s.refresh, tok)
+		}
+	}
+	s.refreshOrder = slices.DeleteFunc(s.refreshOrder, func(tok string) bool { _, ok := s.refresh[tok]; return !ok })
+	for tok, a := range s.access {
+		if a.Subject == subject {
+			delete(s.access, tok)
+		}
+	}
+	s.accessOrder = slices.DeleteFunc(s.accessOrder, func(tok string) bool { _, ok := s.access[tok]; return !ok })
+}
+
 // Clear forgets everything.
 func (s *Store) Clear() {
 	s.mu.Lock()

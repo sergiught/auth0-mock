@@ -489,5 +489,5 @@ func TestPR1OrgConnectionsSeedStillLoads(t *testing.T) {
 	err := e.NewStore(fixedNow).Load(raw(t, `{"organizations": [{"id": "org_1", "name": "acme"}],
 	  "organizations/org_1/connections": [{"connection_id": "con_9"}]}`))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "con_9")
+	assert.Contains(t, err.Error(), "The connection does not exist")
 }

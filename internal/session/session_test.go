@@ -395,3 +395,34 @@ func TestPendingLogins_EvictsOldestAtMaxEntries(t *testing.T) {
 	_, ok = s.Pending(second, now)
 	assert.True(t, ok)
 }
+
+func TestForgetSubject(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	for _, sub := range []string{"auth0|x", "auth0|y"} {
+		s.RememberProfile(sub, map[string]any{"sub": sub})
+		s.RememberRefresh("rt-"+sub, Grant{Subject: sub})
+		s.RememberAccess("at-"+sub, Access{Subject: sub, ExpiresAt: now.Add(time.Hour)})
+	}
+	lx, ly := s.StartLogin("auth0|x", now), s.StartLogin("auth0|y", now)
+
+	s.ForgetSubject("auth0|x")
+
+	_, ok := s.Profile("auth0|x")
+	assert.False(t, ok)
+	_, ok = s.Login(lx)
+	assert.False(t, ok)
+	_, ok = s.Refresh("rt-auth0|x")
+	assert.False(t, ok)
+	_, ok = s.Access("at-auth0|x")
+	assert.False(t, ok)
+
+	_, ok = s.Profile("auth0|y")
+	assert.True(t, ok)
+	_, ok = s.Login(ly)
+	assert.True(t, ok)
+	_, ok = s.Refresh("rt-auth0|y")
+	assert.True(t, ok)
+	_, ok = s.Access("at-auth0|y")
+	assert.True(t, ok)
+}

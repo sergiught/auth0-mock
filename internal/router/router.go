@@ -265,6 +265,9 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 	if d.Sessions == nil {
 		d.Sessions = session.NewStore()
 	}
+	if d.Mgmt != nil {
+		d.Mgmt.OnUserDelete(d.Sessions.ForgetSubject)
+	}
 	if d.AuthorizeErrors == nil {
 		d.AuthorizeErrors = authorizeerr.NewStore()
 	}

@@ -33,6 +33,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/router"
 	"github.com/sergiught/auth0-mock/internal/seed"
+	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
@@ -479,4 +480,28 @@ func TestNamespaceResetKeepsSeededManagementData(t *testing.T) {
 	require.Equal(t, http.StatusOK, do(http.MethodGet, "/api/v2/roles/rol_seeded").Code)
 	require.Equal(t, http.StatusNoContent, do(http.MethodPost, "/admin0/reset").Code)
 	assert.Equal(t, http.StatusOK, do(http.MethodGet, "/api/v2/roles/rol_seeded").Code)
+}
+
+func TestDeleteUserEndsSessions(t *testing.T) {
+	sessions := session.NewStore()
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+		d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+		d.Sessions = sessions
+	})
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+	}
+	rec := do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	sessions.RememberProfile("auth0|x", map[string]any{"sub": "auth0|x"})
+	sessions.RememberProfile("auth0|y", map[string]any{"sub": "auth0|y"})
+
+	rec = do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "")
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	_, ok := sessions.Profile("auth0|x")
+	assert.False(t, ok)
+	_, ok = sessions.Profile("auth0|y")
+	assert.True(t, ok)
 }

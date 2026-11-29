@@ -222,3 +222,20 @@ func TestRemoveCascadeKeepsLiteralSiblingRoute(t *testing.T) {
 	_, ok = s.get("/flows/vault/connections", "c1")
 	assert.True(t, ok, "the vault connections collection is a separate route")
 }
+
+func TestOnUserDelete(t *testing.T) {
+	h := newHarness(t)
+	var got []string
+	h.s.OnUserDelete(func(id string) {
+		got = append(got, id)
+		assert.True(t, h.s.mu.TryLock(), "called under the lock") // Unlocks below.
+		h.s.mu.Unlock()
+	})
+	h.mkUser("auth0|x")
+	h.mkRole("r")
+	code, _, _ := h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
+	require.Equal(t, 204, code)
+	code, _, _ = h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
+	require.Equal(t, 404, code)
+	assert.Equal(t, []string{"auth0|x"}, got)
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,8 @@ type Store struct {
 	secrets map[string]string
 	// Links holds relation links, keyed by relKey.
 	links map[string][]link
+	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
+	onUserDelete []func(userID string)
 }
 
 // NewStore returns an empty store that stamps times from now.
@@ -305,7 +308,21 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 	return copyObject(o), nil
 }
 
+// OnUserDelete registers fn to run after a user is removed, outside the
+// store's lock, with the user's id.
+func (s *Store) OnUserDelete(fn func(userID string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onUserDelete = append(s.onUserDelete, fn)
+}
+
 func (s *Store) remove(coll, id string) bool {
+	var notify []func(string)
+	defer func() { // Runs after the unlock below.
+		for _, fn := range notify {
+			fn(id)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -319,6 +336,7 @@ func (s *Store) remove(coll, id string) bool {
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)
+		notify = slices.Clone(s.onUserDelete)
 	}
 	for i, x := range c.order {
 		if x == id {

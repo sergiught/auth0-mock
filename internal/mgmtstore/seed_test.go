@@ -419,3 +419,115 @@ func TestSeedAcceptsValuesAnUpdateBodyAccepts(t *testing.T) {
 	require.NoError(t, tg.checkObject(Object{"k": "abc"}))
 	require.Error(t, tg.checkObject(Object{"k": ""}))
 }
+
+const relationsSeed = `{
+  "users": [{"user_id": "auth0|alice", "email": "a@example.com", "connection": "Username-Password-Authentication"}],
+  "roles": [{"id": "rol_1", "name": "admin"}],
+  "connections": [{"id": "con_1", "name": "db", "strategy": "auth0"}],
+  "clients": [{"client_id": "cli_1", "name": "app", "app_type": "spa"}],
+  "organizations": [{"id": "org_1", "name": "acme"}],
+  "management_placeholder": null
+}`
+
+func relationsData(t *testing.T, rels string) map[string]json.RawMessage {
+	t.Helper()
+	m := raw(t, strings.Replace(relationsSeed, `,
+  "management_placeholder": null`, "", 1))
+	m["relations"] = json.RawMessage(rels)
+	return m
+}
+
+func TestSeedRelations(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(relationsData(t, `{
+	  "organizations/org_1/members/auth0|alice/roles": ["rol_1"],
+	  "organizations/org_1/members": ["auth0|alice"],
+	  "users/auth0|alice/roles": ["rol_1"],
+	  "roles/rol_1/permissions": [{"resource_server_identifier":"https://api","permission_name":"read:x"}],
+	  "users/auth0|alice/permissions": [{"resource_server_identifier":"https://api","permission_name":"write:x"}],
+	  "organizations/org_1/enabled_connections": [{"connection_id":"con_1","assign_membership_on_login":true}],
+	  "organizations/org_1/clients": [{"client_id":"cli_1","use_for_member_access":true}]
+	}`)))
+	assert.Equal(t, []string{"rol_1"}, h.ids("/api/v2/users/auth0%7Calice/roles", "", "", "id"))
+	assert.Equal(t, []string{"auth0|alice"}, h.ids("/api/v2/roles/rol_1/users", "", "", "user_id"))
+	assert.Equal(t, []string{"auth0|alice"}, h.ids("/api/v2/organizations/org_1/members", "", "", "user_id"))
+	assert.Equal(t, []string{"rol_1"}, h.ids("/api/v2/organizations/org_1/members/auth0%7Calice/roles", "", "", "id"))
+	assert.Equal(t, []string{"con_1"}, h.ids("/api/v2/organizations/org_1/connections", "", "", "connection_id"))
+	assert.Equal(t, []string{"cli_1"}, h.ids("/api/v2/organizations/org_1/clients", "", "clients", "client_id"))
+	assert.Equal(t, []string{"read:x"}, h.ids("/api/v2/roles/rol_1/permissions", "", "", "permission_name"))
+	assert.Equal(t, []string{"write:x", "read:x"}, h.ids("/api/v2/users/auth0%7Calice/permissions", "", "", "permission_name"))
+
+	e, _ := loadEngine(t)
+	for rels, want := range map[string]string{
+		`{"users/auth0|alice/roles": ["rol_9"]}`:                `management.relations."users/auth0|alice/roles"[0]: The role does not exist.`,
+		`{"users/auth0|nobody/roles": ["rol_1"]}`:               `management.relations."users/auth0|nobody/roles": The user does not exist.`,
+		`{"roles/rol_1/users": ["auth0|alice"]}`:                `management.relations."roles/rol_1/users"`,
+		`{"users/auth0|alice/roles": [5]}`:                      `management.relations."users/auth0|alice/roles"[0]: `,
+		`{"organizations/org_1/clients": [{"client_id": 5}]}`:   `management.relations."organizations/org_1/clients"[0]: `,
+		`{"users/auth0|alice/roles": "rol_1"}`:                  `management.relations."users/auth0|alice/roles": must be an array`,
+		`{"organizations/org_9/members/auth0|alice/roles": []}`: `management.relations."organizations/org_9/members/auth0|alice/roles": No organization found by that id or name`,
+	} {
+		s := e.NewStore(fixedNow)
+		err := s.Load(relationsData(t, rels))
+		require.Error(t, err, rels)
+		assert.Contains(t, err.Error(), want, rels)
+		assert.Empty(t, s.Export(), "all-or-nothing: "+rels)
+	}
+}
+
+func TestSeedRelationKeyOutsideRelations(t *testing.T) {
+	e, _ := loadEngine(t)
+	for _, key := range []string{"users/auth0|alice/roles", "organizations/org_1/enabled_connections", "organizations/org_1/clients", "roles/rol_1/users"} {
+		m := relationsData(t, `{}`)
+		delete(m, "relations")
+		m[key] = json.RawMessage(`[]`)
+		err := e.NewStore(fixedNow).Load(m)
+		require.Error(t, err, key)
+		assert.Contains(t, err.Error(), key)
+		assert.Contains(t, err.Error(), "management.relations")
+	}
+}
+
+func TestExportRelationsRoundTrip(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(relationsData(t, `{
+	  "organizations/org_1/members": ["auth0|alice"],
+	  "organizations/org_1/members/auth0|alice/roles": ["rol_1"],
+	  "users/auth0|alice/roles": ["rol_1"],
+	  "roles/rol_1/permissions": [{"resource_server_identifier":"https://api","permission_name":"read:x"}],
+	  "organizations/org_1/enabled_connections": [{"connection_id":"con_1","assign_membership_on_login":true}],
+	  "organizations/org_1/clients": [{"client_id":"cli_1"}]
+	}`)))
+	code, _, b := h.do("POST", "/api/v2/users", "", `{"user_id":"auth0|bob","connection":"x","email":"b@b.co","password":"Secret123!"}`)
+	require.Equal(t, 201, code, string(b))
+	code, _, b = h.do("POST", "/api/v2/users/auth0%7Cbob/permissions", "", `{"permissions":[{"resource_server_identifier":"https://api","permission_name":"p"}]}`)
+	require.Equal(t, 201, code, string(b))
+
+	out1 := h.s.Export()
+	rels, ok := out1["relations"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, []any{"rol_1"}, rels["users/auth0|alice/roles"])
+	assert.Equal(t, []any{"auth0|alice"}, rels["organizations/org_1/members"])
+	assert.Equal(t, []any{map[string]any{"connection_id": "con_1", "assign_membership_on_login": true, "is_signup_enabled": false, "show_as_button": true, "is_enabled": true}}, rels["organizations/org_1/enabled_connections"])
+	assert.NotContains(t, rels, "organizations/org_1/connections")
+
+	b, err := json.Marshal(out1)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "Secret123!")
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(b, &m))
+	e, _ := loadEngine(t)
+	s2 := e.NewStore(fixedNow)
+	require.NoError(t, s2.Load(m))
+	b2, err := json.Marshal(s2.Export())
+	require.NoError(t, err)
+	assert.JSONEq(t, string(b), string(b2))
+}
+
+func TestCheckSeedRelations(t *testing.T) {
+	e, _ := loadEngine(t)
+	require.NoError(t, e.CheckSeed(relationsData(t, `{"users/auth0|alice/roles": ["rol_1"]}`)))
+	err := e.CheckSeed(relationsData(t, `{"users/auth0|alice/roles": ["rol_9"]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "The role does not exist.")
+}

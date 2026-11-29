@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -523,16 +524,23 @@ func (s *Store) loadAll(data map[string]json.RawMessage) error {
 		return strings.Count(keys[i], "/") < strings.Count(keys[j], "/")
 	})
 	for _, key := range keys {
+		if key == relationsKey {
+			continue
+		}
 		if err := s.loadKey(key, data[key]); err != nil {
 			return err
 		}
+	}
+	// Relations load last, so both ends of every link are in the seed.
+	if rawVal, ok := data[relationsKey]; ok {
+		return s.loadRelations(rawVal)
 	}
 	return nil
 }
 
 func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
-	if rp, params, ok := s.engine.linkPathAt("/" + key); ok {
-		return s.loadLinks(key, rp, params, rawVal)
+	if rp, params, ok := s.engine.relPathAt("/" + key); ok {
+		return s.loadTopLevelLinks(key, rp, params, rawVal)
 	}
 	t, ok := s.engine.lookup("/" + key)
 	if !ok {
@@ -574,13 +582,24 @@ func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
 	return nil
 }
 
-// linkPathAt finds the link path whose template fits path, among the paths
-// whose links are objects of their own (the ones a seed can carry).
-func (e *Engine) linkPathAt(path string) (*relPath, map[string]string, bool) {
+// loadTopLevelLinks loads a relation path seeded at the top level of
+// management: only the PR 1 org connections key may be.
+func (s *Store) loadTopLevelLinks(key string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
+	if rp != &relOrgConnections.Paths[1] {
+		return fmt.Errorf("management.%q: relation links belong under management.relations", key)
+	}
+	return s.loadLinks(fmt.Sprintf("management.%q", key), rp, params, rawVal)
+}
+
+// relationsKey is the management key holding every relation's links.
+const relationsKey = "relations"
+
+// relPathAt finds the relation path whose template fits path.
+func (e *Engine) relPathAt(path string) (*relPath, map[string]string, bool) {
 	for _, rel := range relations {
 		for i := range rel.Paths {
 			rp := &rel.Paths[i]
-			if params, ok := pathParams(rp.Template, path); ok && rp.IDField != "" {
+			if params, ok := pathParams(rp.Template, path); ok {
 				return rp, params, true
 			}
 		}
@@ -588,24 +607,101 @@ func (e *Engine) linkPathAt(path string) (*relPath, map[string]string, bool) {
 	return nil, nil, false
 }
 
-// loadLinks links the owner a seed key names to each object's IDField target.
-// Both ends must already be in the seed.
-func (s *Store) loadLinks(key string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
-	var items []Object
-	if err := decodeJSON(rawVal, &items); err != nil || items == nil {
-		return fmt.Errorf("management.%q: must be an array of objects", key)
+// loadRelations loads management.relations: each key is the owning path of a
+// relation with ids filled in, each value the links its POST body carries.
+func (s *Store) loadRelations(rawVal json.RawMessage) error {
+	var all map[string]json.RawMessage
+	if err := decodeJSON(rawVal, &all); err != nil || all == nil {
+		return fmt.Errorf("management.%s: must be an object", relationsKey)
 	}
-	owner := params[rp.OwnerParam]
+	type entry struct {
+		key    string
+		rp     *relPath
+		params map[string]string
+	}
+	var entries []entry
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		rp, params, ok := s.engine.relPathAt("/" + key)
+		if !ok || rp.Reverse {
+			return fmt.Errorf("management.%s.%q: not an owning relation path", relationsKey, key)
+		}
+		entries = append(entries, entry{key, rp, params})
+	}
+	// A relation's order in the table puts members before member roles.
+	order := func(rp *relPath) int { return slices.Index(relations, rp.Rel) }
+	slices.SortStableFunc(entries, func(a, b entry) int { return order(a.rp) - order(b.rp) })
+	for _, e := range entries {
+		if err := s.loadLinks(fmt.Sprintf("management.%s.%q", relationsKey, e.key), e.rp, e.params, all[e.key]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// postBody returns the body one link item travels in on the path's POST, so
+// a seed item is checked by the schema the API checks it with.
+func (rp *relPath) postBody(item any) Object {
+	if rp.IDField != "" && rp.Single {
+		obj, _ := item.(map[string]any)
+		return obj
+	}
+	return Object{rp.BodyKey: []any{item}}
+}
+
+// checkLinkItem validates one seed item against the path's POST schema.
+func (e *Engine) checkLinkItem(rp *relPath, item any) error {
+	for _, op := range e.ops {
+		if op.Method != http.MethodPost || op.Template != rp.Template {
+			continue
+		}
+		body := bodySchema(op.Op)
+		if body == nil || body.Value == nil {
+			return nil
+		}
+		return body.Value.VisitJSON(rp.postBody(item), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
+	}
+	return nil
+}
+
+// loadLinks links the owner the path names to each seed item. Both ends must
+// already be in the seed; label prefixes every error.
+func (s *Store) loadLinks(label string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
+	var items []any
+	if err := decodeJSON(rawVal, &items); err != nil || items == nil {
+		return fmt.Errorf("%s: must be an array", label)
+	}
+	owner, scope := params[rp.OwnerParam], params[rp.ScopeParam]
 	if !s.has(fill(rp.Owner, params), owner) {
-		return fmt.Errorf("management.%q: parent %q is not in the seed", key, strings.TrimPrefix(rp.Owner+"/"+owner, "/"))
+		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
+		return fmt.Errorf("%s: %s", label, ownerType.notFoundMsg)
+	}
+	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
+		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
+		return fmt.Errorf("%s: %s", label, scopeType.notFoundMsg)
 	}
 	target := fill(rp.Target, params)
-	for i, obj := range items {
-		id, _ := obj[rp.IDField].(string)
-		if !s.has(target, id) {
-			return fmt.Errorf("management.%s[%d]: %s %q is not in the seed", key, i, rp.IDField, id)
+	for i, item := range items {
+		if err := s.engine.checkLinkItem(rp, item); err != nil {
+			return fmt.Errorf("%s[%d]: %w", label, i, err)
 		}
-		s.addLinks(rp.Rel, "", []link{rp.newLink(owner, id, rp.newFields(obj))})
+		var l link
+		switch obj, _ := item.(map[string]any); {
+		case rp.Target == "":
+			rsi, _ := obj["resource_server_identifier"].(string)
+			name, _ := obj["permission_name"].(string)
+			l = rp.newLink(owner, permKey(rsi, name), Object{"resource_server_identifier": rsi, "permission_name": name})
+		case rp.IDField != "":
+			id, _ := obj[rp.IDField].(string)
+			l = rp.newLink(owner, id, rp.newFields(obj))
+		default:
+			id, _ := item.(string)
+			l = rp.newLink(owner, id, nil)
+		}
+		if rp.Target != "" && !s.has(target, rp.otherEnd(l)) {
+			targetType, _ := s.engine.mainTypeFor(rp.Target)
+			return fmt.Errorf("%s[%d]: %s", label, i, targetType.notFoundMsg)
+		}
+		s.addLinks(rp.Rel, scope, []link{l})
 	}
 	return nil
 }
@@ -669,6 +765,7 @@ func (s *Store) Export() map[string]any {
 	for k, o := range s.settings {
 		settings[k] = copyObject(o)
 	}
+	rels := s.exportLinks()
 	s.mu.Unlock()
 
 	out := map[string]any{}
@@ -689,5 +786,67 @@ func (s *Store) Export() map[string]any {
 		}
 		out[strings.TrimPrefix(k, "/")] = o
 	}
+	if len(rels) > 0 {
+		out[relationsKey] = rels
+	}
 	return out
+}
+
+var linkKeyEscaper = strings.NewReplacer("%", "%25", "/", "%2F")
+
+// exportLinks returns the links in seed shape: each key is the owning path
+// of a relation with ids filled in, each value the items its POST carries,
+// in link order. Caller holds s.mu.
+func (s *Store) exportLinks() map[string]any {
+	out := map[string]any{}
+	for _, rel := range relations {
+		rp := &rel.Paths[0]
+		for _, ckey := range slices.Sorted(maps.Keys(s.links)) {
+			scope, ok := strings.CutPrefix(ckey, rel.Name+"\x00")
+			if !ok {
+				continue
+			}
+			byOwner := map[string][]any{}
+			for _, l := range s.links[ckey] {
+				owner := l.a
+				if rp.Reverse {
+					owner = l.b
+				}
+				byOwner[owner] = append(byOwner[owner], rp.seedItem(l))
+			}
+			for owner, items := range byOwner {
+				params := map[string]string{rp.OwnerParam: linkKeyEscaper.Replace(owner)}
+				if rp.ScopeParam != "" {
+					params[rp.ScopeParam] = linkKeyEscaper.Replace(scope)
+				}
+				out[strings.TrimPrefix(fillRaw(rp.Template, params), "/")] = items
+			}
+		}
+	}
+	return out
+}
+
+// fillRaw replaces every {param} segment of template with its value, as is.
+func fillRaw(template string, params map[string]string) string {
+	segs := strings.Split(template, "/")
+	for i, seg := range segs {
+		if isParam(seg) {
+			segs[i] = params[paramName(seg)]
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
+// seedItem is the item l takes in a seed: the other end's id, a permission
+// pair, or the POST object holding the id and the link's fields.
+func (rp *relPath) seedItem(l link) any {
+	switch {
+	case rp.Target == "":
+		return copyObject(l.fields)
+	case rp.IDField != "":
+		obj := copyObject(l.fields)
+		obj[rp.IDField] = rp.otherEnd(l)
+		return obj
+	}
+	return rp.otherEnd(l)
 }
