@@ -198,13 +198,14 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 | `wildcard in a bare term` | `*` in a term with no field |
 | `malformed range` | a range that is not `[a TO b]` |
 | `field grouping` | a field followed by `(`, as in `name:("a" OR "b")` |
-| `symbolic operator (&&, ||, !)` | `&&`, `||`, or a clause starting with `!` |
+| `symbolic operator (&&, ||, !)` | `&&` or `||` anywhere outside quotes, or a clause starting with `!` (a `!` inside a value is a literal) |
 | `required operator (+)` | a clause starting with `+`, as in `+email:jo*` (a `+` inside a value, as in `email:a+b@x.com`, is fine) |
 | `escape character (\)` | a `\` in an unquoted value |
 | `nesting too deep` | more than 100 levels of brackets or `NOT` and `-` |
 | `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"`, or one of `( ) [ ] { }` inside a value, as in `name:ann]` |
 | `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, a `q` of only spaces, or a query that ends after an operator (`a AND`, `a OR`, a bare `NOT` or `-`) |
-| `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b` |
+| `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b`, or an operator right before `)`, as in `(a OR)` |
+| `wildcard in a field name` | a `*` in a field name, as in `na*me:ann` (field names also get the escape, `?`, `~`, `^` and bracket checks) |
 
 ### fields, sort and filters
 

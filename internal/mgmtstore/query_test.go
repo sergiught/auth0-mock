@@ -51,6 +51,9 @@ func TestParseAndMatch(t *testing.T) {
 		{`alice`, []string{"6"}},
 		{`"Alice Smith"`, []string{"1"}},
 		{`"Alice: Smith"`, []string{"7"}},
+		{`name:"a&&b"`, nil},
+		{`email:a|b`, nil},
+		{`app_metadata.plan:pro`, []string{"1", "4"}},
 	}
 	for _, r := range rows {
 		t.Run(r.q, func(t *testing.T) {
@@ -95,6 +98,15 @@ func TestParseUnsupported(t *testing.T) {
 		{`name:"Alice Smith"~2`, "fuzzy match (~)"},
 		{`"x"^2`, "boost (^)"},
 		{`name:"x"^2`, "boost (^)"},
+		{`(name:ann OR)`, "operator without operand"},
+		{`(name:ann AND)`, "operator without operand"},
+		{`(NOT)`, "operator without operand"},
+		{`na\me:ann`, "escape character (\\)"},
+		{`na?me:ann`, "single-character wildcard (?)"},
+		{`na(me:ann`, "unbalanced bracket"},
+		{`na*me:ann`, "wildcard in a field name"},
+		{`name:ann||name:bob`, "symbolic operator (&&, ||, !)"},
+		{`name:ann&&blocked:true`, "symbolic operator (&&, ||, !)"},
 		{`:x`, "empty field name"},
 		{`name:("example name" OR "test user")`, "field grouping"},
 		{`name:(jo OR test*)`, "field grouping"},

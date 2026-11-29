@@ -274,11 +274,20 @@ func (p *qparser) peekOp() string {
 	p.skipSpace()
 	rest := p.s[p.pos:]
 	for _, op := range []string{"AND", "OR", "NOT"} {
-		if strings.HasPrefix(rest, op) && (len(rest) == len(op) || strings.ContainsRune(" \t\n\r(", rune(rest[len(op)]))) {
+		if strings.HasPrefix(rest, op) && (len(rest) == len(op) || strings.ContainsRune(" \t\n\r()", rune(rest[len(op)]))) {
 			return op
 		}
 	}
 	return ""
+}
+
+// needOperand rejects an operator that is followed by a closing bracket.
+func (p *qparser) needOperand() error {
+	p.skipSpace()
+	if p.pos < len(p.s) && p.s[p.pos] == ')' {
+		return &querySyntaxErr{"operator without operand"}
+	}
+	return nil
 }
 
 func (p *qparser) parseOr() (query, error) {
@@ -289,6 +298,9 @@ func (p *qparser) parseOr() (query, error) {
 	parts := orQ{first}
 	for p.peekOp() == "OR" {
 		p.pos += 2
+		if err := p.needOperand(); err != nil {
+			return nil, err
+		}
 		next, err := p.parseAnd()
 		if err != nil {
 			return nil, err
@@ -314,6 +326,9 @@ func (p *qparser) parseAnd() (query, error) {
 		}
 		if op == "AND" {
 			p.pos += 3
+			if err := p.needOperand(); err != nil {
+				return nil, err
+			}
 		}
 		next, err := p.parseNot()
 		if err != nil {
@@ -335,6 +350,9 @@ func (p *qparser) parseNot() (query, error) {
 		}
 		defer p.leave()
 		p.pos += 3
+		if err := p.needOperand(); err != nil {
+			return nil, err
+		}
 		q, err := p.parseNot()
 		if err != nil {
 			return nil, err
@@ -446,6 +464,9 @@ func parseClause(word string) (query, error) {
 	if field == "" {
 		return nil, &querySyntaxErr{"empty field name"}
 	}
+	if err := checkField(field); err != nil {
+		return nil, err
+	}
 	if val == "" {
 		return nil, &querySyntaxErr{"empty value"}
 	}
@@ -524,10 +545,20 @@ func checkValue(v string) error {
 		return &querySyntaxErr{"boost (^)"}
 	case strings.ContainsRune(v, '?'):
 		return &querySyntaxErr{"single-character wildcard (?)"}
+	case strings.Contains(v, "&&") || strings.Contains(v, "||"):
+		return &querySyntaxErr{"symbolic operator (&&, ||, !)"}
 	case strings.ContainsAny(v, "()[]{}"):
 		return &querySyntaxErr{"unbalanced bracket"}
 	}
 	return nil
+}
+
+// checkField applies the value checks to a field name and rejects wildcards.
+func checkField(f string) error {
+	if strings.ContainsRune(f, '*') {
+		return &querySyntaxErr{"wildcard in a field name"}
+	}
+	return checkValue(f)
 }
 
 // phraseTail rejects a fuzzy or boost modifier after a closing quote.
