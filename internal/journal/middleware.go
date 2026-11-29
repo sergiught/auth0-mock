@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,66 +169,20 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 // the whole body is withheld.
 const UnparseableBodyPlaceholder = "[unparseable body withheld]"
 
-// RedactStoredBody removes a password from a request body the store
-// served, as the store keeps it write-only. The declared Content-Type is
-// not trusted: the body's content picks the redaction. A body that parses
-// as JSON loses its password keys at any depth; otherwise one that parses
-// as form data loses its password pairs; anything else (truncated, multipart,
-// plain text, a bare JSON value) is replaced by UnparseableBodyPlaceholder.
+// RedactStoredBody removes the password from a request body the store
+// served, as the store keeps it write-only. The Management API takes only
+// JSON, so a body that parses as a JSON object or array loses its password
+// keys at any depth, and anything else (a form, truncated or multipart
+// data, plain text, a bare JSON value) is replaced by
+// UnparseableBodyPlaceholder. An empty body has nothing to hide.
 func RedactStoredBody(body []byte) []byte {
-	if len(bytes.TrimSpace(body)) == 0 {
+	if len(body) == 0 {
 		return body
 	}
 	if json.Valid(body) {
 		return redactJSONBody(body)
 	}
-	if isForm(body) {
-		return redactFormBody(body)
-	}
 	return []byte(UnparseableBodyPlaceholder)
-}
-
-// isForm reports whether body is a strict urlencoded form: only characters
-// a form encoder leaves unescaped, and every "&"-separated pair a non-empty
-// key, "=" and a value, all decoding cleanly, with no separator hidden in a
-// key escape. Bare text, empty pairs, multipart and cut-off JSON do not pass.
-func isForm(body []byte) bool {
-	for _, c := range body {
-		if !strings.ContainsRune("-._~%+=&*", rune(c)) && !isAlnum(c) {
-			return false
-		}
-	}
-	for _, p := range strings.Split(string(body), "&") {
-		k, v, ok := strings.Cut(p, "=")
-		if !ok || k == "" {
-			return false
-		}
-		dk, err := url.QueryUnescape(k)
-		if err != nil || strings.ContainsAny(dk, "&=") {
-			return false
-		}
-		if _, err := url.QueryUnescape(v); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
-func isAlnum(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
-func redactFormBody(body []byte) []byte {
-	pairs := strings.Split(string(body), "&")
-	kept := pairs[:0]
-	for _, p := range pairs {
-		k, _, _ := strings.Cut(p, "=")
-		if name, err := url.QueryUnescape(k); err == nil && strings.EqualFold(name, "password") {
-			continue
-		}
-		kept = append(kept, p)
-	}
-	return []byte(strings.Join(kept, "&"))
 }
 
 // redactJSONBody drops every password key, at any depth and inside arrays.

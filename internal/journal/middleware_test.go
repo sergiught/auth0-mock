@@ -238,13 +238,7 @@ func TestJournalRedactsStoredPassword(t *testing.T) {
 	require.Len(t, es, 3)
 	assert.Equal(t, `{"email":"a@x.io"}`, string(es[0].Body))
 	assert.Equal(t, raw, string(es[1].Body), "unmarked entry keeps the body byte for byte")
-	assert.JSONEq(t, `"email=a%40x.io&x=1"`, string(es[2].Body))
-}
-
-func TestRedactStoredBodyDecodesFormKeys(t *testing.T) {
-	assert.Equal(t, "email=a", string(RedactStoredBody([]byte("%70assword=s3cret&email=a"))))
-	assert.Equal(t, "a=1", string(RedactStoredBody([]byte("pass%77ord=s3cret&a=1"))))
-	assert.Equal(t, "x=1", string(RedactStoredBody([]byte("x=1"))))
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[2].Body))
 }
 
 func TestJournalRedactsRejectedStoredWrite(t *testing.T) {
@@ -299,23 +293,23 @@ func TestJournalRedactsRejectedArrayBody(t *testing.T) {
 	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(`"s3cret-pw"`))))
 }
 
-// Only JSON and a strict form (every pair a non-empty key, "=", a value)
-// are kept and filtered; everything else is withheld whole.
-func TestRedactStoredBodyStrictForm(t *testing.T) {
+// Only JSON is kept (with its password keys dropped); everything else,
+// forms included, is withheld whole.
+func TestRedactStoredBodyOnlyFiltersJSON(t *testing.T) {
 	w := UnparseableBodyPlaceholder
 	cases := []struct{ name, body, want string }{
 		{"bare text", "s3cret-pw", w},
-		{"bare key", "password", w},
-		{"bare then pair", "a&password=x", w},
-		{"empty key", "=x", w},
-		{"empty pair", "a=1&&b=2", w},
-		{"trailing separator", "a=1&", w},
+		{"bare key with equals", "s3cret-pw=", w},
+		{"form password", "password=x", w},
+		{"form pair", "a=b&password=x", w},
+		{"form", "email=a%40x.io&password=x&n=1", w},
 		{"semicolon", "a=1;password=x", w},
-		{"escaped separator in key", "s3cret%26pw%3Dx=1", w},
-		{"bad escape", "a=%zz", w},
-		{"valid form", "email=a%40x.io&password=x&n=1", "email=a%40x.io&n=1"},
-		{"empty value", "a=&b=2", "a=&b=2"},
-		{"valid json", `{"a":1,"password":"x"}`, `{"a":1}`},
+		{"whitespace only", "  \n", w},
+		{"bare json string", `"s3cret-pw"`, w},
+		{"truncated json", `{"password":"x",`, w},
+		{"json", `{"a":1,"password":"x"}`, `{"a":1}`},
+		{"nested json", `{"u":{"password":"x"},"l":[{"password":"x","b":2}]}`, `{"l":[{"b":2}],"u":{}}`},
+		{"empty", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
