@@ -111,6 +111,47 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 - Deleting a user also ends that user's logins and tokens in the same namespace.
 - A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`). A login name that is not a stored user is not membership-checked.
 
+## Logins
+
+With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked.
+
+### Finding the user
+
+The login name matches a stored user's `email` or `username`, ignoring case, on one connection.
+
+| Login | Connection |
+|---|---|
+| `password-realm` grant | the `realm` |
+| `password` grant, the login page and the device `/activate` step | `Username-Password-Authentication` |
+
+A user created through the API or the seed file needs that `connection` (the Management API sets it for you).
+
+### What a stored user changes
+
+- **Password.** If the user has a `password`, the login must send exactly that. If not, any password works.
+- **`sub`.** The tokens carry the stored `user_id`, even when the user has no password. The MFA lookup tries the `user_id` first and then the login name.
+- **Profile.** The ID token and `/userinfo` take `email`, `email_verified`, `name`, `nickname`, `picture` and `updated_at` from the stored user. A [claims overlay and claim mappings](/auth0-mock/guides/login-flows/) still apply on top.
+- **Counters.** Each successful login adds one to `logins_count` and sets `last_login` to the mock's clock and `last_ip` to the caller's address.
+- **`permissions`.** The claim replaces the list you set with [`/admin0/permissions`](/auth0-mock/reference/whats-mocked/) for that audience. It holds the user's direct permissions plus the permissions of the user's roles for that audience. When the login names a stored organization, it also holds the permissions of the user's roles in that organization. An empty list leaves the claim out. Roles themselves never go in a token.
+- **Refresh.** A refreshed token is built the same way, so it follows later changes to the user's roles. Deleting the user or blocking them ends refreshing.
+
+### Refusals
+
+| Case | Password grants | Login page and `/activate` |
+|---|---|---|
+| Wrong password | `403` `invalid_grant`, `Wrong email or password.` | `200`, the form again with `Wrong email or password.` |
+| Blocked user | `401` `unauthorized`, `user is blocked` | `200`, the form again with `user is blocked` |
+
+A stored password never appears in a token, a log, the journal or the page.
+
+### Signup
+
+`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken gets `400` `invalid_signup` with `Invalid sign up`. On any other connection, and with the store off, signup answers the canned `201`.
+
+### Organizations
+
+See the last bullet of [Integrity](#integrity) for a login into a stored organization.
+
 ## Ids, timestamps and paging
 
 - A new object gets a random 24-character hexadecimal id, padded with zeros if the schema needs a longer one.
@@ -219,9 +260,3 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 
 - `GET /api/v2/users-by-email?email=ann@acme.com` returns a list of the users with that email, in creation order, and `[]` when none match. Case is ignored.
 - `GET /api/v2/organizations/name/{name}` returns the organization with that name, ignoring case. A miss gets the organization `404` from the table above.
-
-## Not in this release yet
-
-These are planned:
-
-- Logging in as a stored user.

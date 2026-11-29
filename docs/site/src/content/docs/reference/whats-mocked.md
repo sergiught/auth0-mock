@@ -26,7 +26,7 @@ Every route answers CORS preflights and echoes the caller's `Origin` (see `CORS_
 | `/mfa/associate` | POST | Enrolls a user's first authenticator (otp, sms, voice, email or push); it stays pending until confirmed by the matching mfa grant. See [enroll and manage authenticators](/auth0-mock/guides/login-flows/#enroll-and-manage-authenticators) |
 | `/mfa/authenticators` | GET | Lists the user's authenticators; needs an access token with `read:authenticators` |
 | `/mfa/authenticators/{id}` | DELETE | Removes one authenticator; needs `remove:authenticators` |
-| `/dbconnections/signup` | POST | Returns `{_id, email, email_verified:false}` |
+| `/dbconnections/signup` | POST | Returns the canned `201` `{_id, email, email_verified:false}`. With `MGMT_STORE=true`, on a database connection the store holds or `Username-Password-Authentication`, it creates a stored user instead: `200` `{_id, email, email_verified, ...}`, or `400` `invalid_signup` for a duplicate (see [Logins](/auth0-mock/guides/stored-data/#logins)) |
 | `/dbconnections/change_password` | POST | Returns the canned reset-email message |
 | `/passwordless/start` | POST | Returns `{_id, email, phone_number}` |
 | `/passwordless/verify` | POST | Same as the passwordless grant on `/oauth/token` |
