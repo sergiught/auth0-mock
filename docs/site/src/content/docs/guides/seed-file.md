@@ -108,20 +108,26 @@ The `management` key starts the [store](/auth0-mock/guides/stored-data/) with ob
 ```yaml
 management:
   roles:
-    - name: editor
+    - id: rol_editor
+      name: editor
   users:
     - user_id: "auth0|seeded"
       email: seeded@example.com
+      connection: Username-Password-Authentication
   tenants/settings:
     friendly_name: Test tenant
+  relations:
+    users/auth0|seeded/roles:
+      - rol_editor
 ```
 
+- Links between objects go under `management.relations`. Each key is the owning path with the ids filled in, and the value is what that path's POST takes: `users/<id>/roles` a list of role ids, `roles/<id>/permissions` and `users/<id>/permissions` a list of `{resource_server_identifier, permission_name}`, `organizations/<id>/members` a list of user ids, `organizations/<id>/members/<user_id>/roles` a list of role ids, and `organizations/<id>/enabled_connections` and `organizations/<id>/clients` a list of objects holding `connection_id` or `client_id`. Write `%` and `/` inside an id as `%25` and `%2F`. Both ends of a link must be in the seed. The API of a permission need not be. The one older key, `organizations/<id>/connections` at the top level of `management`, still loads. Any other relation key at the top level is an error.
 - Loading is all-or-nothing. One bad entry and nothing from `management` is loaded.
 - Seeded objects keep the `id`, `created_at` and `updated_at` you give them.
 - A key Auth0 does not declare for that object is an error, as is a path that is not stored. A nested collection needs its parent in the same seed.
 - Fields that are required to create an object but never returned when you read it, such as a user's `connection`, may be left out.
 - With `MGMT_STORE` off, the mock logs `seed file has management data but MGMT_STORE is off; ignoring it` and carries on.
-- `POST /admin0/reset` re-applies the seed. With `keep_seed=false` the store ends empty. Export writes a `management` key only when the store is not empty, and never includes passwords.
+- `POST /admin0/reset` re-applies the seed. With `keep_seed=false` the store ends empty. Export writes a `management` key only when the store is not empty, and never includes passwords. Links are written under `management.relations`, and keys are sorted.
 
 ## Reset
 

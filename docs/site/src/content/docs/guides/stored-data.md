@@ -24,6 +24,91 @@ Some paths stay stub-only. Examples are experimentation feature flags, segments 
 
 A nested collection needs its parent. Creating an invitation under an organization that does not exist gets a 404, as in Auth0.
 
+## Main types
+
+Users, roles, organizations, clients, connections, resource servers, client grants and organization invitations follow Auth0's own ids, defaults and error wording.
+
+| Type | Path | Id | Defaults |
+|---|---|---|---|
+| User | `/users` | `<provider>\|` plus 24 hex characters | `email_verified` false, `blocked` false, `logins_count` 0; `name`, `nickname`, `picture` and `identities` built from the email and connection |
+| Role | `/roles` | `rol_` plus 16 letters and digits | `description` is `""` |
+| Organization | `/organizations` | `org_` plus 16 letters and digits | `display_name` is the `name` |
+| Client | `/clients` | 32 letters and digits | random 64-character `client_secret`, `callbacks` `[]`, `is_first_party` true, `token_endpoint_auth_method` `client_secret_post`, the four default `grant_types` |
+| Connection | `/connections` | `con_` plus 16 letters and digits | `enabled_clients` `[]`, `options` `{}`, `is_domain_connection` false, `realms` is `[name]` |
+| Resource server | `/resource-servers` | 24 hex characters | `signing_alg` `RS256`, `token_lifetime` 86400, `token_lifetime_for_web` 7200, `scopes` `[]`, `allow_offline_access` false, `skip_consent_for_verifiable_first_party_clients` false |
+| Client grant | `/client-grants` | `cgr_` plus 16 letters and digits | `scope` `[]` |
+| Invitation | `/organizations/{id}/invitations` | `uinv_` plus 16 letters and digits | `ticket_id`, `invitation_url`, `created_at` and `expires_at` (604800 seconds unless you set `ttl_sec`) |
+
+A user's `<provider>` is the `strategy` of the stored connection it was created in, or `auth0` when that connection is not stored. A `user_id` you send without a `|` gets the same prefix. The user's `connection` is required.
+
+### Unique values
+
+A clash gets `409 Conflict`. The `message` is:
+
+| Clash | `message` | `errorCode` |
+|---|---|---|
+| User `email`, or `username`, in one connection (case ignored) | `The user already exists.` | `auth0_idp_error` |
+| Role `name` | `Role name already exists` | none |
+| Organization `name` | `An organization with this name already exists.` | none |
+| Connection `name` | `A connection with the same name already exists` | none |
+| Resource server `identifier` | `A resource server with the same identifier already exists.` | none |
+| Client grant `client_id` and `audience` | `A client grant for this client and audience already exists` | none |
+
+The same email in two different connections is fine.
+
+### Not found
+
+A missing object gets `404 Not Found` with these messages (and `errorCode` where one is listed):
+
+| Type | `message` | `errorCode` |
+|---|---|---|
+| User | `The user does not exist.` | `inexistent_user` |
+| Role | `The role does not exist.` | none |
+| Organization | `No organization found by that id or name` | none |
+| Client | `The client does not exist` | `inexistent_client` |
+| Connection | `The connection does not exist` | `inexistent_connection` |
+| Resource server | `The resource server does not exist` | `inexistent_resource_server` |
+| Client grant | `The grant does not exist.` | `inexistent_client_grant` |
+| Invitation | `The invitation does not exist.` | `inexistent_invitation` |
+
+### Passwords
+
+A user's `password` is write-only. The mock keeps it, but no response, export or journal entry ever carries it.
+
+### Metadata
+
+A PATCH to a user merges `user_metadata` and `app_metadata` one level deep, and a PATCH to an organization does the same for `metadata`. A `null` inside removes that entry. Any other field is replaced, and a `null` removes it.
+
+### Resource server routes
+
+The item routes of resource servers take the `identifier` (URL-encoded) as well as the `id`. If one value matches an id and another object's identifier, the id wins.
+
+## Relations
+
+Links between objects are stored too. Each path below lists, adds or removes links.
+
+| Path | Links |
+|---|---|
+| `/users/{id}/roles`, `/roles/{id}/users` | users and roles |
+| `/roles/{id}/permissions` | roles and permissions |
+| `/users/{id}/permissions` | users and permissions |
+| `/organizations/{id}/members`, `/users/{id}/organizations` | organizations and members |
+| `/organizations/{id}/members/{user_id}/roles`, `/organizations/{id}/roles/{role_id}/members` | roles a member holds in one organization |
+| `/organizations/{id}/connections`, `/organizations/{id}/enabled_connections` | connections enabled for an organization |
+| `/organizations/{id}/clients` | clients of an organization |
+
+- The two organization connection paths are one shared set. A connection added through one shows on the other.
+- `GET /users/{id}/permissions` also returns `sources` for each permission: `DIRECT`, or `ROLE` with the role's `source_id` and `source_name`.
+- Adding a link that already exists is accepted, and the existing link is kept.
+- Member roles belong to one organization, so a user can hold different roles in different organizations. Assigning roles to an organization member does not check that the user is a member. Auth0 probably does.
+- A permission is a pair of `resource_server_identifier` and `permission_name`. The API does not have to be stored: a permission naming an unstored API is accepted, unlike in Auth0. When the API is stored, the response also carries its `resource_server_name` and the scope's `description`.
+
+### Integrity
+
+- Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
+- Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
+- Deleting a user also ends that user's logins and tokens in the same namespace.
+
 ## Ids, timestamps and paging
 
 - A new object gets a random 24-character hexadecimal id, padded with zeros if the schema needs a longer one.
@@ -56,7 +141,7 @@ In the Go SDK, use `.Override()` on the builder. Delete the stub and the store a
 
 - Each [namespace](/auth0-mock/guides/parallel-tests/) has its own store. Two namespaces never see each other's objects.
 - `POST /admin0/reset` re-applies the [seed file](/auth0-mock/guides/seed-file/) if there is one, and empties the store otherwise. With `keep_seed=false` the store ends empty.
-- `GET /admin0/export` writes the stored data under a `management` key, only when there is some. Passwords are never included.
+- `GET /admin0/export` writes the stored data under a `management` key, only when there is some. Keys are sorted, and passwords are never included.
 
 ## Limit
 
@@ -66,7 +151,5 @@ Each stored collection holds at most 10000 objects. Past that, a create gets `42
 
 These are planned:
 
-- Auth0's own defaults and error wording for the main types (users, roles, organizations and similar).
-- Links between objects, such as the roles of a user.
 - Search.
 - Logging in as a stored user.
