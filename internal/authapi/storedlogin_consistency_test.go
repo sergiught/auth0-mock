@@ -147,3 +147,48 @@ func TestOrganizationIDWinsOverName(t *testing.T) {
 	assert.Equal(t, first, id)
 	assert.Equal(t, "first", name)
 }
+
+// A login that differs from a stored user's email or username only in letter
+// case is still a login of that user: the password is checked and the subject
+// is the user_id, never the typed name.
+func TestLoginNameCaseVariantsAreStoredLogins(t *testing.T) {
+	const realm = "http://auth0.com/oauth/grant-type/password-realm"
+	for _, name := range []string{"ALICE@Example.COM", " Alice@example.com ", "AliceU", "ALICEU"} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(`{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","username":"aliceU","password":"Sup3r-secret!"}`)
+			for gname, grant := range map[string]func(pw string) *httptest.ResponseRecorder{
+				"password": func(pw string) *httptest.ResponseRecorder { return f.grant("password", name, pw, "") },
+				"realm":    func(pw string) *httptest.ResponseRecorder { return f.grant(realm, name, pw, storeConn) },
+			} {
+				bad := grant("wrong-password")
+				assert.Equal(t, http.StatusForbidden, bad.Code, gname+": "+bad.Body.String())
+				good := grant("Sup3r-secret!")
+				require.Equal(t, http.StatusOK, good.Code, gname+": "+good.Body.String())
+				assert.Equal(t, "auth0|alice", jwtClaims(t, decodeToken(t, good).AccessToken)["sub"], gname)
+			}
+			// The login page: a wrong password gets no code, the right one does.
+			w := f.pagePost(f.authorizePage(t, nil), name, "wrong-password")
+			assert.NotContains(t, w.Header().Get("Location"), "code=")
+			w = f.pagePost(f.authorizePage(t, nil), name, "Sup3r-secret!")
+			assert.Contains(t, w.Header().Get("Location"), "code=")
+		})
+	}
+}
+
+// Two users of a connection cannot differ only in the case of their email or
+// username, whether created by POST /users or by signup.
+func TestUserNamesDifferingOnlyInCaseConflict(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","username":"aliceU","password":"Sup3r-secret!"}`)
+	for body, field := range map[string]string{
+		`{"connection":"` + storeConn + `","email":"ALICE@Example.com","password":"Sup3r-secret!"}`:                     "email",
+		`{"connection":"` + storeConn + `","email":"other@example.com","username":"ALICEU","password":"Sup3r-secret!"}`: "username",
+	} {
+		w := f.serve(http.MethodPost, "/api/v2/users", body)
+		assert.Equal(t, http.StatusConflict, w.Code, field+": "+w.Body.String())
+	}
+	w := f.signup(`{"client_id":"x","email":"ALICE@example.com","password":"P4ss!","connection":"` + storeConn + `"}`)
+	assert.GreaterOrEqual(t, w.Code, 400, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "_id")
+}

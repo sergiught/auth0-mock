@@ -124,6 +124,9 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	}
 	idExtra := map[string]any{"azp": req.ClientID, "auth_time": authTime.Unix()}
 	for k, v := range profile {
+		if k == "updated_at" && h.Mgmt == nil {
+			continue // Only stored profiles carry updated_at; the base kept none.
+		}
 		idExtra[k] = v
 	}
 	fillProfile(idExtra, subject)

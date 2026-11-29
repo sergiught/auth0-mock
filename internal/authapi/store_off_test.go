@@ -166,6 +166,18 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		record("mfa-org", token(url.Values{
 			"grant_type": {grantMFAOTP}, "client_id": {"app"}, "mfa_token": {field(ch, "mfa_token")}, "otp": {mfa.AcceptedOTP},
 		}))
+
+		// A token-exchange subject JWT carrying profile claims, among them
+		// updated_at: the id token, /userinfo and the refresh keep what base kept.
+		ms.SetRequired(false)
+		subj := fakeJWT(t, map[string]any{"sub": "auth0|u2", "email": "u2@example.com", "name": "U Two", "updated_at": "2020-01-01T00:00:00.000Z", "exp": now.Add(time.Hour).Unix()})
+		tx := token(url.Values{
+			"grant_type": {grantTokenExchange}, "client_id": {"app"}, "subject_token": {subj},
+			"subject_token_type": {"urn:acme:legacy"}, "scope": {"openid offline_access"},
+		})
+		record("exchange-profile", tx)
+		record("exchange-profile/userinfo", userinfo(field(tx, "access_token")))
+		record("exchange-profile/refresh", refresh(field(tx, "refresh_token")))
 	}
 
 	if os.Getenv("STORE_OFF_GOLDEN_UPDATE") == "1" {
