@@ -827,15 +827,21 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 	if obj == nil {
 		return errors.New("must be an object")
 	}
-	if err := t.checkObject(obj); err != nil {
-		return err
-	}
 	mt, _ := s.engine.mainTypeFor(t.route.Collection)
 	var pobj Object
 	if pc, pid, has := t.parent(); has {
 		pobj, _ = s.get(pc, pid)
 	}
+	// An explicit null on a defaulted field records a PATCH removal: take
+	// it out before checking, and keep the default from refilling it.
+	removed := s.takeRemovedDefaults(mt, obj, pobj)
+	if err := t.checkObject(obj); err != nil {
+		return err
+	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
+	for _, k := range removed {
+		delete(obj, k)
+	}
 	pw, hasPW := mt.takeSecret(obj)
 	var secret *string
 	if hasPW {
@@ -885,7 +891,9 @@ func (s *Store) Export() map[string]any {
 		if schema == nil {
 			schema = t.response
 		}
-		out[strings.TrimPrefix(k, "/")] = projectAll(colls[k], schema, t.proj)
+		items := projectAll(colls[k], schema, t.proj)
+		s.markRemovedDefaults(t, colls[k], items)
+		out[strings.TrimPrefix(k, "/")] = items
 	}
 	for k, o := range settings {
 		if t, ok := s.engine.lookup(k); ok {
@@ -997,4 +1005,54 @@ func (rp *relPath) seedItem(l link) any {
 		return obj
 	}
 	return rp.otherEnd(l)
+}
+
+// markRemovedDefaults writes an explicit null into each exported item for a
+// field its type's create defaults would fill but the stored object lacks (a
+// PATCH removed it), so Load does not apply the default again.
+func (s *Store) markRemovedDefaults(t target, stored, items []Object) {
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	if mt == nil || mt.defaults == nil {
+		return
+	}
+	var pobj Object
+	if pc, pid, has := t.parent(); has {
+		pobj, _ = s.get(pc, pid)
+	}
+	for i, o := range stored {
+		def := copyObject(o)
+		mt.defaults(def, createCtx{now: s.now(), parent: pobj, store: s})
+		for k := range def {
+			if _, ok := o[k]; !ok {
+				items[i][k] = nil
+			}
+		}
+	}
+}
+
+// takeRemovedDefaults deletes from obj each key holding an explicit null that
+// mt's create defaults would fill, and returns those keys.
+func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
+	if mt == nil || mt.defaults == nil {
+		return nil
+	}
+	var removed []string
+	probe := Object{}
+	for k, v := range obj {
+		if v == nil {
+			removed = append(removed, k)
+		} else {
+			probe[k] = v
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	def := copyObject(probe)
+	mt.defaults(def, createCtx{now: s.now(), parent: parent, store: s})
+	removed = slices.DeleteFunc(removed, func(k string) bool { _, ok := def[k]; return !ok })
+	for _, k := range removed {
+		delete(obj, k)
+	}
+	return removed
 }
