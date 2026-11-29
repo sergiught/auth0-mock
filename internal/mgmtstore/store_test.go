@@ -67,10 +67,10 @@ func TestMergeShallowAndNullRemoves(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1", "a": 1, "b": Object{"x": 1}}, both)
 	require.NoError(t, err)
 	s.now = func() time.Time { return later }
-	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{}, nil, nil)
+	got, err := s.merge("/c", "1", "id", Object{"b": Object{"y": 2}, "a": nil, "id": "other", "created_at": "zzz"}, both, writeSchemas{}, nil, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Object{"id": "1", "b": Object{"y": 2}, "created_at": fixedStamp, "updated_at": "2026-02-02T03:04:05.000Z"}, got)
-	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{}, nil, nil)
+	_, err = s.merge("/c", "nope", "id", Object{}, both, writeSchemas{}, nil, nil, nil)
 	assert.ErrorIs(t, err, errNotFound)
 }
 
@@ -79,10 +79,10 @@ func TestReplaceKeepsIDAndCreatedAt(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1", "a": 1}, both)
 	require.NoError(t, err)
 	s.now = func() time.Time { return fixedNow().Add(time.Hour) }
-	got, err := s.replace("/c", "1", "id", Object{"id": "zz", "b": 2, "created_at": "zzz"}, both, nil)
+	got, err := s.replace("/c", "1", "id", Object{"id": "zz", "b": 2, "created_at": "zzz"}, both, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Object{"id": "1", "b": 2, "created_at": fixedStamp, "updated_at": "2026-01-02T04:04:05.000Z"}, got)
-	_, err = s.replace("/c", "nope", "id", Object{}, both, nil)
+	_, err = s.replace("/c", "nope", "id", Object{}, both, nil, nil)
 	assert.ErrorIs(t, err, errNotFound)
 }
 
@@ -162,13 +162,13 @@ func TestSettingsInitialMergeReplaceReset(t *testing.T) {
 func TestInsertUnderMissingParent(t *testing.T) {
 	s := newTestStore(t)
 	p := parentRef{"/organizations", "o1"}
-	_, err := s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil)
+	_, err := s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil, nil)
 	assert.ErrorIs(t, err, errNotFound)
 	assert.Empty(t, s.list("/organizations/o1/invitations"))
 
 	_, err = s.create("/organizations", "id", Object{"id": "o1"}, both)
 	require.NoError(t, err)
-	_, err = s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil)
+	_, err = s.insert("/organizations/o1/invitations", "id", Object{"id": "i"}, both, false, p, nil, nil)
 	require.NoError(t, err)
 }
 
@@ -238,4 +238,50 @@ func TestOnUserDelete(t *testing.T) {
 	code, _, _ = h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
 	require.Equal(t, 404, code)
 	assert.Equal(t, []string{"auth0|x"}, got)
+}
+
+// TestSecretCommitsWithTheWrite checks the password is set only by a write
+// that succeeds, inside the same locked operation.
+func TestSecretCommitsWithTheWrite(t *testing.T) {
+	s := newTestStore(t)
+	rules := []uniqueRule{{keys: []string{"email"}, msg: "dup", code: "dup"}}
+	pw := func(v string) *string { return &v }
+
+	_, err := s.insert("/users", "user_id", Object{"user_id": "a", "email": "a@x"}, both, false, parentRef{}, rules, pw("old"))
+	require.NoError(t, err)
+	_, err = s.insert("/users", "user_id", Object{"user_id": "b", "email": "b@x"}, both, false, parentRef{}, rules, nil)
+	require.NoError(t, err)
+
+	// A clash on replace, merge or insert leaves the old password alone.
+	_, err = s.replace("/users", "a", "user_id", Object{"email": "b@x"}, both, rules, pw("new"))
+	require.ErrorIs(t, err, errUnique)
+	_, err = s.merge("/users", "a", "user_id", Object{"email": "b@x"}, both, writeSchemas{}, rules, nil, pw("new"))
+	require.ErrorIs(t, err, errUnique)
+	_, err = s.insert("/users", "user_id", Object{"user_id": "c", "email": "a@x"}, both, false, parentRef{}, rules, pw("new"))
+	require.ErrorIs(t, err, errUnique)
+	// A 404 sets nothing, even for an id that never existed.
+	_, err = s.merge("/users", "ghost", "user_id", Object{}, both, writeSchemas{}, rules, nil, pw("new"))
+	require.ErrorIs(t, err, errNotFound)
+	_, err = s.replace("/users", "ghost", "user_id", Object{}, both, rules, pw("new"))
+	require.ErrorIs(t, err, errNotFound)
+	got, ok := s.password("a")
+	assert.True(t, ok)
+	assert.Equal(t, "old", got)
+	_, ok = s.password("ghost")
+	assert.False(t, ok)
+	_, ok = s.password("c")
+	assert.False(t, ok)
+
+	// A successful write replaces it.
+	_, err = s.replace("/users", "a", "user_id", Object{"email": "a2@x"}, both, rules, pw("new"))
+	require.NoError(t, err)
+	got, _ = s.password("a")
+	assert.Equal(t, "new", got)
+
+	// Delete then re-create leaves no secret behind.
+	require.True(t, s.remove("/users", "a"))
+	_, err = s.insert("/users", "user_id", Object{"user_id": "a", "email": "a@x"}, both, false, parentRef{}, rules, nil)
+	require.NoError(t, err)
+	_, ok = s.password("a")
+	assert.False(t, ok)
 }
