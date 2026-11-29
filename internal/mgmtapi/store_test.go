@@ -227,3 +227,26 @@ func TestStoreAuthRejectedUserWriteHidesPassword(t *testing.T) {
 	}
 	assert.NotContains(t, logs.String(), "s3cret-pw")
 }
+
+// A password sent to a user path the store does not serve (a trailing slash,
+// another case, an encoded path, a method the path lacks) or in the query
+// must not reach the journal while the store is on.
+func TestStoreUnroutedUserWriteHidesPassword(t *testing.T) {
+	e := newStoreEnv(t, true)
+	body := `{"connection":"c","password":"s3cret-pw"}`
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/v2/users/"},
+		{"POST", "/api/v2/Users"},
+		{"POST", "/api/v2/%75sers"},
+		{"PUT", "/api/v2/users"},
+		{"POST", "/api/v2/users?password=s3cret-pw"},
+	} {
+		e.do(c.method, c.path, body)
+	}
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 5)
+	for _, en := range entries {
+		assert.NotContains(t, string(en.Body), "s3cret-pw", en.Path)
+		assert.NotContains(t, en.Query.Encode(), "s3cret-pw", en.Path)
+	}
+}
