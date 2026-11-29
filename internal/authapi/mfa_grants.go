@@ -175,7 +175,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		Audience: []string{ctx.Audience},
 		Scope:    ctx.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtraFor(storedID(h.storedBySubject(ctx.Subject)), extra, ctx.Audience, params),
+		Extra:    h.augmentExtraFor(storedID(h.storedBySubject(ctx.Subject, ctx.Stored)), extra, ctx.Audience, params),
 	}, ctx.ClientID)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
@@ -194,7 +194,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 			"name":           ctx.Subject,
 			"azp":            ctx.ClientID,
 			"auth_time":      authTime.Unix(),
-		}, ctx.Subject), h.storedBySubject(ctx.Subject))
+		}, ctx.Subject), h.storedBySubject(ctx.Subject, ctx.Stored))
 	}
 	if ctx.Realm != "" {
 		idExtra["connection"] = ctx.Realm
@@ -214,7 +214,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime}, idExtra),
+		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, Stored: ctx.Stored, AuthTime: authTime}, idExtra),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        ctx.Scope,

@@ -60,7 +60,7 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, login, live := currentLogin(r, h.Authorize.Sessions); live {
-		step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, login.Subject, login.AuthTime, now)
+		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
@@ -127,8 +127,8 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		return
 	}
 	a.Token.recordStoredLogin(r, stored)
-	a.startSession(w, r, subject, now)
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, subject, now, now)
+	a.startSession(w, r, subject, stored != nil, now)
+	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return

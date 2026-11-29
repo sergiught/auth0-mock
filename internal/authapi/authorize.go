@@ -113,13 +113,13 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subject, authTime, reuse, ok := h.resolveLogin(r, q)
+	subject, stored, authTime, reuse, ok := h.resolveLogin(r, q)
 	if !ok {
 		deliver(w, u, mode, errorParams("login_required", "Login required", state))
 		return
 	}
 
-	h.finish(w, r, u, mode, q, rt, state, subject, authTime, reuse)
+	h.finish(w, r, u, mode, q, rt, state, subject, stored, authTime, reuse)
 }
 
 // target builds the redirect URL, delivery mode and response types for a
@@ -164,13 +164,13 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 // finish issues the response for subject, starts a session unless the live one
 // is reused, and delivers. Auto-approve and the login page both end here so
 // they cannot drift.
-func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time, reuse bool) {
-	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, authTime)
+func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time, reuse bool) {
+	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, stored, authTime)
 	if !ok {
 		return
 	}
 	if !reuse && h.Sessions != nil {
-		h.startSession(w, r, subject, authTime)
+		h.startSession(w, r, subject, stored, authTime)
 	}
 
 	deliver(w, u, mode, params)
@@ -178,7 +178,7 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 
 // issue builds the success parameters: the code, any tokens, and state. It
 // delivers the error itself and returns false when minting fails.
-func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, authTime time.Time) (url.Values, bool) {
+func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time) (url.Values, bool) {
 	params := url.Values{}
 	var issuedCode string
 	if rt.code {
@@ -186,11 +186,11 @@ func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.
 		params.Set("code", issuedCode)
 	}
 	if rt.token || rt.idToken {
-		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, subject, authTime, params) {
+		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, subject, stored, authTime, params) {
 			return nil, false
 		}
 	}
-	h.recordCode(q, issuedCode, subject, authTime)
+	h.recordCode(q, issuedCode, subject, stored, authTime)
 	if state != "" {
 		params.Set("state", state)
 	}
@@ -208,31 +208,31 @@ func (h *AuthorizeHandler) now() time.Time {
 // resolveLogin decides who is logging in and when they authenticated.
 // Reuse reports that the request's live session stays as is. Ok is false when
 // prompt=none finds no live session, which is a login_required error.
-func (h *AuthorizeHandler) resolveLogin(r *http.Request, q url.Values) (subject string, authTime time.Time, reuse, ok bool) {
+func (h *AuthorizeHandler) resolveLogin(r *http.Request, q url.Values) (subject string, stored bool, authTime time.Time, reuse, ok bool) {
 	_, login, live := currentLogin(r, h.Sessions)
 	prompts := strings.Fields(q.Get("prompt"))
 	if slices.Contains(prompts, "none") {
-		return login.Subject, login.AuthTime, true, live
+		return login.Subject, login.Stored, login.AuthTime, true, live
 	}
 	if hint := q.Get("login_hint"); hint != "" {
 		if live && hint == login.Subject && !slices.Contains(prompts, "login") {
-			return login.Subject, login.AuthTime, true, true
+			return login.Subject, login.Stored, login.AuthTime, true, true
 		}
-		return hint, h.now(), false, true
+		return hint, false, h.now(), false, true
 	}
 	if live && !slices.Contains(prompts, "login") {
-		return login.Subject, login.AuthTime, true, true
+		return login.Subject, login.Stored, login.AuthTime, true, true
 	}
-	return DefaultSubject, h.now(), false, true
+	return DefaultSubject, false, h.now(), false, true
 }
 
 // startSession replaces the request's login session, if any, with a new one
 // for subject and sets its cookie.
-func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, subject string, authTime time.Time) {
+func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, subject string, stored bool, authTime time.Time) {
 	if old, _, live := currentLogin(r, h.Sessions); live {
 		h.Sessions.EndLogin(old)
 	}
-	setLoginCookie(w, r, h.Sessions.StartLogin(subject, authTime))
+	setLoginCookie(w, r, h.Sessions.StartLoginFor(subject, stored, authTime))
 }
 
 // vetRedirect parses redirect and applies the allow-list, writing the 400
@@ -284,7 +284,7 @@ func validateResponseType(q url.Values, raw string, rt responseTypes, valid bool
 // mintTokens adds the access_token / id_token parameters for the requested
 // response types to params. It delivers a server_error and returns false when
 // minting fails.
-func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state, subject string, authTime time.Time, params url.Values) bool {
+func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state, subject string, stored bool, authTime time.Time, params url.Values) bool {
 	fail := func(desc string) bool {
 		deliver(w, u, mode, errorParams("server_error", desc, state))
 		return false
@@ -298,7 +298,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 	var access string
 	if rt.token {
 		var err error
-		access, err = h.accessToken(r, q, subject, clientID)
+		access, err = h.accessToken(r, q, subject, stored, clientID)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -310,7 +310,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		}
 	}
 	if rt.idToken {
-		idExtra := withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject))
+		idExtra := withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject, stored))
 		idExtra["azp"] = clientID
 		resolveOrganization(q.Get("organization")).addClaims(idExtra)
 		idExtra["nonce"] = q.Get("nonce")
@@ -335,13 +335,13 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		params.Set("id_token", id)
 	} else {
 		// Token-only clients read the profile from /userinfo.
-		h.Token.rememberProfile(subject, withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject)))
+		h.Token.rememberProfile(subject, withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject, stored)))
 	}
 	return true
 }
 
 // accessToken mints the access token for a response type that includes token.
-func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, clientID string) (string, error) {
+func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject string, stored bool, clientID string) (string, error) {
 	aud := h.Token.resolveAudience(q.Get("audience"))
 	params := make(map[string]any, len(q))
 	for k := range q {
@@ -355,14 +355,14 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject, c
 		Audience: []string{aud},
 		Scope:    q.Get("scope"),
 		TTL:      h.Token.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(subject)), base, aud, params),
+		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(subject, stored)), base, aud, params),
 	}, clientID)
 }
 
 // recordCode stores the per-code authorization state for /oauth/token: the
 // nonce, the resolved subject, its auth_time and, when sent, the validated
 // PKCE challenge. Only meaningful for the "code" response type.
-func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, authTime time.Time) {
+func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, stored bool, authTime time.Time) {
 	if h.PKCE == nil || issuedCode == "" {
 		return
 	}
@@ -372,6 +372,7 @@ func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, 
 		Redirect:  q.Get("redirect_uri"),
 		Nonce:     q.Get("nonce"),
 		LoginHint: subject,
+		Stored:    stored,
 		AuthTime:  authTime,
 		Audience:  strings.TrimSpace(q.Get("audience")),
 		Scope:     q.Get("scope"),

@@ -52,6 +52,8 @@ type pendingLogin struct {
 type Login struct {
 	Subject  string
 	AuthTime time.Time
+	// Stored marks a login that a stored Management API user passed.
+	Stored bool
 }
 
 // Access is what the mock remembers about an opaque access token, issued when
@@ -66,8 +68,10 @@ type Access struct {
 type Grant struct {
 	Subject, ClientID, Audience, Scope, Realm string
 	OrgID, OrgName                            string
-	AuthTime                                  time.Time
-	Profile                                   map[string]any
+	// Stored marks a grant of a login that a stored Management API user passed.
+	Stored   bool
+	AuthTime time.Time
+	Profile  map[string]any
 }
 
 // NewStore returns an empty Store.
@@ -294,6 +298,12 @@ func (s *Store) Access(token string) (Access, bool) {
 // StartLogin records a login session for subject and returns its random id.
 // It is bounded by MaxEntries like the other maps, evicting the oldest first.
 func (s *Store) StartLogin(subject string, authTime time.Time) string {
+	return s.StartLoginFor(subject, false, authTime)
+}
+
+// StartLoginFor is StartLogin that also records whether a stored user passed
+// the login.
+func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time) string {
 	// The system random source does not fail on supported platforms.
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -307,7 +317,7 @@ func (s *Store) StartLogin(subject string, authTime time.Time) string {
 		s.loginOrder = s.loginOrder[1:]
 	}
 	s.loginOrder = append(s.loginOrder, id)
-	s.logins[id] = Login{Subject: subject, AuthTime: authTime}
+	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Stored: stored}
 	return id
 }
 

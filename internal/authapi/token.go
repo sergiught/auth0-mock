@@ -256,7 +256,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Stored: stored != nil,
 	}) {
 		return
 	}
@@ -302,7 +302,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra),
+		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, Stored: stored != nil, AuthTime: authTime}, idExtra),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
@@ -598,7 +598,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Stored: stored != nil,
 	}) {
 		return
 	}
@@ -638,7 +638,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime}, idExtra),
+		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Stored: stored != nil, AuthTime: authTime}, idExtra),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
@@ -695,7 +695,10 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 // Issue returns the refresh token to hand back, called only after the mints
 // succeeded.
 func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string, grant session.Grant, issue func(session.Grant, map[string]any) string) {
-	exists, blocked := h.Mgmt.StillActive(grant.Subject)
+	exists, blocked := false, false
+	if grant.Stored {
+		exists, blocked = h.Mgmt.StillActive(grant.Subject)
+	}
 	if exists && blocked {
 		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", "user is blocked")
 		return
@@ -848,7 +851,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	}
 	// A zero entry (no stored code) has no organization or nonce.
 	h.issueLoginTokens(w, r, req, loginTokens{
-		Subject: subject, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
+		Subject: subject, Stored: hasEntry && entry.Stored, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
 		AuthTime: authTime,
 	})
@@ -857,6 +860,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 // loginTokens is what a grant that logs a user in hands to issueLoginTokens.
 type loginTokens struct {
 	Subject, Audience, Scope, Nonce, GTY string
+	Stored                               bool // Subject passed a stored-user login.
 	Org                                  organization
 	AuthTime                             time.Time
 }
@@ -870,7 +874,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		accessBase["gty"] = t.GTY
 	}
 	t.Org.addClaims(accessBase)
-	stored := h.storedBySubject(t.Subject)
+	stored := h.storedBySubject(t.Subject, t.Stored)
 	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  t.Subject,
@@ -905,7 +909,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime}, idExtra),
+		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, Stored: t.Stored, AuthTime: t.AuthTime}, idExtra),
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        t.Scope,
@@ -926,7 +930,7 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 	switch res {
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
-			Subject: d.Subject, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime,
+			Subject: d.Subject, Stored: d.Stored, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime,
 		})
 	case session.PollExpired:
 		httperr.WriteAuth(w, http.StatusForbidden, "expired_token", "The device code has expired.")

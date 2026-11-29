@@ -25,6 +25,7 @@ type Device struct {
 	Status                                          DeviceStatus
 	Subject                                         string // Set on approval, or by SetDeviceStep after login.
 	AuthTime                                        time.Time
+	Stored                                          bool // Subject passed a stored-user login.
 }
 
 // PollResult is the outcome of polling a device code.
@@ -164,6 +165,12 @@ func (s *Store) DeviceByUserCode(userCode string, now time.Time) (Device, bool) 
 // random step id replacing any previous one. It reports false, changing
 // nothing, unless the entry exists, is still pending and has not expired.
 func (s *Store) SetDeviceStep(deviceCode, subject string, authTime, now time.Time) (string, bool) {
+	return s.SetDeviceStepFor(deviceCode, subject, false, authTime, now)
+}
+
+// SetDeviceStepFor is SetDeviceStep that also records whether a stored user
+// passed the login.
+func (s *Store) SetDeviceStepFor(deviceCode, subject string, stored bool, authTime, now time.Time) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.devices[deviceCode]
@@ -175,6 +182,7 @@ func (s *Store) SetDeviceStep(deviceCode, subject string, authTime, now time.Tim
 	}
 	e.step = randomID()
 	e.dev.Subject = subject
+	e.dev.Stored = stored
 	e.dev.AuthTime = authTime
 	s.deviceSteps[e.step] = deviceCode
 	return e.step, true

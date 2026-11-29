@@ -49,7 +49,9 @@ type Context struct {
 	Realm string // Empty for plain password grant.
 	// Profile, when set, is the id_token profile to use after step-up instead
 	// of one derived from Subject.
-	Profile   map[string]any
+	Profile map[string]any
+	// Stored marks a login that a stored Management API user passed.
+	Stored    bool
 	expiresAt time.Time
 }
 

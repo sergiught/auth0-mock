@@ -81,10 +81,12 @@ func (h *TokenHandler) recordStoredLogin(r *http.Request, u *mgmtstore.LoginUser
 }
 
 // storedBySubject returns the stored user whose user_id is subject, or nil.
-// A login that went through a stored-user check carries the user_id as its
-// subject, so later mints (code exchange, device poll, MFA) find the user again.
-func (h *TokenHandler) storedBySubject(subject string) *mgmtstore.LoginUser {
-	if h == nil {
+// Only a login that passed the stored-user check (stored true, carried through
+// the code, session, device, grant and MFA records) resolves to the user. A
+// subject that merely equals a user_id, such as a typed name or a login_hint,
+// does not.
+func (h *TokenHandler) storedBySubject(subject string, stored bool) *mgmtstore.LoginUser {
+	if h == nil || !stored {
 		return nil
 	}
 	u, ok := h.Mgmt.LoginUserByID(subject)

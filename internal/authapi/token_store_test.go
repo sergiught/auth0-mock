@@ -385,8 +385,8 @@ func TestPermissionsFromOrgRoles(t *testing.T) {
 
 	// the password grants take no organization, so log in through a refresh
 	// grant that carries the org, as the authorization-code flow leaves it
-	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
-	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", ClientID: "demo", Audience: permAudA, Scope: "openid"})
+	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
+	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid"})
 	assert.Equal(t, []any{"write:y", "read:x", "org:only"}, f.accessPermissions(t, refreshWith(f.r, "rt-org", nil)))
 	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, refreshWith(f.r, "rt-plain", nil)))
 }

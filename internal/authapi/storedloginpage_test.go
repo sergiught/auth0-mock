@@ -178,3 +178,63 @@ func TestActivateBlocked(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "user is blocked")
 }
+
+// A typed name that equals a stored user_id is not a stored login: the
+// password is not checked against that user, and nothing of the user leaks
+// into the tokens.
+func (f *storeFixture) requireNotStoredAlice(t *testing.T, resp tokenResponse) {
+	t.Helper()
+	assert.Equal(t, "auth0|alice", jwtSub(t, resp.AccessToken)) // the typed name itself
+	assert.NotContains(t, jwtClaims(t, resp.AccessToken), "permissions")
+	idc := jwtClaims(t, resp.IDToken)
+	assert.NotEqual(t, "Alice A", idc["name"])
+}
+
+func TestLoginPageUserIDTypedIsNotStored(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.seedRoleOn(t, "auth0|alice")
+	id := f.authorizePage(t, url.Values{"audience": {permAudA}, "scope": {"openid"}})
+	w := f.pagePost(id, "auth0|alice", "wrong-password")
+	resp := f.exchange(t, w)
+	f.requireNotStoredAlice(t, resp)
+	// Nor does a refresh of that login turn into the stored user.
+	assert.NotContains(t, f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "").Body.String(), `"logins_count":1`)
+}
+
+func TestActivateUserIDTypedIsNotStored(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.seedRoleOn(t, "auth0|alice")
+	dc, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}, "audience": {permAudA}, "scope": {"openid"}})
+	w := postActivate(f.r, nil, url.Values{"code": {uc}, "action": {"default"}})
+	w = postActivate(f.r, nil, url.Values{"state": {stateOf(t, w)}, "username": {"auth0|alice"}, "password": {"wrong-password"}, "action": {"default"}})
+	require.Contains(t, w.Body.String(), "Device Confirmation")
+	w = postActivate(f.r, nil, url.Values{"state": {stateOf(t, w)}, "action": {"confirm"}})
+	require.Contains(t, w.Body.String(), "all set")
+	f.requireNotStoredAlice(t, decodeToken(t, pollDevice(f.r, dc, "app")))
+}
+
+func TestPasswordGrantUserIDTypedIsNotStored(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.seedRoleOn(t, "auth0|alice")
+	for _, grant := range []string{"password", realmGrant} {
+		realm := ""
+		if grant == realmGrant {
+			realm = storeConn
+		}
+		form := url.Values{
+			"grant_type": {grant}, "client_id": {"demo"}, "username": {"auth0|alice"}, "password": {"wrong-password"},
+			"audience": {permAudA}, "scope": {"openid offline_access"}, "realm": {realm},
+		}
+		resp := decodeToken(t, postTokenForm(f.r, form))
+		f.requireNotStoredAlice(t, resp)
+		// Refresh, and block the stored user: the unstored login is unaffected.
+		f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"blocked":true}`)
+		w := refreshWith(f.r, resp.RefreshToken, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		f.requireNotStoredAlice(t, decodeToken(t, w))
+		f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"blocked":false}`)
+	}
+}

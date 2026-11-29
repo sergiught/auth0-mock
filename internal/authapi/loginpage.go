@@ -134,7 +134,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Token.recordStoredLogin(r, stored)
-	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, a.now(), false)
+	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), false)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from
