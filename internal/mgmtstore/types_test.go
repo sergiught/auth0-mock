@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -457,4 +458,50 @@ func TestResourceServerAddressedByIdentifier(t *testing.T) {
 	require.Equal(t, 204, code, string(raw))
 	code, _, _ = h.do("GET", "/api/v2/resource-servers/"+rs["id"].(string), "", "")
 	assert.Equal(t, 404, code)
+}
+
+// doEscaped serves method on rawPath resolving the operation through a
+// placeholder id, so an escaped %2F survives into the request's EscapedPath.
+func (h *harness) doEscaped(method, rawPath, body string) (int, map[string]any) {
+	h.t.Helper()
+	op, err := h.v.Resolve(method, "/api/v2/resource-servers/x")
+	require.NoError(h.t, err)
+	r := httptest.NewRequest(method, rawPath, strings.NewReader(body))
+	require.Contains(h.t, r.URL.EscapedPath(), "%2F")
+	w := httptest.NewRecorder()
+	h.s.Serve(w, r, op, []byte(body))
+	var m map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &m)
+	return w.Code, m
+}
+
+func TestResourceServerAddressedByURLIdentifier(t *testing.T) {
+	h := newHarness(t)
+	_, rs, _ := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"https://api.example.com","name":"a"}`)
+	item := "/api/v2/resource-servers/" + url.PathEscape("https://api.example.com")
+
+	code, got := h.doEscaped("GET", item, "")
+	require.Equal(t, 200, code)
+	assert.Equal(t, rs["id"], got["id"])
+
+	code, got = h.doEscaped("PATCH", item, `{"name":"b"}`)
+	require.Less(t, code, 300)
+	assert.Equal(t, "b", got["name"])
+
+	code, _ = h.doEscaped("DELETE", item, "")
+	require.Equal(t, 204, code)
+	code, _, _ = h.do("GET", "/api/v2/resource-servers/"+rs["id"].(string), "", "")
+	assert.Equal(t, 404, code)
+}
+
+func TestResourceServerIDWinsOverIdentifier(t *testing.T) {
+	h := newHarness(t)
+	_, a, _ := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"urn:a"}`)
+	aID := a["id"].(string)
+	_, b, _ := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"`+aID+`"}`)
+	require.NotEqual(t, aID, b["id"])
+
+	code, got, _ := h.do("GET", "/api/v2/resource-servers/"+aID, "", "")
+	require.Equal(t, 200, code)
+	assert.Equal(t, aID, got["id"])
 }
