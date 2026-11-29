@@ -102,21 +102,46 @@ func (q termQ) match(o Object) bool {
 
 func (q rangeQ) match(o Object) bool {
 	for _, v := range lookup(o, q.field) {
-		if q.lo != "*" {
-			c, ok := cmpBound(v, q.lo)
-			if !ok || c < 0 || (c == 0 && !q.loIncl) {
-				continue
-			}
+		if q.lo != "*" && !boundOK(v, q.lo, q.loIncl, false) {
+			continue
 		}
-		if q.hi != "*" {
-			c, ok := cmpBound(v, q.hi)
-			if !ok || c > 0 || (c == 0 && !q.hiIncl) {
-				continue
-			}
+		if q.hi != "*" && !boundOK(v, q.hi, q.hiIncl, true) {
+			continue
 		}
 		return true
 	}
 	return false
+}
+
+// boundOK reports whether v satisfies one range bound. A date-only bound
+// stands for the whole day: an inclusive upper bound runs to the end of that
+// day, an exclusive lower bound starts after it.
+func boundOK(v any, bound string, incl, upper bool) bool {
+	if s, ok := v.(string); ok && dateOnly(bound) {
+		if vt, ok := parseDate(s); ok {
+			bt, _ := parseDate(bound)
+			if upper == incl { // Inclusive upper or exclusive lower: next midnight.
+				bt = bt.AddDate(0, 0, 1)
+			}
+			if upper {
+				return vt.Before(bt)
+			}
+			return !vt.Before(bt)
+		}
+	}
+	c, ok := cmpBound(v, bound)
+	if !ok {
+		return false
+	}
+	if upper {
+		return c < 0 || (c == 0 && incl)
+	}
+	return c > 0 || (c == 0 && incl)
+}
+
+func dateOnly(s string) bool {
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
 }
 
 // lookup walks a dotted path through nested maps; arrays are flattened, so
@@ -209,9 +234,23 @@ func parseQuery(s string) (query, error) {
 }
 
 type qparser struct {
-	s   string
-	pos int
+	s     string
+	pos   int
+	depth int
 }
+
+const maxQueryDepth = 100
+
+// enter counts one level of nesting; call leave when the level ends.
+func (p *qparser) enter() error {
+	p.depth++
+	if p.depth > maxQueryDepth {
+		return &querySyntaxErr{"nesting too deep"}
+	}
+	return nil
+}
+
+func (p *qparser) leave() { p.depth-- }
 
 func (p *qparser) skipSpace() {
 	for p.pos < len(p.s) && (p.s[p.pos] == ' ' || p.s[p.pos] == '\t' || p.s[p.pos] == '\n' || p.s[p.pos] == '\r') {
@@ -280,6 +319,10 @@ func (p *qparser) parseAnd() (query, error) {
 func (p *qparser) parseNot() (query, error) {
 	switch p.peekOp() {
 	case "NOT":
+		if err := p.enter(); err != nil {
+			return nil, err
+		}
+		defer p.leave()
 		p.pos += 3
 		q, err := p.parseNot()
 		if err != nil {
@@ -290,6 +333,10 @@ func (p *qparser) parseNot() (query, error) {
 		return nil, &querySyntaxErr{"operator without operand"}
 	}
 	if p.pos < len(p.s) && p.s[p.pos] == '-' {
+		if err := p.enter(); err != nil {
+			return nil, err
+		}
+		defer p.leave()
 		p.pos++
 		q, err := p.parseNot()
 		if err != nil {
@@ -307,6 +354,10 @@ func (p *qparser) parsePrimary() (query, error) {
 	}
 	switch p.s[p.pos] {
 	case '(':
+		if err := p.enter(); err != nil {
+			return nil, err
+		}
+		defer p.leave()
 		p.pos++
 		q, err := p.parseOr()
 		if err != nil {
@@ -356,7 +407,21 @@ func (p *qparser) scanWord() (string, error) {
 	return p.s[start:], nil
 }
 
+// checkWord rejects operators that start a clause.
+func checkWord(word string) error {
+	switch {
+	case word == "&&" || word == "||" || word[0] == '!':
+		return &querySyntaxErr{"symbolic operator (&&, ||, !)"}
+	case word[0] == '+':
+		return &querySyntaxErr{"required operator (+)"}
+	}
+	return nil
+}
+
 func parseClause(word string) (query, error) {
+	if err := checkWord(word); err != nil {
+		return nil, err
+	}
 	field, val, found := strings.Cut(word, ":")
 	if !found || word[0] == '"' {
 		if err := checkValue(word); err != nil {
@@ -372,6 +437,9 @@ func parseClause(word string) (query, error) {
 	}
 	if val == "" {
 		return nil, &querySyntaxErr{"empty value"}
+	}
+	if val[0] == '(' {
+		return nil, &querySyntaxErr{"field grouping"}
 	}
 	if field == "_exists_" {
 		return existsQ{val}, nil
@@ -420,6 +488,8 @@ func checkValue(v string) error {
 		return nil
 	}
 	switch {
+	case strings.ContainsRune(v, '\\'):
+		return &querySyntaxErr{"escape character (\\)"}
 	case len(v) >= 2 && v[0] == '/' && v[len(v)-1] == '/':
 		return &querySyntaxErr{"regular expression"}
 	case strings.ContainsRune(v, '~'):

@@ -3,6 +3,7 @@ package mgmtstore
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,13 @@ func TestParseAndMatch(t *testing.T) {
 		{`logins_count:{1 TO 10}`, []string{"1", "3", "6", "7"}},
 		{`created_at:[2026-01-01 TO *]`, []string{"1", "2", "4", "5", "6", "7"}},
 		{`created_at:{* TO 2026-06-01}`, []string{"1", "3", "5", "6", "7"}},
+		{`created_at:[* TO 2025-12-31]`, []string{"3"}},
+		{`created_at:[* TO 2026-02-01]`, []string{"1", "3", "6"}},
+		{`created_at:{2025-12-31 TO *}`, []string{"1", "2", "4", "5", "6", "7"}},
+		{`created_at:[2026-06-01 TO *]`, []string{"2", "4"}},
+		{`created_at:[* TO 2026-06-01}`, []string{"1", "3", "5", "6", "7"}},
+		{`email:a+b@x.com`, nil},
+		{`email:z* OR name:jo* AND blocked:true`, []string{"5", "6"}},
 		{`_exists_:app_metadata.plan`, []string{"1", "2", "4"}},
 		{`NOT blocked:true`, []string{"1", "3", "4", "6"}},
 		{`-blocked:true`, []string{"1", "3", "4", "6"}},
@@ -74,6 +82,18 @@ func TestParseUnsupported(t *testing.T) {
 		{`name:"jo`, "unbalanced quote"},
 		{`name:[1 TO 2`, "unbalanced bracket"},
 		{`:x`, "empty field name"},
+		{`name:("example name" OR "test user")`, "field grouping"},
+		{`name:(jo OR test*)`, "field grouping"},
+		{`email:a* && name:x`, "symbolic operator (&&, ||, !)"},
+		{`email:a* || name:x`, "symbolic operator (&&, ||, !)"},
+		{`!blocked:true`, "symbolic operator (&&, ||, !)"},
+		{`+email:jo*`, "required operator (+)"},
+		{`email:jo\@x.co`, "escape character (\\)"},
+		{`a AND`, "empty expression"},
+		{`AND a`, "operator without operand"},
+		{strings.Repeat("(", 101) + "a" + strings.Repeat(")", 101), "nesting too deep"},
+		{strings.Repeat("NOT ", 101) + "a", "nesting too deep"},
+		{strings.Repeat("-", 101) + "a", "nesting too deep"},
 	}
 	for _, r := range rows {
 		t.Run(r.q, func(t *testing.T) {
@@ -83,6 +103,18 @@ func TestParseUnsupported(t *testing.T) {
 				t.Fatalf("got %v, want what=%q", err, r.what)
 			}
 		})
+	}
+}
+
+func TestParseNestingLimit(t *testing.T) {
+	for _, s := range []string{
+		strings.Repeat("(", 100) + "a" + strings.Repeat(")", 100),
+		strings.Repeat("NOT ", 100) + "a",
+		strings.Repeat("-", 100) + "a",
+	} {
+		if _, err := parseQuery(s); err != nil {
+			t.Fatalf("100 levels: %v", err)
+		}
 	}
 }
 
