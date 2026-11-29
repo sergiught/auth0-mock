@@ -47,7 +47,7 @@ A clash gets `409 Conflict`. The `message` is:
 
 | Clash | `message` | `errorCode` |
 |---|---|---|
-| User `email`, or `username`, in one connection (case ignored) | `The user already exists.` | `auth0_idp_error` |
+| User `email`, or `username`, in one connection (case and surrounding space ignored) | `The user already exists.` | `auth0_idp_error` |
 | Role `name` | `Role name already exists` | none |
 | Organization `name` | `An organization with this name already exists.` | none |
 | Connection `name` | `A connection with the same name already exists` | none |
@@ -117,7 +117,7 @@ With the store on, a login that names a stored user uses that user. A login that
 
 ### Finding the user
 
-The login name matches a stored user's `email` or `username`, ignoring case, on one connection.
+The login name matches a stored user's `email` or `username`, ignoring case and surrounding space, on one connection.
 
 | Login | Connection |
 |---|---|
@@ -147,7 +147,7 @@ A stored password never appears in a token, a log, the journal or the page.
 
 ### Signup
 
-`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken, an empty `password`, or a user the store rejects for any other reason gets `400` `invalid_signup` with `Invalid sign up` (the same body each time, so signup does not reveal which emails exist). A full store gets `429`. On any other connection, and with the store off, signup answers the canned `201`.
+`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken, an empty `password`, a body with a wrongly typed field or data after the JSON value, or a user the store rejects for any other reason gets `400` `invalid_signup` with `Invalid sign up` (the same body each time, so signup does not reveal which emails exist). A full store gets `429`. On any other connection, and with the store off, signup answers the canned `201`.
 
 ### Organizations
 
