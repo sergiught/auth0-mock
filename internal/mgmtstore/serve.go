@@ -411,8 +411,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		notFound(w)
 		return
 	}
-	if route.Link != nil {
-		s.serveLink(w, r, op, route, params, body)
+	if s.serveOffCollection(w, r, op, route, params, body) {
 		return
 	}
 	mt, _ := s.engine.mainTypeFor(route.Collection)
@@ -465,6 +464,52 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	default:
 		s.serveSettings(w, route, coll, parent, status, schema, req, obj)
 	}
+}
+
+// serveOffCollection answers relation and lookup routes, which are not plain
+// collection operations; it reports whether route was one of them.
+func (s *Store) serveOffCollection(w http.ResponseWriter, r *http.Request, op spec.Operation, route Route, params map[string]string, body []byte) bool {
+	switch {
+	case route.Lookup != nil:
+		s.serveLookup(w, r, op, route, params)
+	case route.Link != nil:
+		s.serveLink(w, r, op, route, params, body)
+	default:
+		return false
+	}
+	return true
+}
+
+// serveLookup answers a lookup route: the stored objects whose field equals the
+// request's parameter, as a list or as one object (404 when none).
+func (s *Store) serveLookup(w http.ResponseWriter, r *http.Request, op spec.Operation, route Route, params map[string]string) {
+	l := route.Lookup
+	want := r.URL.Query().Get(l.Param)
+	if !l.List {
+		want = params[l.Param]
+	}
+	hits := s.findAll(l.Collection, l.Field, want)
+	status, schema := successResponse(op.Op)
+	req, _, _ := s.engine.schemas(l.Collection)
+	sel := selectFields(op, r.URL.Query())
+	if l.List {
+		var itemSchema *openapi3.SchemaRef
+		if schema != nil && schema.Value != nil {
+			itemSchema = schema.Value.Items
+		}
+		writeJSON(w, status, schema, applyFields(projectAll(hits, itemSchema, req), sel))
+		return
+	}
+	if len(hits) == 0 {
+		mt, _ := s.engine.mainTypeFor(l.Collection)
+		notFoundFor(w, mt)
+		return
+	}
+	out := project(hits[0], schema, req)
+	if sel != nil {
+		out = sel(out)
+	}
+	writeJSON(w, status, schema, out)
 }
 
 func (s *Store) serveList(w http.ResponseWriter, r *http.Request, route Route, op spec.Operation, coll string, status int, schema, req *openapi3.SchemaRef) {

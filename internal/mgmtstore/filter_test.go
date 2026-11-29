@@ -300,3 +300,70 @@ func TestIgnoredQAndSearchEngineLogs(t *testing.T) {
 	h.names("/api/v2/users", "q=email:*@acme.com", "user_id")
 	assert.Empty(t, buf.String())
 }
+
+func TestClassifyLookups(t *testing.T) {
+	e, _, _ := loadShared(t)
+	lines := e.Describe()
+	want := map[string]string{
+		"GET\t/api/v2/users-by-email":            "GET\t/api/v2/users-by-email\tlookup\tlookup=/users.email",
+		"GET\t/api/v2/organizations/name/{name}": "GET\t/api/v2/organizations/name/{name}\tlookup\tlookup=/organizations.name",
+	}
+	for _, l := range lines {
+		for prefix, full := range want {
+			if strings.HasPrefix(l, prefix+"\t") {
+				assert.Equal(t, full, l)
+				delete(want, prefix)
+			}
+		}
+	}
+	assert.Empty(t, want)
+}
+
+func TestUsersByEmail(t *testing.T) {
+	h := newHarness(t)
+	for _, b := range []string{
+		`{"user_id":"auth0|a","connection":"x","email":"Jo@Acme.com"}`,
+		`{"user_id":"auth0|b","connection":"y","email":"jo@acme.com"}`,
+		`{"user_id":"auth0|c","connection":"x","email":"other@acme.com"}`,
+	} {
+		code, _, raw := h.do("POST", "/api/v2/users", "", b)
+		require.Equal(t, 201, code, string(raw))
+	}
+	code, _, raw := h.do("GET", "/api/v2/users-by-email", "email=JO@acme.COM", "")
+	require.Equal(t, 200, code, string(raw))
+	var items []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &items))
+	require.Len(t, items, 2)
+	assert.Equal(t, "auth0|a", items[0]["user_id"])
+	assert.Equal(t, "auth0|b", items[1]["user_id"])
+
+	var picked []map[string]any
+	_, _, raw = h.do("GET", "/api/v2/users-by-email", "email=jo@acme.com&fields=user_id", "")
+	require.NoError(t, json.Unmarshal(raw, &picked))
+	assert.Equal(t, []string{"user_id"}, sortedKeys(picked[0]))
+	var dropped []map[string]any
+	_, _, raw = h.do("GET", "/api/v2/users-by-email", "email=jo@acme.com&fields=email,identities&include_fields=false", "")
+	require.NoError(t, json.Unmarshal(raw, &dropped))
+	assert.NotContains(t, dropped[0], "email")
+	assert.Contains(t, dropped[0], "user_id")
+
+	code, _, raw = h.do("GET", "/api/v2/users-by-email", "email=nobody@acme.com", "")
+	assert.Equal(t, 200, code)
+	assert.JSONEq(t, `[]`, string(raw))
+}
+
+func TestOrganizationByName(t *testing.T) {
+	h := newHarness(t)
+	id := h.mkOrg("acme")
+	h.mkOrg("other")
+	code, o, raw := h.do("GET", "/api/v2/organizations/name/acme", "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, id, o["id"])
+	// Auth0 organization names are lowercase only, so a case-insensitive match is harmless.
+	code, o, _ = h.do("GET", "/api/v2/organizations/name/ACME", "", "")
+	assert.Equal(t, 200, code)
+	assert.Equal(t, id, o["id"])
+	code, o, _ = h.do("GET", "/api/v2/organizations/name/missing", "", "")
+	assert.Equal(t, 404, code)
+	assert.Equal(t, "No organization found by that id or name", o["message"])
+}

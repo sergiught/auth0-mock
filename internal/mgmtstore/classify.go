@@ -36,12 +36,13 @@ const (
 	KindLinkRead
 	KindLinkUpdate
 	KindLinkDelete
+	KindLookup
 )
 
 var kindNames = [...]string{
 	"stub", "list", "create", "read", "merge", "replace", "delete",
 	"settings-read", "settings-merge", "settings-replace", "settings-reset",
-	"link-list", "link-add", "link-remove", "link-read", "link-update", "link-delete",
+	"link-list", "link-add", "link-remove", "link-read", "link-update", "link-delete", "lookup",
 }
 
 // String returns the kind's name as used in Describe.
@@ -65,6 +66,21 @@ type Route struct {
 	IDField string
 	// Link is the relation path a link kind serves; nil for every other kind.
 	Link *relPath
+	// Lookup is the lookup a lookup kind serves; nil for every other kind.
+	Lookup *lookupSpec
+}
+
+// lookupSpec finds stored objects of Collection whose Field equals a request
+// value, case-insensitively. List says whether the answer is a list or one object.
+type lookupSpec struct {
+	Collection, Field, Param string
+	List                     bool
+}
+
+// lookups is the declared lookup table, by "GET template" without base path.
+var lookups = map[string]lookupSpec{
+	"/users-by-email":            {Collection: "/users", Field: "email", Param: "email", List: true},
+	"/organizations/name/{name}": {Collection: "/organizations", Field: "name", Param: "name"},
 }
 
 // settingsDenyList holds settings-shaped paths that are really relations.
@@ -134,6 +150,7 @@ func NewEngine(s *spec.Spec, v *spec.Validator) *Engine {
 	}
 	e.classifyRelations(paths)
 	e.classifyCollections(paths)
+	e.classifyLookups(paths)
 	e.classifySettings(paths, v)
 	e.cacheSchemas()
 	return e
@@ -166,6 +183,9 @@ func (e *Engine) Describe() []string {
 		}
 		if r.Link != nil {
 			line += "\tlink=" + r.Link.Rel.Name
+		}
+		if r.Lookup != nil {
+			line += "\tlookup=" + r.Lookup.Collection + "." + r.Lookup.Field
 		}
 		lines = append(lines, line)
 	}
@@ -239,6 +259,16 @@ func collectionCandidates(paths map[string]map[string]spec.Operation) (map[strin
 
 func (e *Engine) set(method, collection string, r Route) {
 	e.routes[routeKey(method, e.basePath+collection)] = r
+}
+
+// classifyLookups routes the GET of each lookups row the spec declares.
+func (e *Engine) classifyLookups(paths map[string]map[string]spec.Operation) {
+	for tmpl := range lookups {
+		l := lookups[tmpl]
+		if paths[tmpl]["GET"].Op != nil {
+			e.set("GET", tmpl, Route{Kind: KindLookup, Collection: l.Collection, Lookup: &l})
+		}
+	}
 }
 
 func (e *Engine) classifyCollections(paths map[string]map[string]spec.Operation) {

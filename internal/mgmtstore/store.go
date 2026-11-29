@@ -246,6 +246,24 @@ func (s *Store) list(coll string) []Object {
 	return out
 }
 
+// findAll returns deep copies, in insertion order, of the collection's objects
+// whose string field equals want, ignoring case.
+func (s *Store) findAll(coll, field, want string) []Object {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Object{}
+	c := s.colls[coll]
+	if c == nil {
+		return out
+	}
+	for _, id := range c.order {
+		if v, ok := c.objs[id][field].(string); ok && strings.EqualFold(v, want) {
+			out = append(out, copyObject(c.objs[id]))
+		}
+	}
+	return out
+}
+
 // listWindow returns the collection's size and deep copies of only the items
 // win picks for that size, in insertion order.
 func (s *Store) listWindow(coll string, win func(n int) (start, end int)) (int, []Object) {
