@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -470,6 +471,25 @@ func (s *Store) serveList(w http.ResponseWriter, r *http.Request, route Route, o
 	shape := listShapeOf(schema)
 	q := r.URL.Query()
 	match, ignored := simpleFilters(route, op, q)
+	// Only the users list takes the Lucene q; other collections declare a q
+	// with different semantics, which stays unimplemented.
+	if route.Collection == "/users" && declares(op, "q") && q.Get("q") != "" {
+		parsed, err := parseQuery(q.Get("q"))
+		if err != nil {
+			what := err.Error()
+			var qe *querySyntaxErr
+			if errors.As(err, &qe) {
+				what = qe.what
+			}
+			httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "query syntax not supported by auth0-mock: "+what, "invalid_query_string")
+			return
+		}
+		match = andMatchers(match, parsed.match)
+		if se := q.Get("search_engine"); se != "" && se != "v3" && declares(op, "search_engine") {
+			ignored = append(ignored, "search_engine")
+			sort.Strings(ignored)
+		}
+	}
 	if len(ignored) > 0 {
 		s.log.Debug().Str("path", r.URL.Path).Strs("params", ignored).Msg("ignored list filters the store does not implement")
 	}
@@ -603,4 +623,12 @@ func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, p
 		out = Object{}
 	}
 	writeJSON(w, status, schema, project(out, schema, req))
+}
+
+// andMatchers combines two matchers; a nil one accepts everything.
+func andMatchers(a, b matcher) matcher {
+	if a == nil {
+		return b
+	}
+	return func(o Object) bool { return a(o) && b(o) }
 }

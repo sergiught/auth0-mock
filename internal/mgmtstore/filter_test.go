@@ -3,6 +3,7 @@ package mgmtstore
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -211,4 +212,72 @@ func TestCompareValuesDateOnly(t *testing.T) {
 	if c := compareValues("2026-01-01T00:00:00Z", "2026-01-01"); c != 0 {
 		t.Fatalf("equal instants should compare 0, got %d", c)
 	}
+}
+
+func userSearchHarness(t *testing.T, n int) *harness {
+	h := newHarness(t)
+	for i := 0; i < n; i++ {
+		code, _, raw := h.do("POST", "/api/v2/users", "", fmt.Sprintf(`{"user_id":"auth0|a%d","connection":"x","email":"u%d@acme.com"}`, i, i))
+		require.Equal(t, 201, code, string(raw))
+	}
+	code, _, raw := h.do("POST", "/api/v2/users", "", `{"user_id":"auth0|other","connection":"y","email":"o@other.org"}`)
+	require.Equal(t, 201, code, string(raw))
+	return h
+}
+
+func TestUserSearchHTTP(t *testing.T) {
+	h := userSearchHarness(t, 3)
+	got := h.names("/api/v2/users", "q=email:*@acme.com&search_engine=v3", "user_id")
+	assert.Equal(t, []string{"auth0|a0", "auth0|a1", "auth0|a2"}, got)
+	assert.Len(t, h.names("/api/v2/users", "q=", "user_id"), 4)
+	assert.Equal(t, []string{"auth0|other"}, h.names("/api/v2/users", "q=email:*@acme.com%20OR%20email:o*&email=x", "user_id")[3:])
+}
+
+func TestUserSearchPaging(t *testing.T) {
+	h := userSearchHarness(t, 7)
+	_, m, _ := h.do("GET", "/api/v2/users", "q=email:*@acme.com&per_page=3&page=1&include_totals=true", "")
+	var ids []any
+	for _, u := range m["users"].([]any) {
+		ids = append(ids, u.(map[string]any)["user_id"])
+	}
+	assert.Equal(t, []any{"auth0|a3", "auth0|a4", "auth0|a5"}, ids)
+	assert.EqualValues(t, 7, m["total"])
+	assert.EqualValues(t, 3, m["start"])
+}
+
+func TestUserSearchSorted(t *testing.T) {
+	h := userSearchHarness(t, 3)
+	got := h.names("/api/v2/users", "q=email:*@acme.com&sort=user_id:-1", "user_id")
+	assert.Equal(t, []string{"auth0|a2", "auth0|a1", "auth0|a0"}, got)
+}
+
+func TestUserSearchUnsupported(t *testing.T) {
+	h := userSearchHarness(t, 1)
+	code, m, _ := h.do("GET", "/api/v2/users", "q=name:jo~", "")
+	assert.Equal(t, 400, code)
+	assert.Equal(t, "Bad Request", m["error"])
+	assert.Equal(t, "invalid_query_string", m["errorCode"])
+	assert.Equal(t, "query syntax not supported by auth0-mock: fuzzy match (~)", m["message"])
+}
+
+func TestUserSearchEngineIgnored(t *testing.T) {
+	h := userSearchHarness(t, 2)
+	var buf bytes.Buffer
+	h.s.log = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	assert.Len(t, h.names("/api/v2/users", "q=email:*@acme.com&search_engine=v1", "user_id"), 2)
+	assert.Contains(t, buf.String(), "search_engine")
+	buf.Reset()
+	h.names("/api/v2/users", "q=email:*@acme.com&search_engine=v3", "user_id")
+	assert.NotContains(t, buf.String(), "search_engine")
+}
+
+// Auth0 documents connection as applying only with search_engine=v1; with v3
+// users filter with q=identities.connection:"name".
+func TestUserSearchConnectionParam(t *testing.T) {
+	h := userSearchHarness(t, 2)
+	var buf bytes.Buffer
+	h.s.log = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	assert.Len(t, h.names("/api/v2/users", "connection=y", "user_id"), 3)
+	assert.Contains(t, buf.String(), "connection")
+	assert.Equal(t, []string{"auth0|other"}, h.names("/api/v2/users", `q=identities.connection:"y"`, "user_id"))
 }
