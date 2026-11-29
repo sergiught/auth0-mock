@@ -607,3 +607,32 @@ func TestSettingsReadHonoursFields(t *testing.T) {
 	assert.NotContains(t, out, "friendly_name")
 	assert.Contains(t, out, "picture_url")
 }
+
+// A default a PATCH removed stays removed across Export and Load, while an
+// object never patched still gets its defaults from a seed without them.
+func TestPatchRemovedDefaultsSurviveExportReload(t *testing.T) {
+	h := newHarness(t)
+	code, got, body := h.do("POST", "/api/v2/users", "", `{"connection":"Username-Password-Authentication","email":"a@x.io","password":"Passw0rd!"}`)
+	require.Equal(t, 201, code, string(body))
+	id := got["user_id"].(string)
+	code, _, body = h.do("PATCH", "/api/v2/users/"+id, "", `{"name":null,"nickname":null,"picture":null}`)
+	require.Equal(t, 200, code, string(body))
+	_, patched, _ := h.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		require.NotContains(t, patched, k)
+	}
+
+	h2 := &harness{t: t, s: h.reloadExport(), v: h.v}
+	_, after, _ := h2.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		assert.NotContains(t, after, k)
+	}
+
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{"users":[{"user_id":"auth0|u2","connection":"Username-Password-Authentication","email":"b@x.io"}]}`)))
+	h3 := &harness{t: t, s: s, v: h.v}
+	_, fresh, _ := h3.do("GET", "/api/v2/users/auth0|u2", "", "")
+	assert.Equal(t, "b@x.io", fresh["name"])
+	assert.Equal(t, "b", fresh["nickname"])
+}

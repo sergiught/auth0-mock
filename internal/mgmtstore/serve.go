@@ -601,8 +601,10 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	}
 	pobj, _ := s.get(parent.coll, parent.id)
 	fillID(obj, route.IDField, mt, schema, createCtx{now: s.now(), baseURL: scheme + "://" + r.Host, parent: pobj, store: s})
-	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
+	created, err := s.createWithLinks(route, mt, coll, parent, obj, schema, secret)
 	switch {
+	case errors.Is(err, errLinkTarget):
+		notFoundFor(w, s.engine.linkTargetType(route.Collection))
 	case errors.Is(err, errConflict):
 		id, _ := obj[route.IDField].(string)
 		httperr.WriteMgmt(w, http.StatusConflict, "Conflict", fmt.Sprintf("An object with id %s already exists.", id), "already_exists")
@@ -618,6 +620,43 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	default:
 		writeJSON(w, status, schema, project(created, schema, req))
 	}
+}
+
+// errLinkTarget means an initial link names a stored object that is missing.
+var errLinkTarget = errors.New("link target not found")
+
+// createWithLinks inserts obj. An organization's initial enabled_connections
+// are not stored on it (its response does not return them): each becomes a
+// link, as POST /organizations/{id}/enabled_connections would make it, and
+// the organization and its links are written together or not at all.
+func (s *Store) createWithLinks(route Route, mt *mainType, coll string, parent parentRef, obj Object, schema *openapi3.SchemaRef, secret *string) (Object, error) {
+	rp := s.engine.orgConnectionsPath(route.Collection)
+	items, _ := obj["enabled_connections"].([]any)
+	if rp == nil || items == nil {
+		return s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
+	}
+	delete(obj, "enabled_connections")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		if id, _ := item[rp.IDField].(string); !s.has(rp.Target, id) {
+			return nil, errLinkTarget
+		}
+	}
+	created, err := s.insertLocked(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
+	if err != nil {
+		return nil, err
+	}
+	owner, _ := created[route.IDField].(string)
+	ls := make([]link, 0, len(items))
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		id, _ := item[rp.IDField].(string)
+		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
+	}
+	s.addLinks(rp.Rel, "", ls)
+	return created, nil
 }
 
 func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, secret *string, st stamp) {

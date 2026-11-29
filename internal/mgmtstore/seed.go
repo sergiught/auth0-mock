@@ -729,21 +729,51 @@ func (e *Engine) checkLinkObject(rp *relPath, item any) error {
 		case len(refs) == 0:
 			return fmt.Errorf("property %q is unsupported", k)
 		}
-		var err error
-		for _, ref := range refs {
-			if ref.Value == nil {
-				err = nil
-				break
-			}
-			if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
-				break
-			}
-		}
+		err := checkAgainst(refs, v)
 		if err != nil {
 			return fmt.Errorf("property %q: %w", k, err)
 		}
 	}
 	return nil
+}
+
+// checkAgainst reports whether v fits one of refs; a schema-less ref accepts.
+func checkAgainst(refs []*openapi3.SchemaRef, v any) error {
+	var err error
+	for _, ref := range refs {
+		if ref.Value == nil {
+			return nil
+		}
+		if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// linkPatch returns the keys of a link PATCH body worth storing: those a
+// POST or PATCH schema of the relation's paths describes (or a default
+// names), never IDField or SubKey, so Export always reloads. A known key of
+// the wrong type is an error. Nulls pass, as a seed accepts them.
+func (e *Engine) linkPatch(rp *relPath, patch Object) (Object, error) {
+	schemas := e.linkFieldSchemas(rp.Rel)
+	out := Object{}
+	for _, k := range slices.Sorted(maps.Keys(patch)) {
+		v := patch[k]
+		_, defaulted := rp.Rel.Defaults[k]
+		refs := schemas[k]
+		switch {
+		case k == rp.IDField || k == rp.SubKey, len(refs) == 0 && !defaulted:
+			continue
+		case v == nil, len(refs) == 0:
+		default:
+			if err := checkAgainst(refs, v); err != nil {
+				return nil, fmt.Errorf("property %q: %w", k, err)
+			}
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
 // loadLinks links the owner the path names to each seed item. Both ends must
@@ -797,15 +827,21 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 	if obj == nil {
 		return errors.New("must be an object")
 	}
-	if err := t.checkObject(obj); err != nil {
-		return err
-	}
 	mt, _ := s.engine.mainTypeFor(t.route.Collection)
 	var pobj Object
 	if pc, pid, has := t.parent(); has {
 		pobj, _ = s.get(pc, pid)
 	}
+	// An explicit null on a defaulted field records a PATCH removal: take
+	// it out before checking, and keep the default from refilling it.
+	removed := s.takeRemovedDefaults(mt, obj, pobj)
+	if err := t.checkObject(obj); err != nil {
+		return err
+	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
+	for _, k := range removed {
+		delete(obj, k)
+	}
 	pw, hasPW := mt.takeSecret(obj)
 	var secret *string
 	if hasPW {
@@ -855,7 +891,9 @@ func (s *Store) Export() map[string]any {
 		if schema == nil {
 			schema = t.response
 		}
-		out[strings.TrimPrefix(k, "/")] = projectAll(colls[k], schema, t.proj)
+		items := projectAll(colls[k], schema, t.proj)
+		s.markRemovedDefaults(t, colls[k], items)
+		out[strings.TrimPrefix(k, "/")] = items
 	}
 	for k, o := range settings {
 		if t, ok := s.engine.lookup(k); ok {
@@ -967,4 +1005,54 @@ func (rp *relPath) seedItem(l link) any {
 		return obj
 	}
 	return rp.otherEnd(l)
+}
+
+// markRemovedDefaults writes an explicit null into each exported item for a
+// field its type's create defaults would fill but the stored object lacks (a
+// PATCH removed it), so Load does not apply the default again.
+func (s *Store) markRemovedDefaults(t target, stored, items []Object) {
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	if mt == nil || mt.defaults == nil {
+		return
+	}
+	var pobj Object
+	if pc, pid, has := t.parent(); has {
+		pobj, _ = s.get(pc, pid)
+	}
+	for i, o := range stored {
+		def := copyObject(o)
+		mt.defaults(def, createCtx{now: s.now(), parent: pobj, store: s})
+		for k := range def {
+			if _, ok := o[k]; !ok {
+				items[i][k] = nil
+			}
+		}
+	}
+}
+
+// takeRemovedDefaults deletes from obj each key holding an explicit null that
+// mt's create defaults would fill, and returns those keys.
+func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
+	if mt == nil || mt.defaults == nil {
+		return nil
+	}
+	var removed []string
+	probe := Object{}
+	for k, v := range obj {
+		if v == nil {
+			removed = append(removed, k)
+		} else {
+			probe[k] = v
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	def := copyObject(probe)
+	mt.defaults(def, createCtx{now: s.now(), parent: parent, store: s})
+	removed = slices.DeleteFunc(removed, func(k string) bool { _, ok := def[k]; return !ok })
+	for _, k := range removed {
+		delete(obj, k)
+	}
+	return removed
 }

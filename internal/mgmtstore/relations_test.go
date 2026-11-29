@@ -661,3 +661,67 @@ func TestEveryRelationRoundTripsItsRichestBody(t *testing.T) {
 	}
 	h.reloadExport()
 }
+
+// A PATCH on an organization connection never stores what Export cannot
+// reload: unknown keys are dropped, a mistyped known key is a 400.
+func TestOrgConnectionPatchKeepsExportLoadable(t *testing.T) {
+	for _, alias := range []string{"enabled_connections", "connections"} {
+		t.Run(alias, func(t *testing.T) {
+			h := newHarness(t)
+			o, c := h.mkOrg("acme"), h.mkConn("db")
+			base := "/api/v2/organizations/" + o + "/" + alias
+			code, _, body := h.do("POST", base, "", `{"connection_id":"`+c+`"}`)
+			require.Equal(t, 201, code, string(body))
+
+			code, got, body := h.do("PATCH", base+"/"+c, "", `{"bogus":1,"connection":{"name":"zz"},"connection_id":"other"}`)
+			require.Equal(t, 200, code, string(body))
+			assert.NotContains(t, got, "bogus")
+			assert.NotEqual(t, "zz", got["connection"].(map[string]any)["name"])
+			h.reloadExport()
+
+			_, before, _ := h.do("GET", base+"/"+c, "", "")
+			code, got, body = h.do("PATCH", base+"/"+c, "", `{"is_enabled":"yes"}`)
+			assert.Equal(t, 400, code, string(body))
+			assert.Equal(t, "invalid_body", got["errorCode"])
+			_, after, _ := h.do("GET", base+"/"+c, "", "")
+			assert.Equal(t, before, after)
+
+			code, _, body = h.do("PATCH", base+"/"+c, "", `{"assign_membership_on_login":true}`)
+			require.Equal(t, 200, code, string(body))
+			s2 := h.reloadExport()
+			h2 := &harness{t: t, s: s2, v: h.v}
+			_, again, _ := h2.do("GET", base+"/"+c, "", "")
+			assert.Equal(t, true, again["assign_membership_on_login"])
+		})
+	}
+}
+
+// An organization created with enabled_connections links them like the link
+// POST does, all or nothing with the organization itself.
+func TestOrgCreateWithEnabledConnections(t *testing.T) {
+	h := newHarness(t)
+	c := h.mkConn("db")
+	code, got, body := h.do("POST", "/api/v2/organizations", "", `{"name":"acme","enabled_connections":[{"connection_id":"`+c+`","is_signup_enabled":true}]}`)
+	require.Equal(t, 201, code, string(body))
+	assert.NotContains(t, got, "enabled_connections")
+	o := got["id"].(string)
+
+	_, _, raw := h.do("GET", "/api/v2/organizations/"+o+"/enabled_connections", "", "")
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &list), string(raw))
+	require.Len(t, list, 1, string(raw))
+	assert.Equal(t, c, list[0]["connection_id"])
+	assert.Equal(t, true, list[0]["is_signup_enabled"])
+	assert.Equal(t, true, list[0]["show_as_button"])
+	assert.Equal(t, false, list[0]["assign_membership_on_login"])
+	h.reloadExport()
+
+	code, got, body = h.do("POST", "/api/v2/organizations", "", `{"name":"globex","enabled_connections":[{"connection_id":"`+c+`"},{"connection_id":"con_missing"}]}`)
+	missing, _, mbody := h.do("POST", "/api/v2/organizations/"+o+"/enabled_connections", "", `{"connection_id":"con_missing"}`)
+	assert.Equal(t, missing, code, string(body))
+	assert.Equal(t, 404, code)
+	var want map[string]any
+	require.NoError(t, json.Unmarshal(mbody, &want))
+	assert.Equal(t, want["message"], got["message"])
+	assert.Len(t, h.ids("/api/v2/organizations", "", "", "name"), 1)
+}

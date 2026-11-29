@@ -565,6 +565,10 @@ func (s *Store) linkItemLocked(route Route, params map[string]string, owner, sco
 		s.removeLinks(rp.Rel, scope, []link{s.links[key][i]})
 		return func() { writeJSON(w, status, schema, nil) }
 	case KindLinkUpdate:
+		patch, err := s.engine.linkPatch(rp, patch)
+		if err != nil {
+			return func() { badBody(w, err.Error()) }
+		}
 		fields := copyObject(s.links[key][i].fields)
 		for k, v := range patch {
 			if v == nil {
@@ -709,4 +713,24 @@ func (s *Store) effectivePermissions(userID, audience, orgID string) []string {
 		}
 	}
 	return out
+}
+
+// orgConnectionsPath returns the enabled_connections link path when coll is
+// the organizations collection, else nil.
+func (e *Engine) orgConnectionsPath(coll string) *relPath {
+	if coll != "/organizations" {
+		return nil
+	}
+	for i := range relOrgConnections.Paths {
+		if rp := &relOrgConnections.Paths[i]; rp.Template == "/organizations/{id}/enabled_connections" {
+			return rp
+		}
+	}
+	return nil
+}
+
+// linkTargetType returns the main type of coll's initial link targets.
+func (e *Engine) linkTargetType(coll string) *mainType {
+	mt, _ := e.mainTypeFor(e.orgConnectionsPath(coll).Target)
+	return mt
 }
