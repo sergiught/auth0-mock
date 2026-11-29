@@ -579,9 +579,8 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
-	if id, _ := obj[t.route.IDField].(string); id == "" {
-		obj[t.route.IDField] = newIDFor(schemaProps(t.response)[t.route.IDField])
-	}
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	fillID(obj, t.route.IDField, mt, t.response)
 	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{})
 	switch {
 	case errors.Is(err, errConflict):

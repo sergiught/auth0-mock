@@ -396,9 +396,11 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		notFound(w)
 		return
 	}
+	mt, _ := s.engine.mainTypeFor(route.Collection)
 	parent := parentOf(route, params)
 	if !s.hasParent(parent) {
-		notFound(w)
+		pt, _ := s.engine.mainTypeFor(strings.TrimSuffix(route.Parent, "/"+lastSegment(route.Parent)))
+		notFoundFor(w, pt)
 		return
 	}
 	status, schema := successResponse(op.Op)
@@ -417,21 +419,21 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	case KindList:
 		s.serveList(w, r, op, coll, status, schema, req)
 	case KindCreate:
-		s.serveCreate(w, route, coll, parent, status, schema, req, obj)
+		s.serveCreate(w, route, mt, coll, parent, status, schema, req, obj)
 	case KindRead:
 		o, found := s.get(coll, params[route.IDParam])
 		if !found {
-			notFound(w)
+			notFoundFor(w, mt)
 			return
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
 	case KindMerge, KindReplace:
-		s.serveWrite(w, route, coll, params[route.IDParam], status, schema, req, obj, updateStamp(read, resp))
+		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, updateStamp(read, resp))
 	case KindDelete:
 		id := params[route.IDParam]
 		o, found := s.get(coll, id)
 		if !found || !s.remove(coll, id) {
-			notFound(w)
+			notFoundFor(w, mt)
 			return
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
@@ -478,10 +480,8 @@ func newIDFor(prop *openapi3.SchemaRef) string {
 	return id
 }
 
-func (s *Store) serveCreate(w http.ResponseWriter, route Route, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
-	if id, _ := obj[route.IDField].(string); id == "" {
-		obj[route.IDField] = newIDFor(schemaProps(schema)[route.IDField])
-	}
+func (s *Store) serveCreate(w http.ResponseWriter, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
+	fillID(obj, route.IDField, mt, schema)
 	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent)
 	switch {
 	case errors.Is(err, errConflict):
@@ -499,7 +499,7 @@ func (s *Store) serveCreate(w http.ResponseWriter, route Route, coll string, par
 	}
 }
 
-func (s *Store) serveWrite(w http.ResponseWriter, route Route, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, st stamp) {
+func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, st stamp) {
 	var (
 		out Object
 		err error
@@ -510,7 +510,7 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, coll, id string, 
 		out, err = s.replace(coll, id, route.IDField, obj, st)
 	}
 	if err != nil {
-		notFound(w)
+		notFoundFor(w, mt)
 		return
 	}
 	writeJSON(w, status, schema, project(out, schema, req))

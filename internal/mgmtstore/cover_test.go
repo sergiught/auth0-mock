@@ -27,7 +27,7 @@ func TestServeMissingItems(t *testing.T) {
 		}
 		code, errBody, _ := h.do(m, "/api/v2/roles/nope", "", body)
 		assert.Equal(t, 404, code, m)
-		assert.Equal(t, "inexistent_resource", errBody["errorCode"], m)
+		assert.Equal(t, "The role does not exist.", errBody["message"], m)
 	}
 }
 
