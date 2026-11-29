@@ -3,9 +3,9 @@ package mgmtstore
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"math/big"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -260,13 +260,40 @@ func ratOf(v any) (*big.Rat, bool) {
 	return nil, false
 }
 
-// parseRat parses a decimal number string exactly; fractions, hex, NaN and
-// infinities are not numbers here.
-func parseRat(s string) (*big.Rat, bool) {
-	if f, err := strconv.ParseFloat(s, 64); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-		return nil, false
+// Number limits keep the cost of an exact big.Rat bounded.
+const (
+	maxNumberLen = 64
+	maxExponent  = 400
+)
+
+var numberRE = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([+-]?[0-9]+))?$`)
+
+// parseNumberLit reads a decimal literal exactly. IsNum is false for text
+// that is not a decimal number (fractions, hex, NaN and infinities
+// included); tooBig is true for a number longer than maxNumberLen or with an
+// exponent beyond maxExponent, which is never built into a Rat.
+func parseNumberLit(s string) (r *big.Rat, isNum, tooBig bool) {
+	m := numberRE.FindStringSubmatch(s)
+	if m == nil {
+		return nil, false, false
 	}
-	return new(big.Rat).SetString(s)
+	if len(s) > maxNumberLen {
+		return nil, true, true
+	}
+	if m[1] != "" {
+		if e, err := strconv.Atoi(m[1]); err != nil || e > maxExponent || e < -maxExponent {
+			return nil, true, true
+		}
+	}
+	r, ok := new(big.Rat).SetString(s)
+	return r, ok, false
+}
+
+// parseRat parses a number within the limits; anything else, a stored value
+// past the limits included, is not numeric.
+func parseRat(s string) (*big.Rat, bool) {
+	r, isNum, tooBig := parseNumberLit(s)
+	return r, isNum && !tooBig
 }
 
 const (

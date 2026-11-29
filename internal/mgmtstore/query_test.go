@@ -111,6 +111,13 @@ func TestParseUnsupported(t *testing.T) {
 		{`_exists_:email*`, "wildcard in a field name"},
 		{`logins_count:["5 TO *]`, "unbalanced quote"},
 		{`logins_count:[5 TO "]`, "unbalanced quote"},
+		{`logins_count:[1e-100000 TO *]`, "number out of range"},
+		{`logins_count:1e-100000`, "number out of range"},
+		{`logins_count:1e401`, "number out of range"},
+		{`logins_count:[0 TO 1e-401]`, "number out of range"},
+		{`logins_count:` + strings.Repeat("1", 65), "number out of range"},
+		{`logins_count:[a TO b TO c]`, "malformed range"},
+		{`logins_count:["a" "b" TO c]`, "malformed range"},
 		{`:x`, "empty field name"},
 		{`name:("example name" OR "test user")`, "field grouping"},
 		{`name:(jo OR test*)`, "field grouping"},
@@ -223,10 +230,6 @@ func TestQuotedRangeBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := q.(rangeQ)
-	if u.lo != "2026-01-01" || u.hi != "2026-12-31" {
-		t.Fatalf("bounds %q %q", u.lo, u.hi)
-	}
 	var got []string
 	for _, o := range queryUsers {
 		if q.match(o) {
@@ -236,5 +239,34 @@ func TestQuotedRangeBounds(t *testing.T) {
 	want := []string{"1", "2", "4", "5", "6", "7"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestNumericBoundsAreExactWithinLimits(t *testing.T) {
+	match := func(q string, v any) bool {
+		p, err := parseQuery(q)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return p.match(Object{"n": v})
+	}
+	if !match("n:[0 TO 1e309]", 1.0) || !match("n:[0 TO 1e400]", json.Number("5")) {
+		t.Error("bounds beyond float64 but inside the limits must be exact")
+	}
+	if match("n:[0 TO *]", json.Number("1e100000")) || match("n:[0 TO *]", json.Number(strings.Repeat("9", 70))) {
+		t.Error("stored number past the limits must not match a numeric bound")
+	}
+	if match("n:[0 TO 1e309]", "unknown") {
+		t.Error("string matched numeric bound")
+	}
+}
+
+func TestQuotedRangeBoundsWithSpaces(t *testing.T) {
+	q, err := parseQuery(`label:["A B" TO "C D"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !q.match(Object{"label": "B C"}) || q.match(Object{"label": "A"}) || q.match(Object{"label": "D"}) {
+		t.Error("quoted string range wrong")
 	}
 }

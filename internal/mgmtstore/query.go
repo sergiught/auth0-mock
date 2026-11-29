@@ -28,11 +28,11 @@ type (
 	termQ struct {
 		field, value   string
 		prefix, suffix bool
-		num            *big.Rat // set for a plain numeric term, matched by value
+		num            *big.Rat // Set for a plain numeric term, matched by value.
 	}
 	rangeQ struct {
-		field, lo, hi  string // "*" leaves a bound open.
-		loIncl, hiIncl bool
+		field  string
+		lo, hi bound
 	}
 	existsQ struct{ field string }
 	// AnyQ is a bare term: it matches any top-level string field.
@@ -113,46 +113,108 @@ func (q termQ) match(o Object) bool {
 
 func (q rangeQ) match(o Object) bool {
 	for _, v := range lookup(o, q.field) {
-		if q.lo != "*" && !boundOK(v, q.lo, q.loIncl, false) {
-			continue
+		if q.lo.ok(v, false) && q.hi.ok(v, true) {
+			return true
 		}
-		if q.hi != "*" && !boundOK(v, q.hi, q.hiIncl, true) {
-			continue
-		}
-		return true
 	}
 	return false
 }
 
-// boundOK reports whether v satisfies one range bound. A date-only bound
-// stands for the whole day: an inclusive upper bound runs to the end of that
-// day, an exclusive lower bound starts after it.
-func boundOK(v any, bound string, incl, upper bool) bool {
-	if s, ok := v.(string); ok && dateOnly(bound) {
-		if vt, ok := parseDate(s); ok {
-			bt, _ := parseDate(bound)
-			if upper == incl { // Inclusive upper or exclusive lower: next midnight.
-				bt = bt.AddDate(0, 0, 1)
-			}
-			if upper {
-				return vt.Before(bt)
-			}
-			return !vt.Before(bt)
-		}
-	}
-	c, ok := cmpBound(v, bound)
-	if !ok {
-		return false
-	}
-	if upper {
-		return c < 0 || (c == 0 && incl)
-	}
-	return c > 0 || (c == 0 && incl)
+// bound is one pre-parsed range bound: matching only compares.
+type bound struct {
+	open bool // The `*` bound, which accepts everything.
+	incl bool
+	kind int // BoundNum, boundDate or boundStr.
+	num  *big.Rat
+	t    time.Time
+	next time.Time // For a date-only bound, midnight of the following day.
+	day  bool      // The bound is a date without a time: it stands for the whole day.
+	str  string    // Lower-cased.
 }
 
-func dateOnly(s string) bool {
-	_, err := time.Parse("2006-01-02", s)
-	return err == nil
+const (
+	boundNum = iota
+	boundDate
+	boundStr
+)
+
+// newBound parses a bound once. A numeric bound is exact within the number
+// limits; a date-only bound stands for the whole day.
+func newBound(s string, incl bool) (bound, error) {
+	b := bound{incl: incl}
+	r, isNum, tooBig := parseNumberLit(s)
+	switch {
+	case tooBig:
+		return b, &querySyntaxErr{"number out of range"}
+	case isNum:
+		b.kind, b.num = boundNum, r
+	default:
+		if t, ok := parseDate(s); ok {
+			b.kind, b.t = boundDate, t
+			if _, err := time.Parse("2006-01-02", s); err == nil {
+				b.day, b.next = true, t.AddDate(0, 0, 1)
+			}
+		} else {
+			b.kind, b.str = boundStr, strings.ToLower(s)
+		}
+	}
+	return b, nil
+}
+
+// ok reports whether v satisfies the bound, as the lower bound or, with
+// upper, as the upper bound. A numeric bound matches numbers and numeric
+// strings, a date bound valid date strings and a string bound strings;
+// anything else is a non-match.
+func (b bound) ok(v any, upper bool) bool {
+	if b.open {
+		return true
+	}
+	c, decided, ok := b.compare(v, upper)
+	if decided {
+		return ok
+	}
+	if upper {
+		return c < 0 || (c == 0 && b.incl)
+	}
+	return c > 0 || (c == 0 && b.incl)
+}
+
+// compare orders v against the bound. Decided is true when the answer is
+// already final (ok), as for a type mismatch or a whole-day date bound.
+func (b bound) compare(v any, upper bool) (c int, decided, ok bool) {
+	switch b.kind {
+	case boundNum:
+		vn, isNum := ratOf(v)
+		if s, isStr := v.(string); isStr {
+			vn, isNum = parseRat(s)
+		}
+		if !isNum {
+			return 0, true, false
+		}
+		return vn.Cmp(b.num), false, false
+	case boundDate:
+		s, isStr := v.(string)
+		vt, isDate := parseDate(s)
+		if !isStr || !isDate {
+			return 0, true, false
+		}
+		if b.day {
+			bt := b.t
+			if upper == b.incl { // Inclusive upper or exclusive lower: next midnight.
+				bt = b.next
+			}
+			if upper {
+				return 0, true, vt.Before(bt)
+			}
+			return 0, true, !vt.Before(bt)
+		}
+		return vt.Compare(b.t), false, false
+	}
+	s, isStr := v.(string)
+	if !isStr {
+		return 0, true, false
+	}
+	return strings.Compare(strings.ToLower(s), b.str), false, false
 }
 
 // lookup walks a dotted path through nested maps; arrays are flattened, so
@@ -208,35 +270,6 @@ func parseDate(s string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-// cmpBound compares a stored value with a range bound. A numeric bound
-// matches numbers and numeric strings, a date bound matches valid date
-// strings, and any other bound matches strings; every other value is a
-// non-match.
-func cmpBound(v any, bound string) (int, bool) {
-	if bn, ok := parseRat(bound); ok {
-		vn, ok := ratOf(v)
-		if s, isStr := v.(string); isStr {
-			vn, ok = parseRat(s)
-		}
-		if !ok {
-			return 0, false
-		}
-		return vn.Cmp(bn), true
-	}
-	s, ok := v.(string)
-	if !ok {
-		return 0, false
-	}
-	if bt, ok := parseDate(bound); ok {
-		vt, ok := parseDate(s)
-		if !ok {
-			return 0, false
-		}
-		return vt.Compare(bt), true
-	}
-	return strings.Compare(strings.ToLower(s), strings.ToLower(bound)), true
 }
 
 // parseQuery parses a subset of Auth0's user search syntax. Precedence: NOT,
@@ -526,7 +559,13 @@ func parseTerm(field, val string) (query, error) {
 		return nil, &querySyntaxErr{"wildcard inside a term"}
 	}
 	if !t.prefix && !t.suffix {
-		t.num, _ = parseRat(t.value)
+		r, isNum, tooBig := parseNumberLit(t.value)
+		if tooBig {
+			return nil, &querySyntaxErr{"number out of range"}
+		}
+		if isNum {
+			t.num = r
+		}
 	}
 	return t, nil
 }
@@ -592,27 +631,62 @@ func parseRange(field, val string) (query, error) {
 	if last != ']' && last != '}' {
 		return nil, &querySyntaxErr{"unbalanced bracket"}
 	}
-	parts := strings.Fields(val[1 : len(val)-1])
+	parts, err := rangeTokens(val[1 : len(val)-1])
+	if err != nil {
+		return nil, err
+	}
 	if len(parts) != 3 || parts[1] != "TO" {
 		return nil, &querySyntaxErr{"malformed range"}
 	}
-	bounds := [2]string{parts[0], parts[2]}
-	for i, b := range bounds {
-		if b == "*" {
+	var bs [2]bound
+	for i, p := range [2]string{parts[0], parts[2]} {
+		if p == "*" {
+			bs[i] = bound{open: true}
 			continue
 		}
-		if b[0] == '"' {
-			if len(b) < 2 || b[len(b)-1] != '"' {
+		if p[0] == '"' {
+			if len(p) < 2 || p[len(p)-1] != '"' {
 				return nil, &querySyntaxErr{"unbalanced quote"}
 			}
-			bounds[i] = b[1 : len(b)-1]
+			p = p[1 : len(p)-1]
 		}
-		if err := checkValue(bounds[i]); err != nil {
+		if err := checkValue(p); err != nil {
 			return nil, err
 		}
+		incl := val[0] == '['
+		if i == 1 {
+			incl = last == ']'
+		}
+		b, err := newBound(p, incl)
+		if err != nil {
+			return nil, err
+		}
+		bs[i] = b
 	}
-	return rangeQ{
-		field: field, lo: bounds[0], hi: bounds[1],
-		loIncl: val[0] == '[', hiIncl: last == ']',
-	}, nil
+	return rangeQ{field: field, lo: bs[0], hi: bs[1]}, nil
+}
+
+// rangeTokens splits a range body on whitespace, keeping a quoted bound
+// (with its quotes) in one token.
+func rangeTokens(s string) ([]string, error) {
+	var out []string
+	for i := 0; i < len(s); {
+		if s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' {
+			i++
+			continue
+		}
+		start := i
+		for i < len(s) && !strings.ContainsRune(" \t\n\r", rune(s[i])) {
+			if s[i] == '"' {
+				end := strings.IndexByte(s[i+1:], '"')
+				if end < 0 {
+					return nil, &querySyntaxErr{"unbalanced quote"}
+				}
+				i += end + 1
+			}
+			i++
+		}
+		out = append(out, s[start:i])
+	}
+	return out, nil
 }
