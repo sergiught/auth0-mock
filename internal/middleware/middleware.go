@@ -254,7 +254,7 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 				reqEvent.Msgf("→ %s %s", r.Method, r.URL.Path)
 				shown := reqBody
 				if stored() {
-					shown = journal.RedactStoredBody(reqBody)
+					shown = journal.RedactStoredBody(reqBody, reqCT)
 				}
 				writeBodyBlock(bodyOut, shown, len(reqBody), reqCT)
 				// Round latency to microsecond to drop the sub-µs jitter
