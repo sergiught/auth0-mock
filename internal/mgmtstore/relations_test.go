@@ -341,9 +341,9 @@ func TestOrgMemberRoles(t *testing.T) {
 	assert.Empty(t, h.s.linksOf(relOrgMembers, "", o, false))
 }
 
-// Auth0's text for a non-member could not be verified offline, so the mock
-// accepts the assignment.
-func TestOrgMemberRolesNeedsMembership(t *testing.T) {
+// The mock does not check membership: assigning a role to a user who is not
+// a member succeeds, while an unknown organization is a 404.
+func TestOrgMemberRolesAcceptNonMember(t *testing.T) {
 	h := newHarness(t)
 	o := h.mkOrg("acme")
 	u, r := h.mkUser("auth0|1"), h.mkRole("editor")
@@ -468,6 +468,19 @@ func TestOrgClients(t *testing.T) {
 	assert.Empty(t, h.ids(base+"/clients", "", "clients", "client_id"))
 	code, _, _ = h.do("GET", base+"/clients/"+k, "", "")
 	assert.Equal(t, 404, code)
+}
+
+func TestOrgClientsDedupesIDsInOneRequest(t *testing.T) {
+	h := newHarness(t)
+	o, k := h.mkOrg("acme"), h.mkClient("app")
+	base := "/api/v2/organizations/" + o
+	code, _, raw := h.do("POST", base+"/clients", "", `{"clients":[{"client_id":"`+k+`"},{"client_id":"`+k+`","use_for_member_access":true}]}`)
+	require.Equal(t, 201, code, string(raw))
+	var created []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &created))
+	require.Len(t, created, 1)
+	assert.Equal(t, k, created[0]["client_id"])
+	assert.Equal(t, []string{k}, h.ids(base+"/clients", "", "clients", "client_id"))
 }
 
 func TestPR1OrgConnectionsSeedStillLoads(t *testing.T) {

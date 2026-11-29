@@ -477,6 +477,7 @@ func (s *Store) linkAddObjectsLocked(rp *relPath, params map[string]string, owne
 	}
 	targetColl := fill(rp.Target, params)
 	ls := make([]link, 0, len(items))
+	seen := map[string]bool{}
 	for _, v := range items {
 		item, _ := v.(map[string]any)
 		id, _ := item[rp.IDField].(string)
@@ -484,6 +485,10 @@ func (s *Store) linkAddObjectsLocked(rp *relPath, params map[string]string, owne
 			targetType, _ := s.engine.mainTypeFor(rp.Target)
 			return func() { notFoundFor(w, targetType) }
 		}
+		if seen[id] {
+			continue // a repeated id keeps its first entry
+		}
+		seen[id] = true
 		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
 	}
 	s.addLinks(rp.Rel, "", ls)
