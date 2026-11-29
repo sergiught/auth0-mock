@@ -565,3 +565,27 @@ func TestSnapshotKeepsObjectsAndRelationsTogether(t *testing.T) {
 	assert.Len(t, rels, 1)
 	assert.Empty(t, h.s.snapshot().rels)
 }
+
+// The permission pair accepts any string, so two pairs that join to the same
+// text with a bare separator must still be two links.
+func TestPermissionPairsWithSeparatorsDoNotCollide(t *testing.T) {
+	h := newHarness(t)
+	r := h.mkRole("editor")
+	path := "/api/v2/roles/" + r + "/permissions"
+	a := `{"resource_server_identifier":"https://api","permission_name":"read\nitems"}`
+	b := `{"resource_server_identifier":"https://api\nread","permission_name":"items"}`
+	code, _, raw := h.do("POST", path, "", `{"permissions":[`+a+`,`+b+`]}`)
+	require.Equal(t, 201, code, string(raw))
+	assert.Len(t, h.ids(path, "", "", "permission_name"), 2)
+
+	code, _, raw = h.do("DELETE", path, "", `{"permissions":[`+a+`]}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, []string{"items"}, h.ids(path, "", "", "permission_name"))
+
+	exported, err := json.Marshal(h.s.Export())
+	require.NoError(t, err)
+	var data map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(exported, &data))
+	e, _, _ := loadShared(t)
+	require.NoError(t, e.NewStore(fixedNow).Load(data))
+}
