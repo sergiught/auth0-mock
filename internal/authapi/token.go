@@ -145,9 +145,10 @@ func (h *TokenHandler) offlineRefreshToken(g session.Grant, idExtra map[string]a
 // written. The user is resolved and any credential saved by now, so a user
 // deleted meanwhile is caught here whatever the grant, mode or scope: the
 // saved credentials are forgotten and the request is refused with 403
-// invalid_grant, as the refresh grant refuses an unknown token.
-func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject string, resp tokenResponse) {
-	if h.refuseDeleted(w, subject, errWrongCredentials) {
+// invalid_grant carrying desc, the text that grant already used for a user it
+// does not know.
+func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject, desc string, resp tokenResponse) {
+	if h.refuseDeleted(w, subject, desc) {
 		return
 	}
 	render.JSON(w, r, resp)
@@ -342,7 +343,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 	}
 	h.rememberProfile(subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, tokenResponse{
+	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -416,7 +417,7 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 	}
 	h.rememberProfile(subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, tokenResponse{
+	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -679,7 +680,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 	}
 	h.rememberProfile(subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, subject, tokenResponse{
+	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -798,7 +799,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	h.rememberProfile(grant.Subject, idExtra)
 	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
 	rt := issue(grant, idExtra)
-	h.writeTokens(w, r, grant.Subject, tokenResponse{
+	h.writeTokens(w, r, grant.Subject, errUnknownRefreshToken, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
@@ -946,7 +947,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 	}
 	h.rememberProfile(t.Subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime}, idExtra)
-	h.writeTokens(w, r, t.Subject, tokenResponse{
+	h.writeTokens(w, r, t.Subject, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,

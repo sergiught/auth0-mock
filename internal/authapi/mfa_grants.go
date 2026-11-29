@@ -210,7 +210,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 	}
 	h.rememberProfile(ctx.Subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime}, idExtra)
-	h.writeTokens(w, r, ctx.Subject, tokenResponse{
+	h.writeTokens(w, r, ctx.Subject, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,

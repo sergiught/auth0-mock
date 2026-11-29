@@ -135,7 +135,7 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	}
 	h.rememberProfile(subject, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra)
-	h.writeTokens(w, r, subject, tokenResponse{
+	h.writeTokens(w, r, subject, errWrongCredentials, tokenResponse{
 		AccessToken:     access,
 		IDToken:         id,
 		RefreshToken:    rt,

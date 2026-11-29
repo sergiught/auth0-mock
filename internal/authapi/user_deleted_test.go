@@ -179,15 +179,16 @@ func jsonField(t *testing.T, w *httptest.ResponseRecorder, key string) string {
 func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
 	cases := []struct {
 		name string
+		desc string
 		run  func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder
 	}{
-		{"password", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"password", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			f.gone.Store(true)
 			form := deletedPasswordForm()
 			form.Set("scope", "openid")
 			return f.token(form)
 		}},
-		{"password-realm", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"password-realm", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			f.gone.Store(true)
 			form := deletedPasswordForm()
 			form.Set("scope", "openid")
@@ -195,15 +196,15 @@ func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
 			form.Set("realm", "Username-Password-Authentication")
 			return f.token(form)
 		}},
-		{"passwordless-otp", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"passwordless-otp", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			f.gone.Store(true)
 			return f.token(url.Values{"grant_type": {grantPasswordlessOTP}, "client_id": {"app"}, "realm": {"email"}, "username": {"a@example.com"}, "otp": {"000000"}, "scope": {"openid"}})
 		}},
-		{"token-exchange", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"token-exchange", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			f.gone.Store(true)
 			return f.token(exchangeForm("user-123", nil))
 		}},
-		{"authorization_code", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"authorization_code", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()
 			f.r.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
 				"/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid&login_hint=auth0%7Cu1", nil))
@@ -212,7 +213,7 @@ func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
 			f.gone.Store(true)
 			return f.token(url.Values{"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {code}, "redirect_uri": {"https://app/cb"}})
 		}},
-		{"device_code", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"device_code", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(http.MethodPost, "/oauth/device/code", strings.NewReader("client_id=app&scope=openid"))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
@@ -221,14 +222,14 @@ func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
 			f.gone.Store(true)
 			return f.token(url.Values{"grant_type": {grantDeviceCode}, "client_id": {"app"}, "device_code": {dc}})
 		}},
-		{"refresh_token", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"refresh_token", errUnknownRefreshToken, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			form := deletedPasswordForm()
 			form.Set("scope", "openid offline_access")
 			rt := jsonField(t, f.token(form), "refresh_token")
 			f.gone.Store(true)
 			return f.token(url.Values{"grant_type": {"refresh_token"}, "client_id": {"app"}, "refresh_token": {rt}})
 		}},
-		{"mfa-otp", func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
+		{"mfa-otp", errWrongCredentials, func(t *testing.T, f *deletedFixture) *httptest.ResponseRecorder {
 			f.mfa.SetRequired(true)
 			form := deletedPasswordForm()
 			form.Set("scope", "openid")
@@ -243,7 +244,13 @@ func TestUserDeletedBeforeResponse_EveryUserGrant(t *testing.T) {
 				f := newDeletedFixture(t, strict)
 				w := c.run(t, f)
 				require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-				assert.Contains(t, w.Body.String(), `"invalid_grant"`)
+				var body struct {
+					Error            string `json:"error"`
+					ErrorDescription string `json:"error_description"`
+				}
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+				assert.Equal(t, "invalid_grant", body.Error)
+				assert.Equal(t, c.desc, body.ErrorDescription)
 				assert.NotContains(t, w.Body.String(), "access_token")
 			})
 		}
