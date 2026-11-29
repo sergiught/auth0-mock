@@ -310,6 +310,7 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		Claims:                       d.Claims,
 		ClaimMappings:                d.ClaimMappings,
 		Sessions:                     d.Sessions,
+		Mgmt:                         d.Mgmt,
 		Permissions:                  d.Permissions,
 		PKCE:                         d.PKCE,
 		MFA:                          d.MFA,

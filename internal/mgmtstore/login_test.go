@@ -1,0 +1,92 @@
+package mgmtstore
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func mkUser(t *testing.T, s *Store, body string, password *string) {
+	t.Helper()
+	var o Object
+	require.NoError(t, json.Unmarshal([]byte(body), &o))
+	_, err := s.insert("/users", "user_id", o, both, false, parentRef{}, nil, password)
+	require.NoError(t, err)
+}
+
+func TestFindLoginUser(t *testing.T) {
+	const conn = "Username-Password-Authentication"
+	s := newTestStore(t)
+	pw := "secret"
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"`+conn+`","email":"Ann@Example.com","username":"annie","name":"Ann","blocked":true}`, nil)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"`+conn+`","email":"b@example.com","username":"ann@example.com"}`, &pw)
+	mkUser(t, s, `{"user_id":"auth0|c","connection":"other","email":"c@example.com"}`, nil)
+
+	u, ok := s.FindLoginUser(conn, "  ann@EXAMPLE.com ")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|a", u.UserID, "email wins over username")
+	assert.True(t, u.Blocked)
+	assert.False(t, u.HasPassword)
+	assert.Equal(t, "Ann", u.Profile["name"])
+	assert.Equal(t, "Ann@Example.com", u.Profile["email"])
+	assert.NotContains(t, u.Profile, "picture_x")
+
+	u, ok = s.FindLoginUser(conn, "ANNIE")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|a", u.UserID)
+
+	u, ok = s.FindLoginUser(conn, "b@example.com")
+	require.True(t, ok)
+	assert.True(t, u.HasPassword)
+	assert.NotContains(t, u.Profile, "password")
+
+	_, ok = s.FindLoginUser(conn, "c@example.com")
+	assert.False(t, ok, "another connection")
+	u, ok = s.FindLoginUser("other", "c@example.com")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|c", u.UserID)
+	_, ok = s.FindLoginUser(conn, "")
+	assert.False(t, ok)
+
+	var nilStore *Store
+	_, ok = nilStore.FindLoginUser(conn, "ann@example.com")
+	assert.False(t, ok)
+}
+
+func TestCheckPassword(t *testing.T) {
+	s := newTestStore(t)
+	pw := "secret"
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c"}`, &pw)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"c"}`, nil)
+	assert.True(t, s.CheckPassword("auth0|a", "secret"))
+	assert.False(t, s.CheckPassword("auth0|a", "Secret"))
+	assert.False(t, s.CheckPassword("auth0|b", ""), "absent password")
+	assert.False(t, s.CheckPassword("auth0|zz", "secret"))
+	var nilStore *Store
+	assert.False(t, nilStore.CheckPassword("auth0|a", "secret"))
+}
+
+func TestRecordLogin(t *testing.T) {
+	s := newTestStore(t)
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c","logins_count":0}`, nil)
+	s.RecordLogin("auth0|a", "203.0.113.9")
+	later := fixedNow().Add(time.Hour)
+	s.now = func() time.Time { return later }
+	s.RecordLogin("auth0|a", "")
+	o, ok := s.get("/users", "auth0|a")
+	require.True(t, ok)
+	assert.Equal(t, json.Number("2"), o["logins_count"])
+	assert.Equal(t, later.UTC().Format(timeFormat), o["last_login"])
+	assert.Equal(t, "203.0.113.9", o["last_ip"], "an empty ip keeps the last one")
+	s.RecordLogin("auth0|nobody", "1.1.1.1")
+	var nilStore *Store
+	nilStore.RecordLogin("auth0|a", "1.1.1.1")
+}
+
+func TestEffectivePermissionsNilStore(t *testing.T) {
+	var nilStore *Store
+	assert.Empty(t, nilStore.EffectivePermissions("auth0|a", "", ""))
+}

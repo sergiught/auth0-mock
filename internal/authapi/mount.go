@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -36,7 +37,10 @@ type Deps struct {
 	MFA              *mfa.Store
 	// Sessions may be nil (no remembered profiles). With
 	// TokenEndpointStrict, Mount creates one when it is nil.
-	Sessions                     *session.Store
+	Sessions *session.Store
+	// Mgmt may be nil (store off). It is the namespace's Management API
+	// store, whose users the logins use.
+	Mgmt                         *mgmtstore.Store
 	LogoutAllowedURLs            []string
 	AuthorizeAllowedRedirectURIs []string
 	// AuthorizeErrors may be nil (no /authorize failure rules).
@@ -77,6 +81,7 @@ func Mount(d Deps) {
 		PKCE:             d.PKCE,
 		MFA:              d.MFA,
 		Sessions:         d.Sessions,
+		Mgmt:             d.Mgmt,
 		Devices:          devices,
 		Strict:           d.TokenEndpointStrict,
 	}

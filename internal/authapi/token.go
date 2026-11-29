@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -58,6 +59,9 @@ type TokenHandler struct {
 	// is remembered per subject so /userinfo can return it, and each refresh
 	// token's grant is remembered so refreshes keep the same user.
 	Sessions *session.Store
+	// Mgmt may be nil (store off). When set, logins that name a stored user
+	// of the Management API store use that user (see storedLogin).
+	Mgmt *mgmtstore.Store
 	// Devices holds the device authorization entries of /oauth/device/code.
 	Devices *session.Store
 	// Strict makes the authorization_code grant fail with 403 invalid_grant
