@@ -231,6 +231,18 @@ func (s *Store) Refresh(token string) (Grant, bool) {
 // client mismatch (only when clientID and the stored client are both
 // non-empty), already used (revokes the chain), else marks the token used.
 func (s *Store) RedeemRefresh(token, clientID string) (Grant, RedeemResult) {
+	return s.judgeRefresh(token, clientID, true)
+}
+
+// CheckRefresh runs the checks of RedeemRefresh, with their side effect of
+// revoking the chain of a reused token, but leaves a valid token unused. A
+// caller that must refuse a valid token without burning it checks first, then
+// refuses, and only then redeems.
+func (s *Store) CheckRefresh(token, clientID string) (Grant, RedeemResult) {
+	return s.judgeRefresh(token, clientID, false)
+}
+
+func (s *Store) judgeRefresh(token, clientID string, consume bool) (Grant, RedeemResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.refresh[token]
@@ -246,8 +258,10 @@ func (s *Store) RedeemRefresh(token, clientID string) (Grant, RedeemResult) {
 		s.revokeChain(e.chain)
 		return g, RedeemReused
 	}
-	e.used = true
-	s.refresh[token] = e
+	if consume {
+		e.used = true
+		s.refresh[token] = e
+	}
 	return g, RedeemOK
 }
 

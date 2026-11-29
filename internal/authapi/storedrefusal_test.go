@@ -246,6 +246,84 @@ func TestMFAGrantRefusesUserBlockedAfterChallenge(t *testing.T) {
 	assert.Equal(t, float64(0), f.loginCount(t))
 }
 
+func (f *storeFixture) mfaToken(t *testing.T) string {
+	t.Helper()
+	f.mfa.SetRequired(true)
+	w := postTokenForm(f.r, url.Values{
+		"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"}, "password": {"Sup3r-secret!"}, "scope": {"openid"},
+	})
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	var ch mfaChallengeResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ch))
+	return ch.MFAToken
+}
+
+// A refused user changes no MFA state: after unblocking, the same challenge
+// finishes the login.
+func TestMFARefusedUserChangesNoMFAState(t *testing.T) {
+	steps := map[string]func(f *storeFixture, tok string) *httptest.ResponseRecorder{
+		"associate": func(f *storeFixture, tok string) *httptest.ResponseRecorder {
+			return associateJSON(f.r, tok, `{"authenticator_types":["otp"]}`)
+		},
+		"challenge": func(f *storeFixture, tok string) *httptest.ResponseRecorder {
+			return postChallenge(f.r, url.Values{"mfa_token": {tok}, "challenge_type": {"otp"}})
+		},
+		"otp grant": func(f *storeFixture, tok string) *httptest.ResponseRecorder {
+			return postTokenForm(f.r, mfaGrantForm(grantMFAOTP, tok, url.Values{"otp": {mfa.AcceptedOTP}}))
+		},
+		"recovery grant": func(f *storeFixture, tok string) *httptest.ResponseRecorder {
+			return postTokenForm(f.r, mfaGrantForm(grantMFARecovery, tok, url.Values{"recovery_code": {mfa.AcceptedRecoveryCode}}))
+		},
+	}
+	for name, step := range steps {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(storedAlice)
+			tok := f.mfaToken(t)
+			f.block(t, "auth0|alice", true)
+			got := step(f, tok)
+			assert.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
+			assert.Contains(t, got.Body.String(), blockedText)
+			_, _, enrolled := f.mfa.Lookup(mfa.Context{Subject: "auth0|alice"})
+			assert.False(t, enrolled, "a refused request enrolled the user")
+
+			f.block(t, "auth0|alice", false)
+			ok := postTokenForm(f.r, mfaGrantForm(grantMFAOTP, tok, url.Values{"otp": {mfa.AcceptedOTP}}))
+			assert.Equal(t, http.StatusOK, ok.Code, "the challenge was consumed: "+ok.Body.String())
+		})
+	}
+}
+
+func TestStrictRefreshOfBlockedUserKeepsReuseDetection(t *testing.T) {
+	f := newStoreFixtureStrict(t, true)
+	f.create(storedAlice)
+	tok := decodeToken(t, f.grant("password", "alice@example.com", "Sup3r-secret!", ""))
+	require.NotEmpty(t, tok.RefreshToken)
+	rotated := decodeToken(t, refreshWith(f.r, tok.RefreshToken, nil))
+	require.NotEmpty(t, rotated.RefreshToken)
+	f.block(t, "auth0|alice", true)
+
+	// A replay of the rotated token revokes the chain, as for any user.
+	replay := refreshWith(f.r, tok.RefreshToken, nil)
+	assert.Equal(t, http.StatusForbidden, replay.Code, replay.Body.String())
+	assert.Contains(t, replay.Body.String(), "invalid_grant")
+
+	f.block(t, "auth0|alice", false)
+	revoked := refreshWith(f.r, rotated.RefreshToken, nil)
+	assert.Equal(t, http.StatusForbidden, revoked.Code, "the chain was not revoked: "+revoked.Body.String())
+}
+
+func TestStrictRefreshOfBlockedUserWrongClientGetsBindingError(t *testing.T) {
+	f := newStoreFixtureStrict(t, true)
+	f.create(storedAlice)
+	tok := decodeToken(t, f.grant("password", "alice@example.com", "Sup3r-secret!", ""))
+	f.block(t, "auth0|alice", true)
+	got := postTokenForm(f.r, url.Values{"grant_type": {"refresh_token"}, "client_id": {"other"}, "refresh_token": {tok.RefreshToken}})
+	assert.Equal(t, http.StatusForbidden, got.Code, got.Body.String())
+	assert.Contains(t, got.Body.String(), "invalid_grant")
+	assert.NotContains(t, got.Body.String(), blockedText)
+}
+
 func TestLoginPageOrgRefusalNotCounted(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(storedAlice)

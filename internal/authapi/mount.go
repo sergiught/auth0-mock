@@ -87,8 +87,8 @@ func Mount(d Deps) {
 	}
 	d.Router.Method(http.MethodPost, "/oauth/token", tok)
 	d.Router.Method(http.MethodPost, "/oauth/device/code", &DeviceCodeHandler{Token: tok, Devices: devices, LoginPage: d.LoginPage})
-	d.Router.Method(http.MethodPost, "/mfa/challenge", &MFAChallengeHandler{MFA: d.MFA})
-	d.Router.Method(http.MethodPost, "/mfa/associate", &MFAAssociateHandler{MFA: d.MFA})
+	d.Router.Method(http.MethodPost, "/mfa/challenge", &MFAChallengeHandler{MFA: d.MFA, Token: tok})
+	d.Router.Method(http.MethodPost, "/mfa/associate", &MFAAssociateHandler{MFA: d.MFA, Token: tok})
 	authenticators := &MFAAuthenticatorsHandler{MFA: d.MFA, Keys: d.Keys}
 	d.Router.Get("/mfa/authenticators", authenticators.List)
 	d.Router.Delete("/mfa/authenticators/{id}", authenticators.Delete)

@@ -127,6 +127,23 @@ func (h *TokenHandler) respondMFARecoveryCode(w http.ResponseWriter, r *http.Req
 	h.mintFromMFA(w, r, ctx, "mfa-recovery-code", req.Params)
 }
 
+// peekMFAToken looks up an mfa_token without consuming it and answers an
+// unknown one with status and code. A stored user who is refused (blocked,
+// deleted) is refused here too, before the caller changes any MFA state, so
+// the challenge stays usable. On failure it writes the response and returns
+// ok=false. Every MFA endpoint starts here.
+func (h *TokenHandler) peekMFAToken(w http.ResponseWriter, m *mfa.Store, token string, status int, code string) (mfa.Context, bool) {
+	ctx, ok := m.Peek(token)
+	if !ok {
+		httperr.WriteAuth(w, status, code, "Malformed or expired mfa_token")
+		return mfa.Context{}, false
+	}
+	if h.refuseRetained(w, ctx.Subject, ctx.Stored, "") {
+		return mfa.Context{}, false
+	}
+	return ctx, true
+}
+
 // redeemMFAToken validates an mfa_token, runs check against its context and,
 // when check accepts (returns nil), consumes the token. A rejected request
 // only peeks at the token, so it can be retried, and gets the rejection as
@@ -143,9 +160,8 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing mfa_token")
 		return mfa.Context{}, false
 	}
-	ctx, ok := h.MFA.Peek(token)
+	ctx, ok := h.peekMFAToken(w, h.MFA, token, http.StatusForbidden, "invalid_grant")
 	if !ok {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", "Malformed or expired mfa_token")
 		return mfa.Context{}, false
 	}
 	if reject := check(ctx); reject != nil {

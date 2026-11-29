@@ -673,12 +673,17 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
-		// A refused user is refused before the token is redeemed, so the
-		// refusal does not burn it.
-		if peek, known := h.Sessions.Refresh(req.RefreshToken); known && h.refuseRetained(w, peek.Subject, peek.Stored, peek.OrgID) {
-			return
+		// The token's own checks (client binding, reuse and its chain
+		// revocation) run first, so a refused user learns nothing they skip.
+		// Only then is a refused user refused, before the token is redeemed,
+		// so the refusal does not burn it.
+		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
+		if result == session.RedeemOK {
+			if h.refuseRetained(w, grant.Subject, grant.Stored, grant.OrgID) {
+				return
+			}
+			grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 		}
-		grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 	}
 	switch result {
 	case session.RedeemOK:
