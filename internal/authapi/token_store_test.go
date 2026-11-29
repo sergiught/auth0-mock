@@ -42,6 +42,7 @@ type storeFixture struct {
 	claims   *claims.Store
 	perms    *permissions.Store
 	pkce     *pkce.Store
+	keys     *jwks.KeySet
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
@@ -64,7 +65,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
+	f := &storeFixture{keys: ks, store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
 	f.r = chi.NewRouter()
 	if dump != nil {
 		f.r.Use(middleware.DebugDump(log, dump))

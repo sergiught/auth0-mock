@@ -25,18 +25,24 @@ import (
 // user since deleted. A grant issued before the user was created is held to
 // the same checks as any other.
 func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, gen uint64, orgID, desc string) bool {
-	if h == nil {
+	status, code, text := h.retainedRefusal(subject, gen, orgID, desc)
+	if status == 0 {
 		return false
 	}
+	httperr.WriteAuth(w, status, code, text)
+	return true
+}
+
+// retainedRefusal is the refusal refuseRetained writes, as a status, error
+// code and description, with status 0 when the state stands.
+func (h *TokenHandler) retainedRefusal(subject string, gen uint64, orgID, desc string) (status int, code, text string) {
+	if h == nil {
+		return 0, "", ""
+	}
 	if !h.current(subject, gen) {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
-		return true
+		return http.StatusForbidden, "invalid_grant", desc
 	}
-	if status, code, text := h.userRefusal(subject, orgID); status != 0 {
-		httperr.WriteAuth(w, status, code, text)
-		return true
-	}
-	return false
+	return h.userRefusal(subject, orgID)
 }
 
 // userRefusal is the refusal, as an HTTP status, error code and description,
@@ -84,6 +90,12 @@ func (o organization) addClaims(m map[string]any) {
 	if o.Name != "" {
 		m["org_name"] = o.Name
 	}
+}
+
+// claims adds the organization's claims to m and returns m.
+func (o organization) claims(m map[string]any) map[string]any {
+	o.addClaims(m)
+	return m
 }
 
 // notMemberText is the access_denied description for a stored user who is

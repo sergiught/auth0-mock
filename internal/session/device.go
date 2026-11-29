@@ -27,6 +27,7 @@ type Device struct {
 	AuthTime                                        time.Time
 	Gen                                             uint64 // See Grant.Gen.
 	Stored                                          bool   // Subject passed a stored-user login.
+	OrgID, OrgName                                  string // Organization the device login is into, or empty.
 }
 
 // PollResult is the outcome of polling a device code.

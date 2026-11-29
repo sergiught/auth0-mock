@@ -1073,7 +1073,7 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 	d, res := h.Devices.CheckDevice(req.DeviceCode, req.ClientID, now)
 	if res == session.PollApproved {
 		// Refuse before redeeming, so the refusal leaves the device code.
-		if h.refuseRetained(w, d.Subject, d.Gen, "", errWrongCredentials) {
+		if h.refuseRetained(w, d.Subject, d.Gen, d.OrgID, errWrongCredentials) {
 			return
 		}
 		d, res = h.Devices.PollDevice(req.DeviceCode, req.ClientID, now)
@@ -1082,6 +1082,7 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
 			Subject: d.Subject, Stored: d.Stored, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime, Gen: d.Gen,
+			Org: organization{ID: d.OrgID, Name: d.OrgName},
 		})
 	case session.PollExpired:
 		httperr.WriteAuth(w, http.StatusForbidden, "expired_token", "The device code has expired.")

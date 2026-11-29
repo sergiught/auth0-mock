@@ -19,6 +19,8 @@ import (
 type MFAAuthenticatorsHandler struct {
 	MFA  *mfa.Store
 	Keys *jwks.KeySet
+	// Token refuses a stored user who is blocked or gone. May be nil.
+	Token *TokenHandler
 }
 
 type authenticatorBody struct {
@@ -47,6 +49,9 @@ func (h *MFAAuthenticatorsHandler) resolveUser(r *http.Request, scope string, al
 	}
 	if allowMFAToken {
 		if ctx, peeked := h.MFA.Peek(token); peeked {
+			if status, code, text := h.Token.retainedRefusal(ctx.Subject, ctx.Gen, "", errWrongCredentials); status != 0 {
+				return "", cfg, false, &authFailure{status, code, text}
+			}
 			key, cfg, found = h.MFA.Lookup(ctx)
 			return key, cfg, found, nil
 		}
@@ -60,6 +65,9 @@ func (h *MFAAuthenticatorsHandler) resolveUser(r *http.Request, scope string, al
 	}
 	if !slices.Contains(strings.Fields(claims.Scope), scope) {
 		return "", cfg, false, &authFailure{http.StatusForbidden, "insufficient_scope", "Insufficient scope, expected: " + scope}
+	}
+	if status, code, text := h.Token.userRefusal(claims.Subject, ""); status != 0 {
+		return "", cfg, false, &authFailure{status, code, text}
 	}
 	key, cfg, found = h.MFA.Lookup(mfa.Context{Subject: claims.Subject})
 	return key, cfg, found, nil

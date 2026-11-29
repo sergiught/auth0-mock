@@ -60,7 +60,7 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, login, live := h.Authorize.liveLogin(r); live {
-		if status, _, text := h.Authorize.Token.userRefusal(login.Subject, ""); status != 0 {
+		if status, _, text := h.Authorize.Token.userRefusal(login.Subject, dev.OrgID); status != 0 {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: text})
 			return
 		}
@@ -124,6 +124,12 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		if found {
 			subject, stored = u.UserID, &u
 		}
+		// A stored user who is not a member of the device's organization
+		// cannot log in; the step stays usable.
+		if status, _, text := a.Token.userRefusal(subject, dev.OrgID); status != 0 {
+			writeActivate(w, http.StatusOK, activateData{View: "login", State: state, Client: dev.ClientID, Username: username, Error: text})
+			return
+		}
 	}
 	dev, ok = h.Devices.TakeDeviceStep(state, now)
 	if !ok {
@@ -151,6 +157,11 @@ func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bo
 		// A user deleted or created again since the login cannot approve.
 		if !h.Authorize.Token.current(dev.Subject, dev.Gen) {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+			return
+		}
+		// Blocked, or removed from the organization, since the login.
+		if status, _, text := h.Authorize.Token.userRefusal(dev.Subject, dev.OrgID); status != 0 {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: text})
 			return
 		}
 		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime, dev.Gen)

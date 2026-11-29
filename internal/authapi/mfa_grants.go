@@ -136,7 +136,7 @@ func (h *TokenHandler) peekMFAToken(w http.ResponseWriter, m *mfa.Store, token s
 		httperr.WriteAuth(w, status, code, "Malformed or expired mfa_token")
 		return mfa.Context{}, false
 	}
-	if h.refuseRetained(w, ctx.Subject, ctx.Gen, "", errWrongCredentials) {
+	if h.refuseRetained(w, ctx.Subject, ctx.Gen, ctx.OrgID, errWrongCredentials) {
 		return mfa.Context{}, false
 	}
 	return ctx, true
@@ -181,7 +181,8 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx mfa.Context, gty string, params map[string]any) {
 	// Every caller got ctx from peekMFAToken, which refused a user who is
 	// blocked or gone, so only the recheck in writeTokens is left.
-	extra := map[string]any{"gty": gty, "azp": ctx.ClientID}
+	org := organization{ID: ctx.OrgID, Name: ctx.OrgName}
+	extra := org.claims(map[string]any{"gty": gty, "azp": ctx.ClientID})
 	if ctx.Realm != "" {
 		extra["connection"] = ctx.Realm
 	}
@@ -215,6 +216,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 	if ctx.Realm != "" {
 		idExtra["connection"] = ctx.Realm
 	}
+	org.addClaims(idExtra)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  ctx.Subject,
@@ -227,7 +229,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		return
 	}
 	h.rememberProfile(ctx.Subject, ctx.Gen, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, Stored: ctx.Stored, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
+	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, Stored: ctx.Stored, OrgID: ctx.OrgID, OrgName: ctx.OrgName, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
 	if h.writeTokens(w, r, ctx.Subject, ctx.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,

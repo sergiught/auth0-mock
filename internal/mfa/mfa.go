@@ -54,6 +54,8 @@ type Context struct {
 	// was issued, or 0 for a subject never stored. The token is valid only
 	// while that user exists with the same generation.
 	Gen uint64
+	// OrgID and OrgName are the organization the login was into, or empty.
+	OrgID, OrgName string
 	// Stored marks a login that a stored Management API user passed.
 	Stored    bool
 	expiresAt time.Time
