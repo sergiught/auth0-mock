@@ -1,6 +1,7 @@
 package mgmtstore
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sync"
@@ -226,7 +227,7 @@ func TestRemoveCascadeKeepsLiteralSiblingRoute(t *testing.T) {
 func TestOnUserDelete(t *testing.T) {
 	h := newHarness(t)
 	var got []string
-	h.s.OnUserDelete(func(id string) {
+	h.s.OnUserDelete(func(id string, _ uint64) {
 		got = append(got, id)
 		assert.True(t, h.s.mu.TryLock(), "called under the lock") // Unlocks below.
 		h.s.mu.Unlock()
@@ -284,4 +285,71 @@ func TestSecretCommitsWithTheWrite(t *testing.T) {
 	require.NoError(t, err)
 	_, ok = s.password("a")
 	assert.False(t, ok)
+}
+
+// TestUserGeneration checks a stored user has a generation, a recreate gets
+// a new one, the callbacks get the removed one, and Clear and Load never hand
+// an old one out again.
+func TestUserGeneration(t *testing.T) {
+	h := newHarness(t)
+	var removed []uint64
+	h.s.OnUserDelete(func(_ string, gen uint64) { removed = append(removed, gen) })
+	_, ok := h.s.UserGeneration("auth0|x")
+	assert.False(t, ok, "never stored")
+	seen := map[uint64]bool{}
+	fresh := func(why string) uint64 {
+		t.Helper()
+		g, ok := h.s.UserGeneration("auth0|x")
+		require.True(t, ok, why)
+		assert.NotZero(t, g, why)
+		assert.False(t, seen[g], why+": a generation handed out twice")
+		seen[g] = true
+		return g
+	}
+	h.mkUser("auth0|x")
+	first := fresh("created")
+	code, _, _ := h.do("PATCH", "/api/v2/users/auth0%7Cx", "", `{"name":"n"}`)
+	require.Equal(t, 200, code)
+	g, _ := h.s.UserGeneration("auth0|x")
+	assert.Equal(t, first, g, "an update keeps it")
+	code, _, _ = h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
+	require.Equal(t, 204, code)
+	assert.Equal(t, []uint64{first}, removed)
+	_, ok = h.s.UserGeneration("auth0|x")
+	assert.False(t, ok, "deleted")
+	h.mkUser("auth0|x")
+	fresh("created again")
+	h.s.Clear()
+	_, ok = h.s.UserGeneration("auth0|x")
+	assert.False(t, ok, "cleared")
+	h.mkUser("auth0|x")
+	fresh("created after Clear")
+	data := map[string]json.RawMessage{}
+	for k, v := range h.s.Export() {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+		data[k] = b
+	}
+	require.NoError(t, h.s.Load(data))
+	fresh("loaded")
+}
+
+// TestConnectionStrategies checks the snapshot map matches userProvider's scan:
+// the first connection of a name with a strategy wins, an empty one is skipped.
+func TestConnectionStrategies(t *testing.T) {
+	conns := []Object{
+		{"name": "a", "strategy": ""},
+		{"name": "a", "strategy": "google-oauth2"},
+		{"name": "a", "strategy": "github"},
+		{"name": "b"},
+	}
+	s := newTestStore(t)
+	for _, c := range conns {
+		_, err := s.create("/connections", "id", Object{"id": fmt.Sprint("con_", len(s.list("/connections"))), "name": c["name"], "strategy": c["strategy"]}, both)
+		require.NoError(t, err)
+	}
+	m := connectionStrategies(conns)
+	for _, name := range []string{"a", "b", "missing"} {
+		assert.Equal(t, userProvider(name, createCtx{store: s}), userProvider(name, createCtx{strategies: m}), name)
+	}
 }

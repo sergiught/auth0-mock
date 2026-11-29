@@ -34,19 +34,19 @@ func TestRetainedGrantWithOrgRefusesFormerMember(t *testing.T) {
 	paths := map[string]func(t *testing.T) *httptest.ResponseRecorder{
 		"code exchange": func(t *testing.T) *httptest.ResponseRecorder {
 			f, org := setup(t, false)
-			f.pkce.Put("code-org", pkce.Entry{ClientID: "app", Redirect: "https://app/cb", LoginHint: "auth0|alice", Stored: true, OrgID: org, OrgName: "acme"})
+			f.pkce.Put("code-org", pkce.Entry{ClientID: "app", Redirect: "https://app/cb", LoginHint: "auth0|alice", Gen: f.gen("auth0|alice"), OrgID: org, OrgName: "acme"})
 			leave(t, f, org)
 			return postTokenForm(f.r, url.Values{"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {"code-org"}, "redirect_uri": {"https://app/cb"}})
 		},
 		"refresh": func(t *testing.T) *httptest.ResponseRecorder {
 			f, org := setup(t, false)
-			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Scope: "openid", OrgID: org})
+			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Gen: f.gen("auth0|alice"), ClientID: "demo", Scope: "openid", OrgID: org})
 			leave(t, f, org)
 			return refreshWith(f.r, "rt-org", nil)
 		},
 		"strict refresh": func(t *testing.T) *httptest.ResponseRecorder {
 			f, org := setup(t, true)
-			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Scope: "openid", OrgID: org})
+			f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Gen: f.gen("auth0|alice"), ClientID: "demo", Scope: "openid", OrgID: org})
 			leave(t, f, org)
 			got := refreshWith(f.r, "rt-org", nil)
 			// The refusal did not consume the token: once the user is a member
@@ -130,7 +130,7 @@ func TestSessionReuseRefusesDeletedStoredUser(t *testing.T) {
 	got := loginPageAuthorize(f.r, cookie, url.Values{"prompt": {"none"}})
 	loc, err := url.Parse(got.Header().Get("Location"))
 	require.NoError(t, err)
-	assert.Equal(t, "unauthorized", loc.Query().Get("error"))
+	assert.Equal(t, "login_required", loc.Query().Get("error"), "a deleted user's session is not live")
 }
 
 func TestActivateLiveSessionRefusesBlockedStoredUser(t *testing.T) {
@@ -188,12 +188,12 @@ func TestRefreshOfDeletedUserIsRefused(t *testing.T) {
 			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
 			got := refreshWith(f.r, tok.RefreshToken, nil)
-			assert.Equal(t, http.StatusUnauthorized, got.Code, got.Body.String())
-			assert.JSONEq(t, blockedMessage, got.Body.String())
+			assert.Equal(t, http.StatusForbidden, got.Code, got.Body.String())
+			assert.Contains(t, got.Body.String(), "invalid_grant")
 			if strict {
 				// A refused token is not consumed: it is refused again, not reported reused.
 				again := refreshWith(f.r, tok.RefreshToken, nil)
-				assert.Equal(t, http.StatusUnauthorized, again.Code, again.Body.String())
+				assert.Equal(t, http.StatusForbidden, again.Code, again.Body.String())
 			}
 		})
 	}

@@ -59,12 +59,12 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: errInvalidCode})
 		return
 	}
-	if _, login, live := currentLogin(r, h.Authorize.Sessions); live {
-		if h.Authorize.Token.storedRefused(login.Subject, login.Stored) {
-			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: blockedText})
+	if _, login, live := h.Authorize.liveLogin(r); live {
+		if status, _, text := h.Authorize.Token.userRefusal(login.Subject, ""); status != 0 {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: text})
 			return
 		}
-		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, now)
+		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, login.Gen, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
@@ -72,7 +72,7 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		writeActivate(w, http.StatusOK, activateData{View: "confirm", State: step, Code: dev.UserCode})
 		return
 	}
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, "", time.Time{}, now)
+	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, "", time.Time{}, 0, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
@@ -130,9 +130,10 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
+	gen := a.Token.generation(subject)
 	a.Token.recordStoredLogin(r, stored)
-	a.startSession(w, r, subject, stored != nil, now)
-	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, now)
+	a.startSession(w, r, subject, stored != nil, now, gen)
+	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, gen, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
@@ -147,7 +148,12 @@ func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bo
 		return
 	}
 	if confirm {
-		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime)
+		// A user deleted or created again since the login cannot approve.
+		if !h.Authorize.Token.current(dev.Subject, dev.Gen) {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+			return
+		}
+		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime, dev.Gen)
 		writeActivate(w, http.StatusOK, activateData{View: "done"})
 		return
 	}

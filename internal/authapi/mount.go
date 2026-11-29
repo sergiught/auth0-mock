@@ -40,7 +40,9 @@ type Deps struct {
 	Sessions *session.Store
 	// Mgmt may be nil (store off). It is the namespace's Management API
 	// store, whose users the logins use.
-	Mgmt                         *mgmtstore.Store
+	Mgmt *mgmtstore.Store
+	// UserGeneration may be nil (see TokenHandler.UserGeneration).
+	UserGeneration               func(subject string) (uint64, bool)
 	LogoutAllowedURLs            []string
 	AuthorizeAllowedRedirectURIs []string
 	// AuthorizeErrors may be nil (no /authorize failure rules).
@@ -82,6 +84,7 @@ func Mount(d Deps) {
 		MFA:              d.MFA,
 		Sessions:         d.Sessions,
 		Mgmt:             d.Mgmt,
+		UserGeneration:   d.UserGeneration,
 		Devices:          devices,
 		Strict:           d.TokenEndpointStrict,
 	}
@@ -109,7 +112,7 @@ func Mount(d Deps) {
 		d.Router.Method(http.MethodGet, "/activate", activate)
 		d.Router.Method(http.MethodPost, "/activate", activate)
 	}
-	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions}
+	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions, UserGeneration: d.UserGeneration}
 	d.Router.Method(http.MethodGet, "/userinfo", userInfo)
 	d.Router.Method(http.MethodPost, "/userinfo", userInfo)
 	d.Router.Method(http.MethodGet, "/.well-known/openid-configuration", NewDiscoveryHandler(d.Issuer))

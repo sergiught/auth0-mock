@@ -9,33 +9,53 @@ import (
 	"github.com/sergiught/auth0-mock/internal/httperr"
 )
 
-// refuseRetained writes the /oauth/token refusal of a login that mints from
-// state kept since an earlier step (a code, a refresh grant, a device code or
-// an MFA challenge) and reports whether it did. A stored user who has since
-// been blocked or deleted, or who has left the organization orgID that the
-// state carries, is refused. Every such mint calls it before it redeems
-// anything, so a refusal does not consume the state.
+// refuseRetained writes the /oauth/token refusal for a login minted from
+// state kept since an earlier step (a code, refresh grant, device code or MFA
+// challenge) and reports whether it did. The state records gen, the generation
+// of subject's Management API user when it was saved, or 0 for a subject not
+// stored then. A credential whose user was since deleted, or deleted and
+// created again, is refused with 403 invalid_grant carrying desc, the text
+// the grant uses for a credential it does not know. A stored user who is now
+// blocked, or who left organization orgID the state carries, is refused too.
+// Every such mint calls it before it redeems anything, so a refusal does not
+// consume state.
 //
-// Who counts as a stored user is decided from the store as it is now: the
-// stored marker the state carried only adds the case of a user who has since
-// been deleted. A grant issued before the user was created is held to the same
-// checks as any other.
-func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, stored bool, orgID string) bool {
+// Who counts as a stored user for the blocked and membership checks is
+// decided from the store as it is now: the generation only adds the case of a
+// user since deleted. A grant issued before the user was created is held to
+// the same checks as any other.
+func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, gen uint64, orgID, desc string) bool {
 	if h == nil {
 		return false
 	}
-	if exists, _ := h.Mgmt.StillActive(subject); exists {
-		stored = true
+	if !h.current(subject, gen) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
+		return true
 	}
+	if status, code, text := h.userRefusal(subject, orgID); status != 0 {
+		httperr.WriteAuth(w, status, code, text)
+		return true
+	}
+	return false
+}
+
+// userRefusal is the refusal, as an HTTP status, error code and description,
+// of a login as subject that a stored user would meet now: blocked, or not a
+// member of the stored organization orgID (when not empty). The status is 0
+// when the login stands. Who counts as a stored user is decided from the
+// store as it is now.
+func (h *TokenHandler) userRefusal(subject, orgID string) (status int, code, text string) {
+	if h == nil {
+		return 0, "", ""
+	}
+	exists, blocked := h.Mgmt.StillActive(subject)
 	switch {
-	case h.storedRefused(subject, stored):
-		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", blockedText)
-	case orgID != "" && h.memberRefused(orgID, subject, stored):
-		httperr.WriteAuth(w, http.StatusForbidden, "access_denied", notMemberText)
-	default:
-		return false
+	case blocked:
+		return http.StatusUnauthorized, "unauthorized", blockedText
+	case orgID != "" && h.memberRefused(orgID, subject, exists):
+		return http.StatusForbidden, "access_denied", notMemberText
 	}
-	return true
+	return 0, "", ""
 }
 
 // organization is the /authorize organization parameter, resolved. No

@@ -21,7 +21,7 @@ const MaxEntries = 10000
 // Store is a mutex-guarded session registry.
 type Store struct {
 	mu       sync.Mutex
-	profiles map[string]map[string]any
+	profiles map[string]profileEntry
 	order    []string // Subjects in insertion order, oldest first.
 
 	refresh      map[string]refreshEntry // Refresh tokens with their chain and used flag.
@@ -41,6 +41,13 @@ type Store struct {
 	deviceOrder  []string                // Device codes in insertion order, oldest first.
 }
 
+// profileEntry is a remembered profile with the generation of the subject's
+// stored user it was remembered for, or 0 (see Grant.Gen).
+type profileEntry struct {
+	claims map[string]any
+	gen    uint64
+}
+
 // pendingLogin is an /authorize query waiting for the login page to be filled in.
 type pendingLogin struct {
 	query   url.Values
@@ -52,6 +59,7 @@ type pendingLogin struct {
 type Login struct {
 	Subject  string
 	AuthTime time.Time
+	Gen      uint64 // Generation of the subject's stored user, or 0 (see Grant.Gen).
 	// Stored marks a login that a stored Management API user passed.
 	Stored bool
 }
@@ -61,6 +69,7 @@ type Login struct {
 type Access struct {
 	Subject, ClientID, Scope, Issuer string
 	ExpiresAt                        time.Time
+	Gen                              uint64 // See Grant.Gen.
 }
 
 // Grant is what the mock remembers about a refresh token it issued, so the
@@ -68,29 +77,40 @@ type Access struct {
 type Grant struct {
 	Subject, ClientID, Audience, Scope, Realm string
 	OrgID, OrgName                            string
+	AuthTime                                  time.Time
+	Profile                                   map[string]any
+	// Gen is the generation of the subject's Management API user when the
+	// grant was issued, or 0 for a subject never stored. The grant is valid
+	// only while that user exists with the same generation.
+	Gen uint64
 	// Stored marks a grant of a login that a stored Management API user passed.
-	Stored   bool
-	AuthTime time.Time
-	Profile  map[string]any
+	Stored bool
 }
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
-	return &Store{profiles: map[string]map[string]any{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
+	return &Store{profiles: map[string]profileEntry{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
 }
 
-// RememberProfile stores a copy of profile for subject; last write wins.
-func (s *Store) RememberProfile(subject string, profile map[string]any) {
+// RememberProfile stores a copy of profile for subject, remembered at
+// generation gen of its stored user (0 when not stored); last write wins,
+// except that a late write for an older stored generation never replaces the
+// profile of the user created again since.
+func (s *Store) RememberProfile(subject string, profile map[string]any, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.profiles[subject]; !exists {
+	p, exists := s.profiles[subject]
+	if exists && gen != 0 && gen < p.gen {
+		return
+	}
+	if !exists {
 		if len(s.order) >= MaxEntries {
 			delete(s.profiles, s.order[0])
 			s.order = s.order[1:]
 		}
 		s.order = append(s.order, subject)
 	}
-	s.profiles[subject] = maps.Clone(profile)
+	s.profiles[subject] = profileEntry{claims: maps.Clone(profile), gen: gen}
 }
 
 // Profile returns a copy of the profile last remembered for subject.
@@ -101,37 +121,47 @@ func (s *Store) Profile(subject string) (map[string]any, bool) {
 	if !ok {
 		return nil, false
 	}
-	return maps.Clone(p), true
+	return maps.Clone(p.claims), true
+}
+
+// forgetProfileLocked drops subject's profile and its order entry when they
+// were remembered at generation gen or before. Caller must hold s.mu.
+func (s *Store) forgetProfileLocked(subject string, gen uint64) {
+	if p, ok := s.profiles[subject]; ok && p.gen <= gen {
+		delete(s.profiles, subject)
+		s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
+	}
 }
 
 // ForgetSubject drops the profile, login sessions, device authorizations,
-// refresh tokens and opaque access tokens of subject.
-func (s *Store) ForgetSubject(subject string) {
+// refresh tokens and opaque access tokens of subject remembered or issued at
+// generation gen or before. Newer ones belong to a user created again with
+// the same id, and stay.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.profiles, subject)
-	s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == subject })
+	s.forgetProfileLocked(subject, gen)
 	for id, l := range s.logins {
-		if l.Subject == subject {
+		if l.Subject == subject && l.Gen <= gen {
 			delete(s.logins, id)
 		}
 	}
 	s.loginOrder = slices.DeleteFunc(s.loginOrder, func(id string) bool { _, ok := s.logins[id]; return !ok })
 	for tok, e := range s.refresh {
-		if e.grant.Subject == subject {
+		if e.grant.Subject == subject && e.grant.Gen <= gen {
 			delete(s.refresh, tok)
 		}
 	}
 	s.refreshOrder = slices.DeleteFunc(s.refreshOrder, func(tok string) bool { _, ok := s.refresh[tok]; return !ok })
 	for tok, a := range s.access {
-		if a.Subject == subject {
+		if a.Subject == subject && a.Gen <= gen {
 			delete(s.access, tok)
 		}
 	}
 	s.accessOrder = slices.DeleteFunc(s.accessOrder, func(tok string) bool { _, ok := s.access[tok]; return !ok })
 	if subject != "" {
 		for code, e := range s.devices {
-			if e.dev.Subject == subject {
+			if e.dev.Subject == subject && e.dev.Gen <= gen {
 				s.removeDevice(code)
 			}
 		}
@@ -142,7 +172,7 @@ func (s *Store) ForgetSubject(subject string) {
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.profiles = map[string]map[string]any{}
+	s.profiles = map[string]profileEntry{}
 	s.order = nil
 	s.refresh = map[string]refreshEntry{}
 	s.refreshOrder = nil
@@ -311,13 +341,13 @@ func (s *Store) Access(token string) (Access, bool) {
 
 // StartLogin records a login session for subject and returns its random id.
 // It is bounded by MaxEntries like the other maps, evicting the oldest first.
-func (s *Store) StartLogin(subject string, authTime time.Time) string {
-	return s.StartLoginFor(subject, false, authTime)
+func (s *Store) StartLogin(subject string, authTime time.Time, gen uint64) string {
+	return s.StartLoginFor(subject, false, authTime, gen)
 }
 
 // StartLoginFor is StartLogin that also records whether a stored user passed
 // the login.
-func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time) string {
+func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time, gen uint64) string {
 	// The system random source does not fail on supported platforms.
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -331,7 +361,7 @@ func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time) s
 		s.loginOrder = s.loginOrder[1:]
 	}
 	s.loginOrder = append(s.loginOrder, id)
-	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Stored: stored}
+	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Gen: gen, Stored: stored}
 	return id
 }
 

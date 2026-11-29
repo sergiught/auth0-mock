@@ -71,7 +71,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	}
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
-		Log: log, Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
+		Log: log, Mgmt: store, UserGeneration: store.UserGeneration, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
 		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
@@ -213,8 +213,8 @@ func TestRefreshAfterDeleteOrBlock(t *testing.T) {
 	w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Cd", "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	unknown := refreshWith(f.r, del.RefreshToken, nil)
-	require.Equal(t, http.StatusOK, unknown.Code, "an unknown refresh token is accepted leniently")
-	assert.Empty(t, decodeToken(t, unknown).IDToken, "no session: lenient access-token-only answer")
+	assert.Equal(t, http.StatusForbidden, unknown.Code, "a deleted stored user's refresh token is refused even leniently")
+	assert.Contains(t, unknown.Body.String(), "invalid_grant")
 
 	w = f.serve(http.MethodPatch, "/api/v2/users/auth0%7Cb", `{"blocked":true}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -400,8 +400,8 @@ func TestPermissionsFromOrgRoles(t *testing.T) {
 
 	// The password grants take no organization, so log in through a refresh
 	// grant that carries the org, as the authorization-code flow leaves it.
-	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
-	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", Stored: true, ClientID: "demo", Audience: permAudA, Scope: "openid"})
+	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", Stored: true, Gen: f.gen("auth0|alice"), ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
+	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", Stored: true, Gen: f.gen("auth0|alice"), ClientID: "demo", Audience: permAudA, Scope: "openid"})
 	assert.Equal(t, []any{"write:y", "read:x", "org:only"}, f.accessPermissions(t, refreshWith(f.r, "rt-org", nil)))
 	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, refreshWith(f.r, "rt-plain", nil)))
 }
@@ -442,4 +442,11 @@ func TestResourceServerDeleteDropsTokenPermissions(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.JSONEq(t, `[]`, w.Body.String())
 	assert.NotContains(t, jwtClaims(t, decodeToken(t, f.passwordFor(permAudA)).AccessToken), "permissions")
+}
+
+// gen is the generation of the stored user subject, as a credential issued for
+// it would record.
+func (f *storeFixture) gen(subject string) uint64 {
+	g, _ := f.store.UserGeneration(subject)
+	return g
 }

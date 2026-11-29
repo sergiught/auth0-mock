@@ -50,6 +50,10 @@ type Context struct {
 	// Profile, when set, is the id_token profile to use after step-up instead
 	// of one derived from Subject.
 	Profile map[string]any
+	// Gen is the generation of Subject's Management API user when the token
+	// was issued, or 0 for a subject never stored. The token is valid only
+	// while that user exists with the same generation.
+	Gen uint64
 	// Stored marks a login that a stored Management API user passed.
 	Stored    bool
 	expiresAt time.Time
@@ -116,13 +120,14 @@ func (s *Store) Issue(ctx Context) string {
 	return tok
 }
 
-// ForgetSubject drops every outstanding mfa_token issued for subject, so a
-// user deleted from the Management API store cannot redeem one afterwards.
-func (s *Store) ForgetSubject(subject string) {
+// ForgetSubject drops every outstanding mfa_token issued for subject at
+// generation gen or before, to free them once the Management API user is
+// deleted. Newer tokens belong to a user created again with the same id.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for tok, c := range s.tokens {
-		if c.Subject == subject {
+		if c.Subject == subject && c.Gen <= gen {
 			delete(s.tokens, tok)
 		}
 	}
