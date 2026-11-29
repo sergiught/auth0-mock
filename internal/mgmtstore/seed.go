@@ -509,6 +509,7 @@ func (t target) parent() (coll, id string, ok bool) {
 func (s *Store) Load(data map[string]json.RawMessage) error {
 	scratch := s.engine.NewStore(s.now)
 	scratch.max = s.max
+	scratch.log = s.log
 	if err := scratch.loadAll(data); err != nil {
 		return err
 	}
@@ -1075,13 +1076,20 @@ func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
 func (s *Store) linkSeededConns() error {
 	rp := s.engine.orgConnectionsPath("/organizations")
 	for _, sc := range s.seeded {
+		// A seed that loaded before links were made here may name a
+		// connection it lacks: skip that entry, as it was never linked.
+		kept := make([]any, 0, len(sc.items))
 		for _, v := range sc.items {
 			item, _ := v.(map[string]any)
-			if id, _ := item[rp.IDField].(string); !s.has(rp.Target, id) {
-				return fmt.Errorf("management.organizations: organization %q: enabled_connections names connection %q, which is not in seed", sc.org, id)
+			id, _ := item[rp.IDField].(string)
+			if !s.has(rp.Target, id) {
+				s.log.Warn().Str("organization", sc.org).Str("connection", id).
+					Msg("seed: skipping enabled_connections entry for a connection that is not in the seed")
+				continue
 			}
+			kept = append(kept, v)
 		}
-		items, err := json.Marshal(sc.items)
+		items, err := json.Marshal(kept)
 		if err != nil {
 			return err
 		}

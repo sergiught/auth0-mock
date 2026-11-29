@@ -53,7 +53,8 @@ type Store struct {
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
 	onUserDelete []func(userID string)
-	// Log receives the store's debug lines; Nop unless WithLogger sets it.
+	// Log receives the store's debug lines and the seed entries Load skips;
+	// Nop unless WithLogger sets it.
 	log zerolog.Logger
 	// Seeded holds organizations' enabled_connections a seed carries, linked
 	// once every connection is loaded. Used only while loading.

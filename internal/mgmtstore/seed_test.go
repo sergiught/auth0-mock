@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -656,8 +657,15 @@ func TestLoadOrganizationEnabledConnections(t *testing.T) {
 	assert.NotContains(t, org, "enabled_connections")
 	h.reloadExport()
 
-	err := e.NewStore(fixedNow).Load(raw(t, `{"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"}]}]}`))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "org_1")
-	assert.Contains(t, err.Error(), "con_x")
+	// An older seed naming a connection it lacks still loads; the entry is
+	// skipped with a warning and the others link.
+	var logs strings.Builder
+	s3 := e.NewStore(fixedNow)
+	s3.WithLogger(zerolog.New(&logs))
+	require.NoError(t, s3.Load(raw(t, `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"},{"connection_id":"con_1"}]}]}`)))
+	assert.Contains(t, logs.String(), "con_x")
+	assert.Contains(t, logs.String(), "org_1")
+	h3 := &harness{t: t, s: s3, v: h.v}
+	assert.Equal(t, []string{"con_1"}, h3.ids("/api/v2/organizations/org_1/enabled_connections", "", "", "connection_id"))
 }
