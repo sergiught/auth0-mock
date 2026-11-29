@@ -170,11 +170,24 @@ func (h *TokenHandler) requireMFA(w http.ResponseWriter, r *http.Request, ctx mf
 // single token request can carry a differently-scoped claim than the
 // global claims store holds — without racing /admin0/claims between mints.
 func (h *TokenHandler) augmentExtra(extra map[string]any, audience string, params map[string]any) map[string]any {
+	return h.augmentExtraFor("", extra, audience, params)
+}
+
+// augmentExtraFor is augmentExtra for a login whose subject is the stored
+// user userID ("" for any other). Under the same permissions switch, a stored
+// user's permissions claim is what their roles grant (plus the organization's
+// roles when extra carries org_id) instead of the per-audience list.
+func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audience string, params map[string]any) map[string]any {
 	if extra == nil {
 		extra = make(map[string]any)
 	}
 	if h.Permissions != nil {
-		if perms := h.Permissions.Get(audience); len(perms) > 0 {
+		perms := h.Permissions.Get(audience)
+		if userID != "" {
+			orgID, _ := extra["org_id"].(string)
+			perms = h.Mgmt.EffectivePermissions(userID, audience, orgID)
+		}
+		if len(perms) > 0 {
 			extra["permissions"] = perms
 		}
 	}
@@ -253,7 +266,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra: h.augmentExtra(map[string]any{
+		Extra: h.augmentExtraFor(storedID(stored), map[string]any{
 			"gty":                     "password-realm",
 			"azp":                     req.ClientID,
 			"connection":              req.Realm,
@@ -595,7 +608,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
+		Extra:    h.augmentExtraFor(storedID(stored), map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
 	}, req.ClientID)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
@@ -682,9 +695,14 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 // Issue returns the refresh token to hand back, called only after the mints
 // succeeded.
 func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string, grant session.Grant, issue func(session.Grant, map[string]any) string) {
-	if exists, blocked := h.Mgmt.StillActive(grant.Subject); exists && blocked {
+	exists, blocked := h.Mgmt.StillActive(grant.Subject)
+	if exists && blocked {
 		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", "user is blocked")
 		return
+	}
+	storedUser := ""
+	if exists {
+		storedUser = grant.Subject
 	}
 	// Request values win; an omitted audience/scope falls back to the stored
 	// one when non-empty (not the defaulted aud, which would always shadow it);
@@ -711,7 +729,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		Audience: []string{aud},
 		Scope:    scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(accessBase, aud, req.Params),
+		Extra:    h.augmentExtraFor(storedUser, accessBase, aud, req.Params),
 	}, clientID)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())

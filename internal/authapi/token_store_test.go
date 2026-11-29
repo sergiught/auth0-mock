@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
@@ -36,6 +37,7 @@ type storeFixture struct {
 	mfa      *mfa.Store
 	sessions *session.Store
 	claims   *claims.Store
+	perms    *permissions.Store
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 }
@@ -49,11 +51,11 @@ func newStoreFixture(t *testing.T) *storeFixture {
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore()}
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore()}
 	f.r = chi.NewRouter()
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
-		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims,
+		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -299,4 +301,111 @@ func TestOverlayStillWins(t *testing.T) {
 	got := f.userinfo(t, resp.AccessToken)
 	assert.Equal(t, "Overlay Name", got["name"])
 	assert.Equal(t, "ally", got["nickname"])
+}
+
+const (
+	permAudA = "https://api-a/"
+	permAudB = "https://api-b/"
+)
+
+// post creates through the store API and returns the response's id.
+func (f *storeFixture) post(t *testing.T, path, body string) string {
+	t.Helper()
+	w := f.serve(http.MethodPost, path, body)
+	require.Less(t, w.Code, 300, w.Body.String())
+	var got map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &got)
+	id, _ := got["id"].(string)
+	return id
+}
+
+func (f *storeFixture) accessPermissions(t *testing.T, w *httptest.ResponseRecorder) any {
+	t.Helper()
+	return jwtClaims(t, decodeToken(t, w).AccessToken)["permissions"]
+}
+
+func (f *storeFixture) passwordFor(aud string) *httptest.ResponseRecorder {
+	form := url.Values{
+		"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"},
+		"password": {"x"}, "audience": {aud}, "scope": {"openid offline_access"},
+	}
+	return postTokenForm(f.r, form)
+}
+
+// seedRoleUser stores alice with role R (read:x on A) and a direct write:y on A.
+func (f *storeFixture) seedRoleUser(t *testing.T) (roleID string) {
+	t.Helper()
+	f.create(`{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com"}`)
+	roleID = f.post(t, "/api/v2/roles", `{"name":"R"}`)
+	f.post(t, "/api/v2/roles/"+roleID+"/permissions", `{"permissions":[{"resource_server_identifier":"`+permAudA+`","permission_name":"read:x"}]}`)
+	f.post(t, "/api/v2/users/auth0%7Calice/roles", `{"roles":["`+roleID+`"]}`)
+	f.post(t, "/api/v2/users/auth0%7Calice/permissions", `{"permissions":[{"resource_server_identifier":"`+permAudA+`","permission_name":"write:y"}]}`)
+	return roleID
+}
+
+func TestPermissionsFromRoles(t *testing.T) {
+	f := newStoreFixture(t)
+	f.seedRoleUser(t)
+	f.perms.Set(permAudA, []string{"per:audience"})
+
+	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, f.passwordFor(permAudA)))
+	assert.NotContains(t, jwtClaims(t, decodeToken(t, f.passwordFor(permAudB)).AccessToken), "permissions")
+
+	// the realm grant fills it the same way
+	form := url.Values{
+		"grant_type": {realmGrant}, "realm": {storeConn}, "client_id": {"demo"}, "username": {"alice@example.com"},
+		"password": {"x"}, "audience": {permAudA}, "scope": {"openid"},
+	}
+	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, postTokenForm(f.r, form)))
+}
+
+func TestPermissionsNeedRBACSwitch(t *testing.T) {
+	f := newStoreFixture(t)
+	f.seedRoleUser(t)
+	// rebuild the router without a permissions store
+	r := chi.NewRouter()
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+	require.NoError(t, err)
+	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), Mgmt: f.store, Sessions: f.sessions})
+	form := url.Values{"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"}, "password": {"x"}, "audience": {permAudA}}
+	assert.NotContains(t, jwtClaims(t, decodeToken(t, postTokenForm(r, form)).AccessToken), "permissions")
+}
+
+func TestPermissionsFromOrgRoles(t *testing.T) {
+	f := newStoreFixture(t)
+	f.seedRoleUser(t)
+	r2 := f.post(t, "/api/v2/roles", `{"name":"R2"}`)
+	f.post(t, "/api/v2/roles/"+r2+"/permissions", `{"permissions":[{"resource_server_identifier":"`+permAudA+`","permission_name":"org:only"}]}`)
+	org := f.post(t, "/api/v2/organizations", `{"name":"acme"}`)
+	f.post(t, "/api/v2/organizations/"+org+"/members", `{"members":["auth0|alice"]}`)
+	f.post(t, "/api/v2/organizations/"+org+"/members/auth0%7Calice/roles", `{"roles":["`+r2+`"]}`)
+
+	// the password grants take no organization, so log in through a refresh
+	// grant that carries the org, as the authorization-code flow leaves it
+	f.sessions.RememberRefresh("rt-org", session.Grant{Subject: "auth0|alice", ClientID: "demo", Audience: permAudA, Scope: "openid", OrgID: org})
+	f.sessions.RememberRefresh("rt-plain", session.Grant{Subject: "auth0|alice", ClientID: "demo", Audience: permAudA, Scope: "openid"})
+	assert.Equal(t, []any{"write:y", "read:x", "org:only"}, f.accessPermissions(t, refreshWith(f.r, "rt-org", nil)))
+	assert.Equal(t, []any{"write:y", "read:x"}, f.accessPermissions(t, refreshWith(f.r, "rt-plain", nil)))
+}
+
+func TestPermissionsOnRefresh(t *testing.T) {
+	f := newStoreFixture(t)
+	roleID := f.seedRoleUser(t)
+	resp := decodeToken(t, f.passwordFor(permAudA))
+	require.NotEmpty(t, resp.RefreshToken)
+
+	w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice/roles", `{"roles":["`+roleID+`"]}`)
+	require.Less(t, w.Code, 300, w.Body.String())
+	assert.Equal(t, []any{"write:y"}, f.accessPermissions(t, refreshWith(f.r, resp.RefreshToken, nil)))
+}
+
+func TestUnstoredUserKeepsPerAudienceList(t *testing.T) {
+	f := newStoreFixture(t)
+	f.seedRoleUser(t)
+	f.perms.Set(permAudA, []string{"per:audience"})
+	form := url.Values{
+		"grant_type": {"password"}, "client_id": {"demo"}, "username": {"bob@example.com"},
+		"password": {"x"}, "audience": {permAudA}, "scope": {"openid"},
+	}
+	assert.Equal(t, []any{"per:audience"}, f.accessPermissions(t, postTokenForm(f.r, form)))
 }

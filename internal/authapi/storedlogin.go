@@ -52,6 +52,14 @@ func (h *TokenHandler) passwordSubject(w http.ResponseWriter, req *tokenRequest,
 	return "auth0|" + uuid.NewString(), nil, true
 }
 
+// storedID is the user_id of u, or "" when u is nil.
+func storedID(u *mgmtstore.LoginUser) string {
+	if u == nil {
+		return ""
+	}
+	return u.UserID
+}
+
 // withStoredProfile lays the stored user's profile claims over extra.
 func withStoredProfile(extra map[string]any, u *mgmtstore.LoginUser) map[string]any {
 	if u != nil {
