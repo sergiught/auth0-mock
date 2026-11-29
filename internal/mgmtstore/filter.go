@@ -3,6 +3,8 @@ package mgmtstore
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"math/big"
 	"net/url"
 	"sort"
 	"strconv"
@@ -205,30 +207,33 @@ func sortLess(field string, desc bool) func(a, b Object) bool {
 	}
 }
 
+// compareValues is a strict weak order: every value has a fixed type rank,
+// and values of one rank compare only with each other. Numbers rank first,
+// then date-valued strings, other strings, booleans and everything else.
 func compareValues(a, b any) int {
-	if x, ok := numberOf(a); ok {
-		if y, ok := numberOf(b); ok {
-			return cmpOrdered(x, y)
-		}
+	ra, rb := typeRank(a), typeRank(b)
+	if ra != rb {
+		return cmpOrdered(ra, rb)
 	}
-	if x, ok := a.(string); ok {
-		if y, ok := b.(string); ok {
-			if tx, ok := parseDate(x); ok {
-				if ty, ok := parseDate(y); ok {
-					return tx.Compare(ty)
-				}
-			}
-			return strings.Compare(strings.ToLower(x), strings.ToLower(y))
-		}
+	switch ra {
+	case rankNumber:
+		x, _ := ratOf(a)
+		y, _ := ratOf(b)
+		return x.Cmp(y)
+	case rankDate:
+		tx, _ := parseDate(a.(string))
+		ty, _ := parseDate(b.(string))
+		return tx.Compare(ty)
+	case rankString:
+		return strings.Compare(strings.ToLower(a.(string)), strings.ToLower(b.(string)))
+	case rankBool:
+		return cmpOrdered(btoi(a.(bool)), btoi(b.(bool)))
 	}
-	if x, ok := a.(bool); ok {
-		if y, ok := b.(bool); ok {
-			return cmpOrdered(btoi(x), btoi(y))
-		}
-	}
-	return cmpOrdered(typeRank(a), typeRank(b))
+	return 0
 }
 
+// numberOf reports v as a float64 when it is a Go numeric type. Json.Number
+// is left to ratOf, which keeps its exact value.
 func numberOf(v any) (float64, bool) {
 	switch n := v.(type) {
 	case float64:
@@ -239,24 +244,53 @@ func numberOf(v any) (float64, bool) {
 		return float64(n), true
 	case int64:
 		return float64(n), true
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
 	}
 	return 0, false
 }
 
+// ratOf returns the exact value of a number, including a json.Number.
+func ratOf(v any) (*big.Rat, bool) {
+	if n, ok := v.(json.Number); ok {
+		return parseRat(string(n))
+	}
+	if f, ok := numberOf(v); ok {
+		r := new(big.Rat).SetFloat64(f)
+		return r, r != nil
+	}
+	return nil, false
+}
+
+// parseRat parses a decimal number string exactly; fractions, hex, NaN and
+// infinities are not numbers here.
+func parseRat(s string) (*big.Rat, bool) {
+	if f, err := strconv.ParseFloat(s, 64); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, false
+	}
+	return new(big.Rat).SetString(s)
+}
+
+const (
+	rankNumber = iota
+	rankDate
+	rankString
+	rankBool
+	rankOther
+)
+
 func typeRank(v any) int {
-	if _, ok := numberOf(v); ok {
-		return 0
+	if _, ok := ratOf(v); ok {
+		return rankNumber
 	}
-	switch v.(type) {
+	switch t := v.(type) {
 	case string:
-		return 1
+		if _, ok := parseDate(t); ok {
+			return rankDate
+		}
+		return rankString
 	case bool:
-		return 2
+		return rankBool
 	}
-	return 3
+	return rankOther
 }
 
 func btoi(b bool) int {

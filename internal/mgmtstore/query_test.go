@@ -81,6 +81,20 @@ func TestParseUnsupported(t *testing.T) {
 		{`name:jo)`, "unbalanced bracket"},
 		{`name:"jo`, "unbalanced quote"},
 		{`name:[1 TO 2`, "unbalanced bracket"},
+		{`name:ann]`, "unbalanced bracket"},
+		{`name:ann}`, "unbalanced bracket"},
+		{`name:ann(`, "unbalanced bracket"},
+		{`]`, "unbalanced bracket"},
+		{`logins_count:[1 TO 2~]`, "fuzzy match (~)"},
+		{`logins_count:[1~ TO 2]`, "fuzzy match (~)"},
+		{`logins_count:[1 TO 2?]`, "single-character wildcard (?)"},
+		{`logins_count:[1 TO 2^3]`, "boost (^)"},
+		{`_exists_:email~`, "fuzzy match (~)"},
+		{`_exists_:email?`, "single-character wildcard (?)"},
+		{`"Alice Smith"~2`, "fuzzy match (~)"},
+		{`name:"Alice Smith"~2`, "fuzzy match (~)"},
+		{`"x"^2`, "boost (^)"},
+		{`name:"x"^2`, "boost (^)"},
 		{`:x`, "empty field name"},
 		{`name:("example name" OR "test user")`, "field grouping"},
 		{`name:(jo OR test*)`, "field grouping"},
@@ -131,5 +145,35 @@ func TestParseHostileInputsDoNotPanic(t *testing.T) {
 				t.Fatalf("error %v is not a *querySyntaxErr", err)
 			}
 		})
+	}
+}
+
+func TestRangeIgnoresIncompatibleTypes(t *testing.T) {
+	rows := []struct {
+		q    string
+		v    any
+		want bool
+	}{
+		{`app_metadata.score:[5 TO *]`, "unknown", false},
+		{`app_metadata.score:[5 TO *]`, true, false},
+		{`app_metadata.score:[5 TO *]`, 7.0, true},
+		{`app_metadata.score:[5 TO *]`, "7", true},
+		{`app_metadata.score:[5 TO *]`, "2026-01-01", false},
+		{`app_metadata.score:[2026-01-01 TO *]`, 7.0, false},
+		{`app_metadata.score:[2026-01-01 TO *]`, "zzz", false},
+		{`app_metadata.score:[2026-01-01 TO *]`, "2026-03-01T00:00:00Z", true},
+		{`app_metadata.score:[b TO d]`, "c", true},
+		{`app_metadata.score:[b TO d]`, 7.0, false},
+		{`app_metadata.score:[b TO d]`, true, false},
+	}
+	for _, r := range rows {
+		q, err := parseQuery(r.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := Object{"app_metadata": map[string]any{"score": r.v}}
+		if got := q.match(o); got != r.want {
+			t.Errorf("%s on %#v: got %v, want %v", r.q, r.v, got, r.want)
+		}
 	}
 }

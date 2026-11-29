@@ -1,6 +1,7 @@
 package mgmtstore
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -181,6 +182,9 @@ func scalarString(v any) (string, bool) {
 	case bool:
 		return strconv.FormatBool(t), true
 	}
+	if n, ok := v.(json.Number); ok {
+		return n.String(), true
+	}
 	if f, ok := numberOf(v); ok {
 		return strconv.FormatFloat(f, 'f', -1, 64), true
 	}
@@ -196,26 +200,33 @@ func parseDate(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// cmpBound compares a stored value with a range bound via compareValues.
-// Numeric strings on either side count as numbers.
+// cmpBound compares a stored value with a range bound. A numeric bound
+// matches numbers and numeric strings, a date bound matches valid date
+// strings, and any other bound matches strings; every other value is a
+// non-match.
 func cmpBound(v any, bound string) (int, bool) {
-	switch v.(type) {
-	case string, bool:
-	default:
-		if _, ok := numberOf(v); !ok {
+	if bn, ok := parseRat(bound); ok {
+		vn, ok := ratOf(v)
+		if s, isStr := v.(string); isStr {
+			vn, ok = parseRat(s)
+		}
+		if !ok {
 			return 0, false
 		}
+		return vn.Cmp(bn), true
 	}
-	return compareValues(numericOrString(v), numericOrString(bound)), true
-}
-
-func numericOrString(v any) any {
-	if s, ok := v.(string); ok {
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			return f
+	s, ok := v.(string)
+	if !ok {
+		return 0, false
+	}
+	if bt, ok := parseDate(bound); ok {
+		vt, ok := parseDate(s)
+		if !ok {
+			return 0, false
 		}
+		return vt.Compare(bt), true
 	}
-	return v
+	return strings.Compare(strings.ToLower(s), strings.ToLower(bound)), true
 }
 
 // parseQuery parses a subset of Auth0's user search syntax. Precedence: NOT,
@@ -442,18 +453,29 @@ func parseClause(word string) (query, error) {
 		return nil, &querySyntaxErr{"field grouping"}
 	}
 	if field == "_exists_" {
+		if err := checkValue(val); err != nil {
+			return nil, err
+		}
 		return existsQ{val}, nil
 	}
 	if val[0] == '[' || val[0] == '{' {
 		return parseRange(field, val)
 	}
 	if val[0] == '"' {
-		if len(val) < 2 || val[len(val)-1] != '"' {
-			return nil, &querySyntaxErr{"unbalanced quote"}
-		}
-		return termQ{field: field, value: val[1 : len(val)-1]}, nil
+		return parsePhrase(field, val)
 	}
 	return parseTerm(field, val)
+}
+
+func parsePhrase(field, val string) (query, error) {
+	end := strings.IndexByte(val[1:], '"')
+	if end < 0 {
+		return nil, &querySyntaxErr{"unbalanced quote"}
+	}
+	if err := phraseTail(val[end+2:]); err != nil {
+		return nil, err
+	}
+	return termQ{field: field, value: val[1 : end+1]}, nil
 }
 
 func parseTerm(field, val string) (query, error) {
@@ -485,7 +507,11 @@ func unquote(s string) string {
 // checkValue rejects Lucene constructs the mock does not implement.
 func checkValue(v string) error {
 	if len(v) >= 2 && v[0] == '"' {
-		return nil
+		end := strings.IndexByte(v[1:], '"')
+		if end < 0 {
+			return nil
+		}
+		return phraseTail(v[end+2:])
 	}
 	switch {
 	case strings.ContainsRune(v, '\\'):
@@ -498,6 +524,21 @@ func checkValue(v string) error {
 		return &querySyntaxErr{"boost (^)"}
 	case strings.ContainsRune(v, '?'):
 		return &querySyntaxErr{"single-character wildcard (?)"}
+	case strings.ContainsAny(v, "()[]{}"):
+		return &querySyntaxErr{"unbalanced bracket"}
+	}
+	return nil
+}
+
+// phraseTail rejects a fuzzy or boost modifier after a closing quote.
+func phraseTail(tail string) error {
+	switch {
+	case strings.ContainsRune(tail, '~'):
+		return &querySyntaxErr{"fuzzy match (~)"}
+	case strings.ContainsRune(tail, '^'):
+		return &querySyntaxErr{"boost (^)"}
+	case tail != "":
+		return &querySyntaxErr{"unbalanced quote"}
 	}
 	return nil
 }
@@ -510,6 +551,14 @@ func parseRange(field, val string) (query, error) {
 	parts := strings.Fields(val[1 : len(val)-1])
 	if len(parts) != 3 || parts[1] != "TO" {
 		return nil, &querySyntaxErr{"malformed range"}
+	}
+	for _, b := range []string{parts[0], parts[2]} {
+		if b == "*" {
+			continue
+		}
+		if err := checkValue(b); err != nil {
+			return nil, err
+		}
 	}
 	return rangeQ{
 		field: field, lo: parts[0], hi: parts[2],

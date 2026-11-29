@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"sort"
 	"strings"
 	"testing"
@@ -366,4 +367,63 @@ func TestOrganizationByName(t *testing.T) {
 	code, o, _ = h.do("GET", "/api/v2/organizations/name/missing", "", "")
 	assert.Equal(t, 404, code)
 	assert.Equal(t, "No organization found by that id or name", o["message"])
+}
+
+func TestCompareValuesIsStrictWeakOrder(t *testing.T) {
+	a, b, c := "2026-01-01T00:00:00+02:00", "2025-12-31T23:00:00Z", "2026"
+	vals := []any{a, b, c, "zeta", "Alpha", "2026-06-01", 1.0, json.Number("5"), 100.0, true, false, map[string]any{}}
+	for _, x := range vals {
+		for _, y := range vals {
+			for _, z := range vals {
+				if compareValues(x, y) < 0 && compareValues(y, z) < 0 {
+					assert.Negative(t, compareValues(x, z), "%v < %v < %v", x, y, z)
+				}
+			}
+		}
+	}
+	assert.False(t, compareValues(a, b) < 0 && compareValues(b, c) < 0 && compareValues(c, a) < 0)
+
+	order := func(seed int64) []any {
+		objs := make([]Object, len(vals))
+		for i, v := range vals {
+			objs[i] = Object{"v": v}
+		}
+		r := rand.New(rand.NewSource(seed))
+		r.Shuffle(len(objs), func(i, j int) { objs[i], objs[j] = objs[j], objs[i] })
+		sort.SliceStable(objs, func(i, j int) bool { return sortLess("v", false)(objs[i], objs[j]) })
+		out := make([]any, len(objs))
+		for i, o := range objs {
+			out[i] = o["v"]
+		}
+		return out
+	}
+	want := order(1)
+	for seed := int64(2); seed < 20; seed++ {
+		got := order(seed)
+		for i := range want {
+			assert.Zero(t, compareValues(want[i], got[i]), "seed %d position %d", seed, i)
+		}
+	}
+}
+
+func TestJSONNumberPrecision(t *testing.T) {
+	hi, lo := json.Number("9007199254740993"), json.Number("9007199254740992")
+	assert.Positive(t, compareValues(hi, lo))
+	assert.Negative(t, compareValues(lo, hi))
+	s, ok := scalarString(hi)
+	assert.True(t, ok)
+	assert.Equal(t, "9007199254740993", s)
+	assert.True(t, sortLess("n", false)(Object{"n": lo}, Object{"n": hi}))
+
+	match := func(q string, v any) bool {
+		p, err := parseQuery(q)
+		require.NoError(t, err)
+		return p.match(Object{"n": v})
+	}
+	assert.True(t, match("n:9007199254740993", hi))
+	assert.False(t, match("n:9007199254740993", lo))
+	assert.True(t, match("n:[9007199254740993 TO *]", hi))
+	assert.False(t, match("n:[9007199254740993 TO *]", lo))
+	assert.False(t, match("n:{9007199254740992 TO *]", lo))
+	assert.True(t, match("n:{9007199254740992 TO *]", hi))
 }

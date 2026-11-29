@@ -172,7 +172,7 @@ Rules:
 - Matching ignores case. A wildcard may start a value on any field.
 - `NOT` binds first, then `AND` (written, or just a space between clauses), then `OR`.
 - An array field matches when any element matches.
-- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates.
+- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates. A range only matches values of a type its bounds can compare with: a numeric bound skips non-numeric strings and booleans, a date bound skips anything that is not a valid date string, and a string bound skips non-strings. Bounds follow the same unsupported-syntax rules as other values, so `[1 TO 2~]` is rejected.
 - A date-only range bound (`2024-12-31`) stands for the whole day. `[* TO 2024-12-31]` includes anything on that day, `{2024-12-31 TO *}` excludes all of it, `[2024-12-01 TO *]` starts at midnight and `{* TO 2024-12-31}` stops before midnight. A bound with a time (RFC 3339) is exact.
 - A bare term must not contain `*`.
 - Nesting is capped at 100 levels, counting brackets and `NOT` or `-` chains.
@@ -202,7 +202,7 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 | `required operator (+)` | a clause starting with `+`, as in `+email:jo*` (a `+` inside a value, as in `email:a+b@x.com`, is fine) |
 | `escape character (\)` | a `\` in an unquoted value |
 | `nesting too deep` | more than 100 levels of brackets or `NOT` and `-` |
-| `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"` |
+| `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"`, or one of `( ) [ ] { }` inside a value, as in `name:ann]` |
 | `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, a `q` of only spaces, or a query that ends after an operator (`a AND`, `a OR`, a bare `NOT` or `-`) |
 | `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b` |
 
