@@ -46,6 +46,9 @@ type mainType struct {
 	mergeKeys map[string]bool
 	// Unique lists the rules two objects of this type must not break.
 	unique []uniqueRule
+	// AltKey names a string key that an item route also accepts in place of
+	// the id, as Auth0 does for a resource server's identifier.
+	altKey string
 }
 
 // uniqueRule says two objects of a type clash when every key is present as a
@@ -187,6 +190,8 @@ var mainTypes = map[string]*mainType{
 		notFoundCode: "inexistent_connection",
 	},
 	"/resource-servers": {
+		// The auth0_resource_server_scopes resource reads GET /resource-servers/<identifier>.
+		altKey: "identifier",
 		unique: []uniqueRule{{keys: []string{"identifier"}, msg: "A resource server with the same identifier already exists."}},
 		newID:  newID,
 		defaults: func(obj Object, _ createCtx) {

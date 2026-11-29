@@ -437,3 +437,24 @@ func TestUserCreateRules(t *testing.T) {
 	_, got, _ = h.do("POST", "/api/v2/users", "", `{"connection":"g","email":"h@x.io"}`)
 	assert.Regexp(t, `^google-oauth2\|[0-9a-f]{24}$`, got["user_id"])
 }
+
+func TestResourceServerAddressedByIdentifier(t *testing.T) {
+	h := newHarness(t)
+	_, rs, _ := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"urn:api:example","name":"a"}`)
+	item := "/api/v2/resource-servers/" + url.PathEscape("urn:api:example")
+
+	code, got, raw := h.do("GET", item, "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, rs["id"], got["id"])
+
+	code, got, raw = h.do("PATCH", item, "", `{"name":"b"}`)
+	// The spec documents 201 for this PATCH.
+	require.Equal(t, 201, code, string(raw))
+	assert.Equal(t, "b", got["name"])
+	assert.Equal(t, rs["id"], got["id"])
+
+	code, _, raw = h.do("DELETE", item, "", "")
+	require.Equal(t, 204, code, string(raw))
+	code, _, _ = h.do("GET", "/api/v2/resource-servers/"+rs["id"].(string), "", "")
+	assert.Equal(t, 404, code)
+}

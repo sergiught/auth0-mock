@@ -185,6 +185,30 @@ func (s *Store) parentMissing(parent parentRef) bool {
 	return pc == nil || pc.objs[parent.id] == nil
 }
 
+// resolveAlt returns the id of the object in coll whose key equals val, or val
+// itself when an object has that id or none matches.
+func (s *Store) resolveAlt(coll, key, val string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.colls[coll]
+	if c == nil || c.objs[val] != nil {
+		return val
+	}
+	for _, id := range c.order {
+		if c.objs[id][key] == val {
+			return id
+		}
+	}
+	return val
+}
+
+// resolveAltParam swaps the item param for the id when it holds mt's alternate key.
+func (s *Store) resolveAltParam(mt *mainType, route Route, coll string, params map[string]string) {
+	if mt != nil && mt.altKey != "" && route.IDParam != "" {
+		params[route.IDParam] = s.resolveAlt(coll, mt.altKey, params[route.IDParam])
+	}
+}
+
 func (s *Store) get(coll, id string) (Object, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -423,6 +423,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	}
 	status, schema := successResponse(op.Op)
 	coll := fill(route.Collection, params)
+	s.resolveAltParam(mt, route, coll, params)
 	req, resp, read := s.engine.schemas(route.Collection)
 	var obj Object
 	var secret *string
