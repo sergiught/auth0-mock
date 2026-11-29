@@ -130,6 +130,10 @@ func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bo
 	}
 	if confirm {
 		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime)
+		if h.Authorize.Token.forgetDeleted(dev.Subject) {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+			return
+		}
 		writeActivate(w, http.StatusOK, activateData{View: "done"})
 		return
 	}

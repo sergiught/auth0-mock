@@ -25,6 +25,10 @@ type createCtx struct {
 	// The parent is the parent item of a nested type, or nil.
 	parent Object
 	store  *Store
+	// The strategies map connection name to strategy, when the caller took
+	// one snapshot of the connections so a loop over many users does not lock
+	// and copy the collection per user. Nil falls back to store.
+	strategies map[string]string
 }
 
 // mainType holds the Auth0-specific behaviour of one main type. The table
@@ -254,11 +258,17 @@ func setDefaults(obj, def Object) {
 
 // userProvider returns the identity provider of a user created in the named
 // connection: the stored connection's strategy, or auth0 when it isn't stored.
-func userProvider(connection string, s *Store) string {
-	if s != nil {
-		for _, c := range s.list("/connections") {
-			if c["name"] == connection {
-				if strategy, _ := c["strategy"].(string); strategy != "" {
+func userProvider(connection string, c createCtx) string {
+	if c.strategies != nil {
+		if strategy := c.strategies[connection]; strategy != "" {
+			return strategy
+		}
+		return "auth0"
+	}
+	if s := c.store; s != nil {
+		for _, conn := range s.list("/connections") {
+			if conn["name"] == connection {
+				if strategy, _ := conn["strategy"].(string); strategy != "" {
 					return strategy
 				}
 			}
@@ -267,12 +277,27 @@ func userProvider(connection string, s *Store) string {
 	return "auth0"
 }
 
+// connectionStrategies maps each connection name to its strategy, keeping the
+// first non-empty one, as userProvider's scan does.
+func connectionStrategies(conns []Object) map[string]string {
+	out := make(map[string]string, len(conns))
+	for _, c := range conns {
+		name, _ := c["name"].(string)
+		if strategy, _ := c["strategy"].(string); strategy != "" {
+			if _, ok := out[name]; !ok {
+				out[name] = strategy
+			}
+		}
+	}
+	return out
+}
+
 func userDefaults(obj Object, c createCtx) {
 	def := Object{"email_verified": false, "blocked": false, "logins_count": json.Number("0")}
 	connection, _ := obj["connection"].(string)
 	id, _ := obj["user_id"].(string)
 	if !strings.Contains(id, "|") {
-		id = userProvider(connection, c.store) + "|" + id
+		id = userProvider(connection, c) + "|" + id
 		obj["user_id"] = id
 	}
 	email, _ := obj["email"].(string)
@@ -290,7 +315,7 @@ func userDefaults(obj Object, c createCtx) {
 	}
 	def["identities"] = []any{map[string]any{
 		"connection": connection,
-		"provider":   userProvider(connection, c.store),
+		"provider":   userProvider(connection, c),
 		"user_id":    id[strings.Index(id, "|")+1:],
 		"isSocial":   false,
 	}}

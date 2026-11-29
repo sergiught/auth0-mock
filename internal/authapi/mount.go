@@ -36,7 +36,9 @@ type Deps struct {
 	MFA              *mfa.Store
 	// Sessions may be nil (no remembered profiles). With
 	// TokenEndpointStrict, Mount creates one when it is nil.
-	Sessions                     *session.Store
+	Sessions *session.Store
+	// UserDeleted may be nil (see TokenHandler.UserDeleted).
+	UserDeleted                  func(subject string) bool
 	LogoutAllowedURLs            []string
 	AuthorizeAllowedRedirectURIs []string
 	// AuthorizeErrors may be nil (no /authorize failure rules).
@@ -77,6 +79,7 @@ func Mount(d Deps) {
 		PKCE:             d.PKCE,
 		MFA:              d.MFA,
 		Sessions:         d.Sessions,
+		UserDeleted:      d.UserDeleted,
 		Devices:          devices,
 		Strict:           d.TokenEndpointStrict,
 	}

@@ -599,3 +599,30 @@ func TestDeleteUserRevokesCredentialsInAnyMode(t *testing.T) {
 		})
 	}
 }
+
+// A delete that lands before a request saves its credential leaves nothing for
+// ForgetSubject to drop, so the request must notice the user is gone after it
+// saves. Creating the user again makes the id usable again.
+func TestDeletedUserCannotGetCredentialsAfterDelete(t *testing.T) {
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+		d.Mgmt = d.MgmtEngine.NewStore(d.Clock.Now)
+	})
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", body, "Authorization", "Bearer "+nsToken(t, h, ""), "Content-Type", "application/json")
+	}
+	grant := func() *httptest.ResponseRecorder {
+		return nsDo(t, h, http.MethodPost, "/oauth/token", "",
+			"grant_type=password&client_id=app&username=auth0%7Cx&password=pw&scope=openid+offline_access")
+	}
+	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+	require.Equal(t, http.StatusOK, grant().Code)
+	require.Equal(t, http.StatusNoContent, do(http.MethodDelete, "/api/v2/users/auth0%7Cx", "").Code)
+
+	rec := grant()
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "refresh_token")
+
+	require.Equal(t, http.StatusCreated, do(http.MethodPost, "/api/v2/users", `{"user_id":"auth0|x","connection":"c","email":"x@b.co"}`).Code)
+	assert.Equal(t, http.StatusOK, grant().Code)
+}

@@ -58,6 +58,11 @@ type TokenHandler struct {
 	// is remembered per subject so /userinfo can return it, and each refresh
 	// token's grant is remembered so refreshes keep the same user.
 	Sessions *session.Store
+	// UserDeleted may be nil. When set it reports whether a subject's user
+	// was deleted from the Management API store; handlers call it after
+	// saving a credential so a delete that raced the request cannot leave a
+	// usable one behind.
+	UserDeleted func(subject string) bool
 	// Devices holds the device authorization entries of /oauth/device/code.
 	Devices *session.Store
 	// Strict makes the authorization_code grant fail with 403 invalid_grant
@@ -129,11 +134,55 @@ func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.G
 // offlineRefreshToken is issueRefreshToken for the non-refresh grants. In
 // strict mode it returns "" (and remembers nothing) unless the grant's scope
 // includes offline_access.
-func (h *TokenHandler) offlineRefreshToken(g session.Grant, idExtra map[string]any) string {
+func (h *TokenHandler) offlineRefreshToken(w http.ResponseWriter, g session.Grant, idExtra map[string]any) (string, bool) {
 	if h.Strict && !slices.Contains(strings.Fields(g.Scope), "offline_access") {
-		return ""
+		return "", true
 	}
-	return h.issueRefreshToken(g, idExtra)
+	token := h.issueRefreshToken(g, idExtra)
+	if h.refuseDeleted(w, g.Subject, errWrongCredentials) {
+		return "", false
+	}
+	return token, true
+}
+
+// errWrongCredentials is what Auth0 answers when the user does not exist.
+const errWrongCredentials = "Wrong email or password." //nolint:gosec // Auth0 error text, not a credential.
+
+// deleted reports whether the Management API deleted subject's user.
+func (h *TokenHandler) deleted(subject string) bool {
+	return h != nil && h.UserDeleted != nil && h.UserDeleted(subject)
+}
+
+// forgetDeleted checks, after a credential was saved for subject, that the
+// user was not deleted meanwhile. A delete that ran before this check is
+// caught here; one that runs later finds the credential and drops it. When
+// the user is gone it forgets everything saved for subject.
+func (h *TokenHandler) forgetDeleted(subject string) bool {
+	if !h.deleted(subject) {
+		return false
+	}
+	if h.Sessions != nil {
+		h.Sessions.ForgetSubject(subject)
+	}
+	if h.Devices != nil && h.Devices != h.Sessions {
+		h.Devices.ForgetSubject(subject)
+	}
+	if h.PKCE != nil {
+		h.PKCE.ForgetSubject(subject)
+	}
+	if h.MFA != nil {
+		h.MFA.ForgetSubject(subject)
+	}
+	return true
+}
+
+// refuseDeleted is forgetDeleted that also writes the 403 invalid_grant.
+func (h *TokenHandler) refuseDeleted(w http.ResponseWriter, subject, desc string) bool {
+	if !h.forgetDeleted(subject) {
+		return false
+	}
+	httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
+	return true
 }
 
 // mfaChallengeResponse is the body returned alongside the 403 mfa_required.
@@ -150,6 +199,9 @@ func (h *TokenHandler) requireMFA(w http.ResponseWriter, r *http.Request, ctx mf
 		return false
 	}
 	tok := h.MFA.Issue(ctx)
+	if h.refuseDeleted(w, ctx.Subject, errWrongCredentials) {
+		return true
+	}
 	render.Status(r, http.StatusForbidden)
 	render.JSON(w, r, mfaChallengeResponse{
 		Error:            "mfa_required",
@@ -281,10 +333,14 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
+	if !ok {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
@@ -354,10 +410,14 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra)
+	if !ok {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime}, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
@@ -616,10 +676,14 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime}, idExtra)
+	if !ok {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime}, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
@@ -734,10 +798,14 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	}
 	h.rememberProfile(grant.Subject, idExtra)
 	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
+	rt := issue(grant, idExtra)
+	if h.refuseDeleted(w, grant.Subject, errUnknownRefreshToken) {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: issue(grant, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        scope,
@@ -881,10 +949,14 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	h.rememberProfile(t.Subject, idExtra)
+	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime}, idExtra)
+	if !ok {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime}, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        t.Scope,

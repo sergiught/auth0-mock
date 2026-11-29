@@ -48,6 +48,11 @@ type Store struct {
 	// Secrets holds write-only values, user id to password, kept
 	// outside the stored objects so no read path can return them.
 	secrets map[string]string
+	// Deleted holds ids of users removed and not recreated since, oldest
+	// first in deletedOrder (at most maxDeleted), so UserDeleted can tell a
+	// request that raced a delete.
+	deleted      map[string]struct{}
+	deletedOrder []string
 	// Links holds relation links, keyed by relKey.
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
@@ -86,6 +91,7 @@ func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.colls = map[string]*collection{}
+	s.deleted, s.deletedOrder = nil, nil
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
 	s.links = map[string][]link{}
@@ -186,6 +192,7 @@ func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepSta
 	}
 	c.objs[id] = o
 	c.order = append(c.order, id)
+	s.unmarkDeleted(coll, id)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -355,6 +362,47 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 	return copyObject(o), nil
 }
 
+// maxDeleted bounds how many deleted user ids UserDeleted remembers.
+const maxDeleted = 10000
+
+// markDeleted records id as a deleted user. The caller holds s.mu, and
+// marks before the OnUserDelete callbacks run, so a request that saved a
+// credential for id either sees the mark or has it forgotten by them.
+func (s *Store) markDeleted(id string) {
+	if s.deleted == nil {
+		s.deleted = map[string]struct{}{}
+	}
+	if _, ok := s.deleted[id]; ok {
+		return
+	}
+	if len(s.deletedOrder) >= maxDeleted {
+		delete(s.deleted, s.deletedOrder[0])
+		s.deletedOrder = s.deletedOrder[1:]
+	}
+	s.deleted[id] = struct{}{}
+	s.deletedOrder = append(s.deletedOrder, id)
+}
+
+// unmarkDeleted forgets that user id was deleted, when coll is the users
+// collection. The caller holds s.mu.
+func (s *Store) unmarkDeleted(coll, id string) {
+	if _, ok := s.deleted[id]; !ok || coll != "/users" {
+		return
+	}
+	delete(s.deleted, id)
+	s.deletedOrder = slices.DeleteFunc(s.deletedOrder, func(x string) bool { return x == id })
+}
+
+// UserDeleted reports whether the user was stored and then deleted, and not
+// created again since. Token issuance calls it after saving a credential, to
+// catch a delete that ran between resolving the user and saving.
+func (s *Store) UserDeleted(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.deleted[id]
+	return ok
+}
+
 // OnUserDelete registers fn to run after a user is removed, outside the
 // store's lock, with the user's id.
 func (s *Store) OnUserDelete(fn func(userID string)) {
@@ -383,6 +431,7 @@ func (s *Store) remove(coll, id string) bool {
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)
+		s.markDeleted(id)
 		notify = slices.Clone(s.onUserDelete)
 	}
 	for i, x := range c.order {

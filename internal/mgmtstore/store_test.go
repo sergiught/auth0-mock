@@ -285,3 +285,44 @@ func TestSecretCommitsWithTheWrite(t *testing.T) {
 	_, ok = s.password("a")
 	assert.False(t, ok)
 }
+
+// TestUserDeleted checks the mark is set before the OnUserDelete callbacks
+// run, cleared when the id is created again, and cleared by Clear.
+func TestUserDeleted(t *testing.T) {
+	h := newHarness(t)
+	var inCallback bool
+	h.s.OnUserDelete(func(id string) { inCallback = h.s.UserDeleted(id) })
+	assert.False(t, h.s.UserDeleted("auth0|x"), "never stored")
+	h.mkUser("auth0|x")
+	assert.False(t, h.s.UserDeleted("auth0|x"), "stored")
+	code, _, _ := h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
+	require.Equal(t, 204, code)
+	assert.True(t, inCallback, "marked before the callbacks run")
+	assert.True(t, h.s.UserDeleted("auth0|x"))
+	assert.False(t, h.s.UserDeleted("auth0|y"))
+	h.mkUser("auth0|x")
+	assert.False(t, h.s.UserDeleted("auth0|x"), "created again")
+	h.do("DELETE", "/api/v2/users/auth0%7Cx", "", "")
+	h.s.Clear()
+	assert.False(t, h.s.UserDeleted("auth0|x"), "Clear forgets")
+}
+
+// TestConnectionStrategies checks the snapshot map matches userProvider's scan:
+// the first connection of a name with a strategy wins, an empty one is skipped.
+func TestConnectionStrategies(t *testing.T) {
+	conns := []Object{
+		{"name": "a", "strategy": ""},
+		{"name": "a", "strategy": "google-oauth2"},
+		{"name": "a", "strategy": "github"},
+		{"name": "b"},
+	}
+	s := newTestStore(t)
+	for _, c := range conns {
+		_, err := s.create("/connections", "id", Object{"id": fmt.Sprint("con_", len(s.list("/connections"))), "name": c["name"], "strategy": c["strategy"]}, both)
+		require.NoError(t, err)
+	}
+	m := connectionStrategies(conns)
+	for _, name := range []string{"a", "b", "missing"} {
+		assert.Equal(t, userProvider(name, createCtx{store: s}), userProvider(name, createCtx{strategies: m}), name)
+	}
+}

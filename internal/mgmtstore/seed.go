@@ -895,6 +895,8 @@ func (s *Store) Export() map[string]any {
 	settings := snap.settings
 	rels := snap.rels
 	out := map[string]any{}
+	// One scan of the snapshot, not a locked copy of the connections per item.
+	strategies := connectionStrategies(colls["/connections"])
 	for _, k := range slices.Sorted(maps.Keys(colls)) {
 		t, ok := s.engine.lookup(k) // Stored keys are already escaped.
 		if !ok {
@@ -905,7 +907,7 @@ func (s *Store) Export() map[string]any {
 			schema = t.response
 		}
 		items := projectAll(colls[k], schema, t.proj)
-		s.markRemovedDefaults(t, colls[k], items)
+		s.markRemovedDefaults(t, colls[k], items, strategies)
 		out[strings.TrimPrefix(k, "/")] = items
 	}
 	for k, o := range settings {
@@ -1023,7 +1025,7 @@ func (rp *relPath) seedItem(l link) any {
 // markRemovedDefaults writes an explicit null into each exported item for a
 // field its type's create defaults would fill but the stored object lacks (a
 // PATCH removed it), so Load does not apply the default again.
-func (s *Store) markRemovedDefaults(t target, stored, items []Object) {
+func (s *Store) markRemovedDefaults(t target, stored, items []Object, strategies map[string]string) {
 	mt, _ := s.engine.mainTypeFor(t.route.Collection)
 	if mt == nil || mt.defaults == nil {
 		return
@@ -1034,7 +1036,7 @@ func (s *Store) markRemovedDefaults(t target, stored, items []Object) {
 	}
 	for i, o := range stored {
 		def := copyObject(o)
-		mt.defaults(def, createCtx{now: s.now(), parent: pobj, store: s})
+		mt.defaults(def, createCtx{now: s.now(), parent: pobj, store: s, strategies: strategies})
 		for k := range def {
 			if _, ok := o[k]; !ok {
 				items[i][k] = nil

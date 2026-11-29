@@ -136,10 +136,14 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	rt, ok := h.offlineRefreshToken(w, session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra)
+	if !ok {
+		return
+	}
 	render.JSON(w, r, tokenResponse{
 		AccessToken:     access,
 		IDToken:         id,
-		RefreshToken:    h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name}, idExtra),
+		RefreshToken:    rt,
 		TokenType:       "Bearer",
 		ExpiresIn:       int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:           req.Scope,

@@ -172,6 +172,11 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 	if !reuse && h.Sessions != nil {
 		h.startSession(w, r, subject, authTime)
 	}
+	// The code and the session are saved: a user deleted meanwhile gets neither.
+	if h.Token.forgetDeleted(subject) {
+		deliver(w, u, mode, errorParams("access_denied", errWrongCredentials, state))
+		return
+	}
 
 	deliver(w, u, mode, params)
 }
