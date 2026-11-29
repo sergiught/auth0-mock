@@ -148,9 +148,69 @@ In the Go SDK, use `.Override()` on the builder. Delete the stub and the store a
 
 Each stored collection holds at most 10000 objects. Past that, a create gets `429` with `mock store limit reached: 10000 objects in <path>`.
 
+## Search
+
+`GET /api/v2/users` takes the `q` search language. The other lists take `fields`, `sort` and a few filters.
+
+### The q language
+
+`q` applies only to `/users`, and it matches against the stored user. `search_engine` other than `v3` is ignored, and so is `connection`, which Auth0 documents for v1 only.
+
+| Construct | Example |
+|---|---|
+| Exact value, ignoring case | `email:"ann@acme.com"` or `name:ann` |
+| Wildcard at the start, the end, or both | `email:*@acme.com`, `name:an*`, `name:*nn*` |
+| Range, inclusive `[ ]` or exclusive `{ }`, with `*` for an open end | `logins_count:[5 TO *]`, `created_at:{2024-01-01 TO 2025-01-01}` |
+| Field exists | `_exists_:phone_number` |
+| Nested and metadata fields, with dots | `app_metadata.plan:gold` |
+| `AND`, `OR`, `NOT` and brackets | `(email:*@acme.com OR email:*@other.org) AND NOT blocked:true` |
+| `-` in front of a clause is NOT | `-email_verified:false` |
+| A bare term matches any top-level string field exactly | `ann@acme.com` |
+
+Rules:
+
+- Matching ignores case. A wildcard may start a value on any field.
+- `NOT` binds first, then `AND` (written, or just a space between clauses), then `OR`.
+- An array field matches when any element matches.
+- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates.
+- A bare term must not contain `*`.
+
+### Unsupported syntax
+
+Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and this message, where `<what>` is one of the values below:
+
+```json
+{"statusCode":400,"error":"Bad Request","message":"query syntax not supported by auth0-mock: fuzzy match (~)","errorCode":"invalid_query_string"}
+```
+
+| `<what>` | Cause |
+|---|---|
+| `regular expression` | a value written `/.../` |
+| `fuzzy match (~)` | a value with `~` |
+| `boost (^)` | a value with `^` |
+| `single-character wildcard (?)` | a value with `?` |
+| `wildcard inside a term` | `*` in the middle of a value, as in `name:a*b` |
+| `wildcard in a bare term` | `*` in a term with no field |
+| `malformed range` | a range that is not `[a TO b]` |
+| `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"` |
+| `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, or a `q` of only spaces |
+| `operator without operand` | `AND`, `OR` or `NOT` with nothing to apply to |
+
+### fields, sort and filters
+
+- `fields` with `include_fields` keeps (or, with `include_fields=false`, drops) the named top-level keys. It runs after the Auth0 schema projection.
+- `sort=field:1` or `sort=field:-1` orders a list. Numbers, dates and strings compare by type, and strings ignore case. Objects without the field come last. With no `sort`, lists stay in creation order. A bad value gets `400` with `errorCode` `invalid_query_string` and the message `sort: expected field:1 or field:-1`.
+- `include_totals=true` reports `total` as the number of matching objects, not of all stored ones.
+- Filters: `name_filter` on `/roles` (a case-insensitive substring of the name), `strategy` and `name` on `/connections`, `app_type` and `is_first_party` on `/clients`. `app_type` takes a comma-separated list, and an object matching any of them is returned.
+- A filter or `q` that Auth0 declares on a list but the store does not implement, such as `q` on `/clients`, is ignored, with a debug log line naming the parameter.
+
+### Lookups
+
+- `GET /api/v2/users-by-email?email=ann@acme.com` returns a list of the users with that email, in creation order, and `[]` when none match. Case is ignored.
+- `GET /api/v2/organizations/name/{name}` returns the organization with that name, ignoring case. A miss gets the organization `404` from the table above.
+
 ## Not in this release yet
 
 These are planned:
 
-- Search.
 - Logging in as a stored user.

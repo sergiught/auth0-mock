@@ -204,3 +204,7 @@ With `MGMT_STORE=true`, an email or username is unique within one connection. An
 ## Assigning a role returns 404
 
 The role must be stored first. Linking a user, organization member or permission to a role that was never created gets `The role does not exist.`. A missing user gets `The user does not exist.` the same way. Create the object, or put it in the [seed file](/auth0-mock/guides/seed-file/), then assign it. See [Stored data](/auth0-mock/guides/stored-data/#relations).
+
+## Searching users returns 400 "query syntax not supported by auth0-mock"
+
+With `MGMT_STORE=true`, `GET /api/v2/users?q=...` supports a subset of Auth0's Lucene syntax. The rest of the message names what the mock rejected, for example `fuzzy match (~)`, `regular expression`, `boost (^)`, `single-character wildcard (?)` or `wildcard inside a term`. Rewrite the query with an exact value, a leading or trailing `*`, a `[a TO b]` range, `_exists_`, or `AND`, `OR` and `NOT`. See the [list of supported and unsupported syntax](/auth0-mock/guides/stored-data/#search).
