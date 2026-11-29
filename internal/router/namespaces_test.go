@@ -556,6 +556,6 @@ func TestNamespaceSharesStore(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, wrong.Code)
 	assert.JSONEq(t, `{"error":"invalid_grant","error_description":"Wrong email or password."}`, wrong.Body.String())
 	assert.Equal(t, http.StatusOK, login("header:n", "Sup3r-secret!").Code)
-	// namespace m has no such user: any password is accepted
+	// Namespace m has no such user: any password is accepted.
 	assert.Equal(t, http.StatusOK, login("header:m", "nope").Code)
 }
