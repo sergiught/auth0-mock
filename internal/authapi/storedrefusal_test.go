@@ -334,3 +334,27 @@ func TestLoginPageOrgRefusalNotCounted(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Location"), "access_denied")
 	assert.Equal(t, float64(0), f.loginCount(t))
 }
+
+func TestTokenExchangeChecksStoredUserOrgMembership(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	org := f.post(t, "/api/v2/organizations", `{"name":"acme"}`)
+	exchange := func(subject, organization string) *httptest.ResponseRecorder {
+		return postTokenForm(f.r, exchangeForm(subject, url.Values{"organization": {organization}}))
+	}
+
+	// A stored user who is not a member is refused, by id or by name.
+	for _, o := range []string{org, "acme"} {
+		got := exchange("auth0|alice", o)
+		assert.Equal(t, http.StatusForbidden, got.Code, got.Body.String())
+		assert.JSONEq(t, `{"error":"access_denied","error_description":"`+notMemberText+`"}`, got.Body.String())
+	}
+	// A subject that is no stored user keeps the old behaviour.
+	assert.Equal(t, http.StatusOK, exchange("someone-else", org).Code)
+	// A member gets the organization claims.
+	f.post(t, "/api/v2/organizations/"+org+"/members", `{"members":["auth0|alice"]}`)
+	assert.Equal(t, http.StatusOK, exchange("auth0|alice", org).Code)
+	// A blocked stored user is refused like at every other mint.
+	f.block(t, "auth0|alice", true)
+	assert.Equal(t, http.StatusUnauthorized, exchange("auth0|alice", org).Code)
+}
