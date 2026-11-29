@@ -18,6 +18,12 @@ for port in 8443 8080 9443 9080; do
   fi
 done
 
+MOCK_PID=""
+STORE_PID=""
+TLS_DIR=""
+STORE_TLS_DIR=""
+trap '[ -z "$MOCK_PID" ] || kill "$MOCK_PID" 2>/dev/null || true; [ -z "$STORE_PID" ] || kill "$STORE_PID" 2>/dev/null || true; [ -z "$MOCK_PID" ] || wait "$MOCK_PID" 2>/dev/null || true; [ -z "$STORE_PID" ] || wait "$STORE_PID" 2>/dev/null || true; [ -z "$TLS_DIR" ] || rm -rf "$TLS_DIR"; [ -z "$STORE_TLS_DIR" ] || rm -rf "$STORE_TLS_DIR"' EXIT
+
 TLS_DIR=$(mktemp -d)
 TLS_CACHE_DIR="$TLS_DIR" "$BIN" >"$TLS_DIR/mock.log" 2>&1 &
 MOCK_PID=$!
@@ -26,7 +32,6 @@ MOCK_PID=$!
 STORE_TLS_DIR=$(mktemp -d)
 MGMT_STORE=true HTTPS_ADDR=127.0.0.1:9443 HTTP_ADDR=127.0.0.1:9080 TLS_CACHE_DIR="$STORE_TLS_DIR" "$BIN" >"$STORE_TLS_DIR/mock.log" 2>&1 &
 STORE_PID=$!
-trap 'kill "$MOCK_PID" "$STORE_PID" 2>/dev/null || true; wait "$MOCK_PID" "$STORE_PID" 2>/dev/null || true; rm -rf "$TLS_DIR" "$STORE_TLS_DIR"' EXIT
 
 ready=0
 for _ in $(seq 1 50); do
