@@ -644,14 +644,16 @@ func parseRange(field, val string) (query, error) {
 			bs[i] = bound{open: true}
 			continue
 		}
+		if err := checkValue(p); err != nil {
+			return nil, err
+		}
 		if p[0] == '"' {
 			if len(p) < 2 || p[len(p)-1] != '"' {
 				return nil, &querySyntaxErr{"unbalanced quote"}
 			}
 			p = p[1 : len(p)-1]
-		}
-		if err := checkValue(p); err != nil {
-			return nil, err
+		} else if strings.ContainsRune(p, '*') {
+			return nil, &querySyntaxErr{"wildcard inside a term"}
 		}
 		incl := val[0] == '['
 		if i == 1 {

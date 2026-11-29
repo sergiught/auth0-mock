@@ -118,6 +118,9 @@ func TestParseUnsupported(t *testing.T) {
 		{`logins_count:` + strings.Repeat("1", 65), "number out of range"},
 		{`logins_count:[a TO b TO c]`, "malformed range"},
 		{`logins_count:["a" "b" TO c]`, "malformed range"},
+		{`label:[a*b TO z]`, "wildcard inside a term"},
+		{`label:[a* TO z]`, "wildcard inside a term"},
+		{`label:[a TO z?]`, "single-character wildcard (?)"},
 		{`:x`, "empty field name"},
 		{`name:("example name" OR "test user")`, "field grouping"},
 		{`name:(jo OR test*)`, "field grouping"},
@@ -268,5 +271,30 @@ func TestQuotedRangeBoundsWithSpaces(t *testing.T) {
 	}
 	if !q.match(Object{"label": "B C"}) || q.match(Object{"label": "A"}) || q.match(Object{"label": "D"}) {
 		t.Error("quoted string range wrong")
+	}
+}
+
+func TestRangeBoundWildcards(t *testing.T) {
+	rows := []struct {
+		q, v string
+		want bool
+	}{
+		{`label:["A?" TO "Z"]`, "B", true},
+		{`label:["A?" TO "Z"]`, "A", false},
+		{`label:["A?" TO "Z"]`, "A?", true},
+		{`label:[* TO m]`, "a", true},
+		{`label:[* TO m]`, "z", false},
+		{`label:["*" TO "z"]`, "*", true},
+		{`label:["*" TO "z"]`, "a", true},
+		{`label:["*" TO "z"]`, "!", false},
+	}
+	for _, r := range rows {
+		q, err := parseQuery(r.q)
+		if err != nil {
+			t.Fatalf("%s: %v", r.q, err)
+		}
+		if got := q.match(Object{"label": r.v}); got != r.want {
+			t.Errorf("%s on %q: got %v want %v", r.q, r.v, got, r.want)
+		}
 	}
 }
