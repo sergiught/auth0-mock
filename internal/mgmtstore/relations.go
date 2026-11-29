@@ -1,6 +1,7 @@
 package mgmtstore
 
 import (
+	"maps"
 	"net/http"
 	"strings"
 
@@ -17,6 +18,8 @@ type relation struct {
 	// ScopeColl is the collection whose objects scope the link set (the
 	// ScopeParam id), e.g. "/organizations"; "" means unscoped.
 	ScopeColl string
+	// Defaults are the link fields a new link starts with.
+	Defaults Object
 }
 
 // relPath is one spec path that reads or writes a relation's links.
@@ -40,10 +43,19 @@ type relPath struct {
 	// ScopeParam is an extra param scoping the link set, e.g. "id" (the
 	// organization) on org member roles; "" means none.
 	ScopeParam string
+	// IDField names the response field holding the target id ("connection_id"):
+	// when set, links are objects of their own (the link fields, the id and
+	// the SubKey object) and a POST body carries objects holding IDField, one
+	// object when Single, else an array under BodyKey.
+	IDField string
+	Single  bool
+	// SubKey names the response object built from the target's SubFields.
+	SubKey    string
+	SubFields []string
 }
 
 // relations is every relation the store keeps. Adding one is a row here.
-var relations = wire([]*relation{relUserRoles, relRolePermissions, relUserPermissions, relOrgMembers, relOrgMemberRoles})
+var relations = wire([]*relation{relUserRoles, relRolePermissions, relUserPermissions, relOrgMembers, relOrgMemberRoles, relOrgConnections, relOrgClients})
 
 var relUserRoles = &relation{Name: "user-roles", Paths: []relPath{
 	{Template: "/users/{id}/roles", Owner: "/users", OwnerParam: "id", Target: "/roles", BodyKey: "roles"},
@@ -72,6 +84,25 @@ var relOrgMemberRoles = &relation{Name: "org-member-roles", ScopeColl: "/organiz
 	{Template: "/organizations/{id}/roles/{role_id}/members", Owner: "/roles", OwnerParam: "role_id", Target: "/users", BodyKey: "users", Reverse: true, ScopeParam: "id"},
 }}
 
+// Both organization connection paths serve one link set; the item paths use
+// the path parameter each spec path names.
+var relOrgConnections = &relation{
+	Name:     "org-connections",
+	Defaults: Object{"assign_membership_on_login": false, "is_signup_enabled": false, "show_as_button": true, "is_enabled": true},
+	Paths: []relPath{
+		{Template: "/organizations/{id}/enabled_connections", ItemParam: "connectionId", Owner: "/organizations", OwnerParam: "id", Target: "/connections", IDField: "connection_id", Single: true, SubKey: "connection", SubFields: []string{"name", "strategy"}},
+		{Template: "/organizations/{id}/connections", ItemParam: "connection_id", Owner: "/organizations", OwnerParam: "id", Target: "/connections", IDField: "connection_id", Single: true, SubKey: "connection", SubFields: []string{"name", "strategy"}},
+	},
+}
+
+var relOrgClients = &relation{
+	Name:     "org-clients",
+	Defaults: Object{"use_for_member_access": false},
+	Paths: []relPath{
+		{Template: "/organizations/{id}/clients", ItemParam: "client_id", Owner: "/organizations", OwnerParam: "id", Target: "/clients", BodyKey: "clients", IDField: "client_id", SubKey: "client", SubFields: []string{"app_type", "grant_types", "is_first_party", "logo_uri", "name", "organization_usage"}},
+	},
+}
+
 // wire points every path back at its relation.
 func wire(rels []*relation) []*relation {
 	for _, rel := range rels {
@@ -97,12 +128,19 @@ func (e *Engine) classifyRelations(paths map[string]map[string]spec.Operation) {
 		for i := range rel.Paths {
 			rp := &rel.Paths[i]
 			kinds := map[string]Kind{"GET": KindLinkList, "POST": KindLinkAdd, "DELETE": KindLinkRemove}
-			if rp.ItemParam != "" {
-				kinds = map[string]Kind{"GET": KindLinkRead, "PATCH": KindLinkUpdate, "DELETE": KindLinkDelete}
-			}
 			for method, kind := range kinds {
 				if paths[rp.Template][method].Op != nil {
 					e.set(method, rp.Template, Route{Kind: kind, Collection: rp.Template, Link: rp})
+				}
+			}
+			if rp.ItemParam == "" {
+				continue
+			}
+			item := rp.Template + "/{" + rp.ItemParam + "}"
+			itemKinds := map[string]Kind{"GET": KindLinkRead, "PATCH": KindLinkUpdate, "DELETE": KindLinkDelete}
+			for method, kind := range itemKinds {
+				if paths[item][method].Op != nil {
+					e.set(method, item, Route{Kind: kind, Collection: rp.Template, Link: rp})
 				}
 			}
 		}
@@ -247,6 +285,8 @@ func (s *Store) serveLink(w http.ResponseWriter, r *http.Request, op spec.Operat
 		s.serveLinkList(w, r, op, rp, params, status, schema)
 	case KindLinkAdd, KindLinkRemove:
 		s.serveLinkWrite(w, r, op, route, params, body, status, schema)
+	case KindLinkRead, KindLinkUpdate, KindLinkDelete:
+		s.serveLinkItem(w, r, op, route, params, body, status, schema)
 	default:
 		notFound(w)
 	}
@@ -276,7 +316,7 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 		} else if c := s.colls[otherColl]; c != nil {
 			for _, l := range s.linksOf(rp.Rel, scope, owner, rp.Reverse) {
 				if o := c.objs[rp.otherEnd(l)]; o != nil {
-					found = append(found, o)
+					found = append(found, rp.view(l, o))
 				}
 			}
 		}
@@ -292,7 +332,7 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 		return
 	}
 	var proj *openapi3.SchemaRef
-	if rp.Target != "" {
+	if rp.Target != "" && rp.IDField == "" {
 		proj, _, _ = s.engine.schemas(rp.Target)
 	}
 	writeJSON(w, status, schema, projectPage(page, itemSchema, proj))
@@ -313,6 +353,10 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 	obj, ok := decodeBody(r, op, body)
 	if !ok {
 		badBody(w, notObjectMsg)
+		return
+	}
+	if rp.IDField != "" && route.Kind == KindLinkAdd {
+		s.serveLinkAddObjects(w, rp, params, obj, status, schema)
 		return
 	}
 	ids, _ := obj[rp.BodyKey].([]any)
@@ -360,6 +404,149 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 	}
 	s.addLinks(rp.Rel, scope, ls)
 	writeJSON(w, status, schema, nil)
+}
+
+// view builds the object a link answers with: the link's fields, the target
+// id under IDField and the SubFields of the target under SubKey. A link with
+// no SubKey answers with the target merged with the link fields. The result
+// shares nothing with the store.
+func (rp *relPath) view(l link, target Object) Object {
+	out := Object{}
+	if rp.SubKey == "" {
+		maps.Copy(out, target)
+	}
+	maps.Copy(out, l.fields)
+	if rp.IDField != "" {
+		out[rp.IDField] = rp.otherEnd(l)
+	}
+	if rp.SubKey != "" {
+		sub := Object{}
+		for _, k := range rp.SubFields {
+			if v, ok := target[k]; ok {
+				sub[k] = v
+			}
+		}
+		out[rp.SubKey] = sub
+	}
+	return copyObject(out)
+}
+
+// newFields returns the fields a new link starts with: the relation's
+// defaults overlaid with the body's, less the id and sub-object keys.
+func (rp *relPath) newFields(body map[string]any) Object {
+	fields := copyObject(rp.Rel.Defaults)
+	for k, v := range body {
+		if k != rp.IDField && k != rp.SubKey {
+			fields[k] = v
+		}
+	}
+	return fields
+}
+
+// serveLinkAddObjects links the objects a POST body carries, each holding
+// IDField: the body itself when Single, else the BodyKey array. It links all
+// of them or none, and an already-linked target keeps its link.
+func (s *Store) serveLinkAddObjects(w http.ResponseWriter, rp *relPath, params map[string]string, body Object, status int, schema *openapi3.SchemaRef) {
+	items := []any{body}
+	if !rp.Single {
+		items, _ = body[rp.BodyKey].([]any)
+	}
+	owner := params[rp.OwnerParam]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.has(fill(rp.Owner, params), owner) {
+		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
+		notFoundFor(w, ownerType)
+		return
+	}
+	targetColl := fill(rp.Target, params)
+	ls := make([]link, 0, len(items))
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		id, _ := item[rp.IDField].(string)
+		if !s.has(targetColl, id) {
+			targetType, _ := s.engine.mainTypeFor(rp.Target)
+			notFoundFor(w, targetType)
+			return
+		}
+		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
+	}
+	s.addLinks(rp.Rel, "", ls)
+	out := make([]any, 0, len(ls))
+	for _, l := range ls {
+		stored := s.links[relKey(rp.Rel, "")][s.linkIndex(rp.Rel, "", l)]
+		out = append(out, rp.view(stored, s.colls[targetColl].objs[rp.otherEnd(l)]))
+	}
+	if rp.Single {
+		writeJSON(w, status, schema, projectValue(out[0], schema, nil))
+		return
+	}
+	writeJSON(w, status, schema, projectValue(out, schema, nil))
+}
+
+// linkIndex returns where l sits in the link set, or -1. Caller holds s.mu.
+func (s *Store) linkIndex(rel *relation, scope string, l link) int {
+	for i, x := range s.links[relKey(rel, scope)] {
+		if x.a == l.a && x.b == l.b {
+			return i
+		}
+	}
+	return -1
+}
+
+// serveLinkItem reads, updates or deletes the one link a path names. An
+// update merges the body into the link's fields, a null dropping the field.
+func (s *Store) serveLinkItem(w http.ResponseWriter, r *http.Request, op spec.Operation, route Route, params map[string]string, body []byte, status int, schema *openapi3.SchemaRef) {
+	rp := route.Link
+	owner, scope, id := params[rp.OwnerParam], params[rp.ScopeParam], params[rp.ItemParam]
+	var patch Object
+	if route.Kind == KindLinkUpdate {
+		var ok bool
+		if patch, ok = decodeBody(r, op, body); !ok {
+			badBody(w, notObjectMsg)
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.has(fill(rp.Owner, params), owner) {
+		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
+		notFoundFor(w, ownerType)
+		return
+	}
+	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
+		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
+		notFoundFor(w, scopeType)
+		return
+	}
+	i := s.linkIndex(rp.Rel, scope, rp.newLink(owner, id, nil))
+	if i < 0 {
+		targetType, _ := s.engine.mainTypeFor(rp.Target)
+		notFoundFor(w, targetType)
+		return
+	}
+	key := relKey(rp.Rel, scope)
+	switch route.Kind {
+	case KindLinkDelete:
+		s.removeLinks(rp.Rel, scope, []link{s.links[key][i]})
+		writeJSON(w, status, schema, nil)
+		return
+	case KindLinkUpdate:
+		fields := copyObject(s.links[key][i].fields)
+		for k, v := range patch {
+			if v == nil {
+				delete(fields, k)
+			} else {
+				fields[k] = v
+			}
+		}
+		s.links[key][i].fields = fields
+	}
+	var target Object
+	if c := s.colls[fill(rp.Target, params)]; c != nil {
+		target = c.objs[id]
+	}
+	writeJSON(w, status, schema, project(rp.view(s.links[key][i], target), schema, nil))
 }
 
 // permission is one resource-server permission a user holds, with where each

@@ -308,27 +308,27 @@ PATCH	/api/v2/organizations/{id}	merge	id=id
 GET	/api/v2/organizations/{id}/client-grants	stub
 POST	/api/v2/organizations/{id}/client-grants	stub
 DELETE	/api/v2/organizations/{id}/client-grants/{grant_id}	stub
-DELETE	/api/v2/organizations/{id}/clients	stub
-GET	/api/v2/organizations/{id}/clients	stub
-POST	/api/v2/organizations/{id}/clients	stub
-GET	/api/v2/organizations/{id}/clients/{client_id}	stub
-PATCH	/api/v2/organizations/{id}/clients/{client_id}	stub
-GET	/api/v2/organizations/{id}/connections	list	id=connection_id	parent=/organizations/{id}
-POST	/api/v2/organizations/{id}/connections	create	id=connection_id	parent=/organizations/{id}
-DELETE	/api/v2/organizations/{id}/connections/{connection_id}	delete	id=connection_id	parent=/organizations/{id}
-GET	/api/v2/organizations/{id}/connections/{connection_id}	read	id=connection_id	parent=/organizations/{id}
-PATCH	/api/v2/organizations/{id}/connections/{connection_id}	merge	id=connection_id	parent=/organizations/{id}
+DELETE	/api/v2/organizations/{id}/clients	link-remove	link=org-clients
+GET	/api/v2/organizations/{id}/clients	link-list	link=org-clients
+POST	/api/v2/organizations/{id}/clients	link-add	link=org-clients
+GET	/api/v2/organizations/{id}/clients/{client_id}	link-read	link=org-clients
+PATCH	/api/v2/organizations/{id}/clients/{client_id}	link-update	link=org-clients
+GET	/api/v2/organizations/{id}/connections	link-list	link=org-connections
+POST	/api/v2/organizations/{id}/connections	link-add	link=org-connections
+DELETE	/api/v2/organizations/{id}/connections/{connection_id}	link-delete	link=org-connections
+GET	/api/v2/organizations/{id}/connections/{connection_id}	link-read	link=org-connections
+PATCH	/api/v2/organizations/{id}/connections/{connection_id}	link-update	link=org-connections
 GET	/api/v2/organizations/{id}/discovery-domains	list	id=id	parent=/organizations/{id}
 POST	/api/v2/organizations/{id}/discovery-domains	create	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/discovery-domains/name/{discovery_domain}	stub
 DELETE	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	delete	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	read	id=id	parent=/organizations/{id}
 PATCH	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	merge	id=id	parent=/organizations/{id}
-GET	/api/v2/organizations/{id}/enabled_connections	stub
-POST	/api/v2/organizations/{id}/enabled_connections	stub
-DELETE	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
-GET	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
-PATCH	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
+GET	/api/v2/organizations/{id}/enabled_connections	link-list	link=org-connections
+POST	/api/v2/organizations/{id}/enabled_connections	link-add	link=org-connections
+DELETE	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-delete	link=org-connections
+GET	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-read	link=org-connections
+PATCH	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-update	link=org-connections
 GET	/api/v2/organizations/{id}/invitations	list	id=id	parent=/organizations/{id}
 POST	/api/v2/organizations/{id}/invitations	create	id=id	parent=/organizations/{id}
 DELETE	/api/v2/organizations/{id}/invitations/{invitation_id}	delete	id=id	parent=/organizations/{id}

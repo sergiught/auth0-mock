@@ -92,6 +92,8 @@ var collectionDenyList = map[string]bool{
 	// A relation between an organization and its client grants, not a
 	// collection of objects the store owns.
 	"/organizations/{id}/client-grants": true,
+	// Organization connections are links to stored connections.
+	"/organizations/{id}/connections": true,
 }
 
 // Engine holds the classification of every operation in a spec.

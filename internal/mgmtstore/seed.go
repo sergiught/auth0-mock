@@ -513,7 +513,7 @@ func (s *Store) Load(data map[string]json.RawMessage) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.colls, s.settings, s.secrets = scratch.colls, scratch.settings, scratch.secrets
+	s.colls, s.settings, s.secrets, s.links = scratch.colls, scratch.settings, scratch.secrets, scratch.links
 	return nil
 }
 
@@ -531,6 +531,9 @@ func (s *Store) loadAll(data map[string]json.RawMessage) error {
 }
 
 func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
+	if rp, params, ok := s.engine.linkPathAt("/" + key); ok {
+		return s.loadLinks(key, rp, params, rawVal)
+	}
 	t, ok := s.engine.lookup("/" + key)
 	if !ok {
 		return fmt.Errorf("management.%q: not a stored collection or settings path", key)
@@ -567,6 +570,42 @@ func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
 		if err := s.loadItem(path, t, obj); err != nil {
 			return fmt.Errorf("management.%s[%d]: %w", key, i, err)
 		}
+	}
+	return nil
+}
+
+// linkPathAt finds the link path whose template fits path, among the paths
+// whose links are objects of their own (the ones a seed can carry).
+func (e *Engine) linkPathAt(path string) (*relPath, map[string]string, bool) {
+	for _, rel := range relations {
+		for i := range rel.Paths {
+			rp := &rel.Paths[i]
+			if params, ok := pathParams(rp.Template, path); ok && rp.IDField != "" {
+				return rp, params, true
+			}
+		}
+	}
+	return nil, nil, false
+}
+
+// loadLinks links the owner a seed key names to each object's IDField target.
+// Both ends must already be in the seed.
+func (s *Store) loadLinks(key string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
+	var items []Object
+	if err := decodeJSON(rawVal, &items); err != nil || items == nil {
+		return fmt.Errorf("management.%q: must be an array of objects", key)
+	}
+	owner := params[rp.OwnerParam]
+	if !s.has(fill(rp.Owner, params), owner) {
+		return fmt.Errorf("management.%q: parent %q is not in the seed", key, strings.TrimPrefix(rp.Owner+"/"+owner, "/"))
+	}
+	target := fill(rp.Target, params)
+	for i, obj := range items {
+		id, _ := obj[rp.IDField].(string)
+		if !s.has(target, id) {
+			return fmt.Errorf("management.%s[%d]: %s %q is not in the seed", key, i, rp.IDField, id)
+		}
+		s.addLinks(rp.Rel, "", []link{rp.newLink(owner, id, rp.newFields(obj))})
 	}
 	return nil
 }

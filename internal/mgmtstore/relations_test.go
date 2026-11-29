@@ -368,3 +368,126 @@ func TestEffectivePermissionsWithOrg(t *testing.T) {
 	assert.Equal(t, []string{"read:x", "admin:x", "write:x"}, h.s.effectivePermissions(u, "", o))
 	assert.Equal(t, []string{"read:x", "admin:x"}, h.s.effectivePermissions(u, "", "org_other"))
 }
+
+func (h *harness) mkConn(name string) string {
+	h.t.Helper()
+	code, c, raw := h.do("POST", "/api/v2/connections", "", `{"name":"`+name+`","strategy":"auth0"}`)
+	require.Equal(h.t, 201, code, string(raw))
+	return c["id"].(string)
+}
+
+func (h *harness) mkClient(name string) string {
+	h.t.Helper()
+	code, c, raw := h.do("POST", "/api/v2/clients", "", `{"name":"`+name+`","app_type":"spa"}`)
+	require.Equal(h.t, 201, code, string(raw))
+	return c["client_id"].(string)
+}
+
+func TestOrgEnabledConnections(t *testing.T) {
+	h := newHarness(t)
+	o, c := h.mkOrg("acme"), h.mkConn("db")
+	base := "/api/v2/organizations/" + o
+	code, m, raw := h.do("POST", base+"/enabled_connections", "", `{"connection_id":"`+c+`","assign_membership_on_login":true}`)
+	require.Equal(t, 201, code, string(raw))
+	assert.Equal(t, c, m["connection_id"])
+	assert.Equal(t, true, m["assign_membership_on_login"])
+	assert.Equal(t, map[string]any{"name": "db", "strategy": "auth0"}, m["connection"])
+
+	code, m, raw = h.do("GET", base+"/enabled_connections/"+c, "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, true, m["assign_membership_on_login"])
+	assert.Equal(t, true, m["show_as_button"])
+
+	code, m, raw = h.do("PATCH", base+"/enabled_connections/"+c, "", `{"show_as_button":false}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, false, m["show_as_button"])
+	assert.Equal(t, true, m["assign_membership_on_login"])
+
+	// The other path serves the same link.
+	code, m, raw = h.do("GET", base+"/connections/"+c, "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, false, m["show_as_button"])
+	assert.Equal(t, []string{c}, h.ids(base+"/enabled_connections", "", "", "connection_id"))
+	assert.Equal(t, []string{c}, h.ids(base+"/connections", "", "", "connection_id"))
+	code, m, raw = h.do("PATCH", base+"/connections/"+c, "", `{"organization_access_level":"full","is_enabled":null}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, "full", m["organization_access_level"])
+	_, m, _ = h.do("GET", base+"/enabled_connections/"+c, "", "")
+	assert.Equal(t, false, m["show_as_button"])
+
+	code, _, raw = h.do("POST", base+"/enabled_connections", "", `{"connection_id":"con_nope"}`)
+	require.Equal(t, 404, code, string(raw))
+	assert.Contains(t, string(raw), "The connection does not exist")
+
+	code, _, raw = h.do("DELETE", base+"/enabled_connections/"+c, "", "")
+	require.Equal(t, 204, code, string(raw))
+	assert.Empty(t, h.ids(base+"/enabled_connections", "", "", "connection_id"))
+	assert.Empty(t, h.ids(base+"/connections", "", "", "connection_id"))
+	code, _, _ = h.do("GET", base+"/connections/"+c, "", "")
+	assert.Equal(t, 404, code)
+	code, _, _ = h.do("DELETE", base+"/connections/"+c, "", "")
+	assert.Equal(t, 404, code)
+
+	// Deleting the connection removes its link.
+	h.do("POST", base+"/connections", "", `{"connection_id":"`+c+`"}`)
+	require.Len(t, h.ids(base+"/connections", "", "", "connection_id"), 1)
+	code, _, raw = h.do("DELETE", "/api/v2/connections/"+c, "", "")
+	require.Equal(t, 202, code, string(raw))
+	assert.Empty(t, h.ids(base+"/connections", "", "", "connection_id"))
+}
+
+func TestOrgClients(t *testing.T) {
+	h := newHarness(t)
+	o, k := h.mkOrg("acme"), h.mkClient("app")
+	base := "/api/v2/organizations/" + o
+	code, _, raw := h.do("POST", base+"/clients", "", `{"clients":[{"client_id":"`+k+`","use_for_member_access":true}]}`)
+	require.Equal(t, 201, code, string(raw))
+	var created []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &created))
+	require.Len(t, created, 1)
+	assert.Equal(t, k, created[0]["client_id"])
+	assert.Equal(t, true, created[0]["use_for_member_access"])
+	client := created[0]["client"].(map[string]any)
+	assert.Equal(t, "app", client["name"])
+	assert.Equal(t, "spa", client["app_type"])
+
+	assert.Equal(t, []string{k}, h.ids(base+"/clients", "", "clients", "client_id"))
+	code, m, raw := h.do("GET", base+"/clients/"+k, "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, true, m["use_for_member_access"])
+	code, m, raw = h.do("PATCH", base+"/clients/"+k, "", `{"use_for_member_access":false}`)
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, false, m["use_for_member_access"])
+
+	code, _, raw = h.do("POST", base+"/clients", "", `{"clients":[{"client_id":"nope","use_for_member_access":true}]}`)
+	require.Equal(t, 404, code, string(raw))
+	assert.Contains(t, string(raw), "The client does not exist")
+
+	code, _, raw = h.do("DELETE", base+"/clients", "", `{"clients":["`+k+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+	assert.Empty(t, h.ids(base+"/clients", "", "clients", "client_id"))
+	code, _, _ = h.do("GET", base+"/clients/"+k, "", "")
+	assert.Equal(t, 404, code)
+}
+
+func TestPR1OrgConnectionsSeedStillLoads(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{
+	  "connections": [{"id": "con_1", "name": "db", "strategy": "auth0"}],
+	  "organizations": [{"id": "org_1", "name": "acme"}],
+	  "organizations/org_1/connections": [{"connection_id": "con_1", "assign_membership_on_login": true}]
+	}`)))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ls := s.linksOf(relOrgConnections, "", "org_1", false)
+	require.Len(t, ls, 1)
+	assert.Equal(t, "con_1", ls[0].b)
+	assert.Equal(t, true, ls[0].fields["assign_membership_on_login"])
+	assert.Equal(t, true, ls[0].fields["show_as_button"])
+
+	err := e.NewStore(fixedNow).Load(raw(t, `{"organizations": [{"id": "org_1", "name": "acme"}],
+	  "organizations/org_1/connections": [{"connection_id": "con_9"}]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "con_9")
+}
