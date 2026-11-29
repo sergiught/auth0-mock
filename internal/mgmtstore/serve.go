@@ -472,24 +472,29 @@ func (s *Store) serveList(w http.ResponseWriter, r *http.Request, route Route, o
 	q := r.URL.Query()
 	match, ignored := simpleFilters(route, op, q)
 	// Only the users list takes the Lucene q; other collections declare a q
-	// with different semantics, which stays unimplemented.
-	if route.Collection == "/users" && declares(op, "q") && q.Get("q") != "" {
-		parsed, err := parseQuery(q.Get("q"))
-		if err != nil {
-			what := err.Error()
-			var qe *querySyntaxErr
-			if errors.As(err, &qe) {
-				what = qe.what
+	// with different semantics, which stays unimplemented and is logged.
+	usersQ := route.Collection == "/users"
+	if declares(op, "q") && q.Get("q") != "" {
+		if !usersQ {
+			ignored = append(ignored, "q")
+		} else {
+			parsed, err := parseQuery(q.Get("q"))
+			if err != nil {
+				what := err.Error()
+				var qe *querySyntaxErr
+				if errors.As(err, &qe) {
+					what = qe.what
+				}
+				httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "query syntax not supported by auth0-mock: "+what, "invalid_query_string")
+				return
 			}
-			httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "query syntax not supported by auth0-mock: "+what, "invalid_query_string")
-			return
-		}
-		match = andMatchers(match, parsed.match)
-		if se := q.Get("search_engine"); se != "" && se != "v3" && declares(op, "search_engine") {
-			ignored = append(ignored, "search_engine")
-			sort.Strings(ignored)
+			match = andMatchers(match, parsed.match)
 		}
 	}
+	if se := q.Get("search_engine"); se != "" && se != "v3" && declares(op, "search_engine") {
+		ignored = append(ignored, "search_engine")
+	}
+	sort.Strings(ignored)
 	if len(ignored) > 0 {
 		s.log.Debug().Str("path", r.URL.Path).Strs("params", ignored).Msg("ignored list filters the store does not implement")
 	}

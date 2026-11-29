@@ -136,7 +136,7 @@ func TestIgnoredFilterLogs(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(out, "\n"), out)
 	assert.Contains(t, out, "is_global")
 	assert.NotContains(t, out, "app_type")
-	assert.NotContains(t, out, `"q"`)
+	assert.Contains(t, out, `"q"`)
 	assert.Contains(t, out, `"level":"debug"`)
 }
 
@@ -280,4 +280,23 @@ func TestUserSearchConnectionParam(t *testing.T) {
 	assert.Len(t, h.names("/api/v2/users", "connection=y", "user_id"), 3)
 	assert.Contains(t, buf.String(), "connection")
 	assert.Equal(t, []string{"auth0|other"}, h.names("/api/v2/users", `q=identities.connection:"y"`, "user_id"))
+}
+
+func TestIgnoredQAndSearchEngineLogs(t *testing.T) {
+	h := userSearchHarness(t, 1)
+	h.mkClient("a")
+	var buf bytes.Buffer
+	h.s.log = zerolog.New(&buf).Level(zerolog.DebugLevel)
+	h.names("/api/v2/clients", "q=x", "name")
+	assert.Equal(t, 1, strings.Count(buf.String(), "\n"), buf.String())
+	assert.Contains(t, buf.String(), `"q"`)
+	buf.Reset()
+	h.names("/api/v2/users", "search_engine=v1", "user_id")
+	assert.Contains(t, buf.String(), "search_engine")
+	buf.Reset()
+	h.names("/api/v2/users", "q=email:*@acme.com&search_engine=v1", "user_id")
+	assert.Equal(t, 1, strings.Count(buf.String(), "\n"), buf.String())
+	buf.Reset()
+	h.names("/api/v2/users", "q=email:*@acme.com", "user_id")
+	assert.Empty(t, buf.String())
 }
