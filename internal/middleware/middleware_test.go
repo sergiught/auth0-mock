@@ -520,6 +520,10 @@ func TestRedact_NonStringAndMFAFields(t *testing.T) {
 		`{"client_id":"abc","otp":"rt-secret-1","binding_code":"rt-secret-1","recovery_code":"rt-secret-1","oob_code":"rt-secret-1"}`,
 		`{"client_id":"abc","secret":"rt-secret-1","barcode_uri":"otpauth://totp/x?secret=rt-secret-1"}`,
 		"client_id=abc&otp=rt-secret-1&binding_code=rt-secret-1&recovery_code=rt-secret-1&oob_code=rt-secret-1",
+		// Keys in any case, as encoding/json would decode them.
+		`{"client_id":"abc","Password":"rt-secret-1","Client_Secret":"rt-secret-1","OTP":"rt-secret-1","Binding_Code":"rt-secret-1","RECOVERY_CODE":"rt-secret-1","Oob_Code":"rt-secret-1","SUBJECT_TOKEN":"rt-secret-1"}`,
+		`{"client_id":"abc","n":{"PassWord":["rt-secret-1"]},"x":[{"OTP":123456789}],"Recovery_Codes":["rt-secret-1"],"Barcode_URI":"rt-secret-1"}`,
+		"client_id=abc&Password=rt-secret-1&CLIENT_SECRET=rt-secret-1&OTP=rt-secret-1&Binding_Code=rt-secret-1&Recovery_Code=rt-secret-1&OOB_CODE=rt-secret-1&Subject_Token=rt-secret-1",
 	} {
 		out := string(redactSensitiveInBody([]byte(body)))
 		assert.NotContains(t, out, "rt-secret", body)

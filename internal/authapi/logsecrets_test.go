@@ -74,6 +74,18 @@ func TestDebugLogsNeverHoldSecrets(t *testing.T) {
 	postChallenge(f.r, url.Values{"mfa_token": {tok}, "challenge_type": {"oob"}})
 	associateJSON(f.r, tok, `{"authenticator_types":["otp"]}`)
 
+	// Keys in any case: encoding/json decodes them, so they must be redacted
+	// too, in JSON at every depth and in form bodies.
+	for _, body := range []string{
+		`{"grant_type":"password","client_id":"demo","Client_Secret":"` + canarySecret + `","username":"alice@example.com","PASSWORD":"` + canaryPassword + `!"}`,
+		`{"grant_type":"http://auth0.com/oauth/grant-type/mfa-otp","client_id":"demo","mfa_token":"` + tok + `","OTP":"` + canaryOTP + `","Binding_Code":"` + canaryBinding + `","RECOVERY_CODE":"` + canaryRecovery + `","Oob_Code":"` + canaryOOB + `","Subject_Token":"` + canaryPassword + `","nested":{"Password":"` + canaryPassword + `"}}`,
+	} {
+		mixed := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(body))
+		mixed.Header.Set("Content-Type", "application/json")
+		f.r.ServeHTTP(httptest.NewRecorder(), mixed)
+	}
+	postTokenForm(f.r, url.Values{"grant_type": {"password"}, "client_id": {"demo"}, "Client_Secret": {canarySecret}, "username": {"alice@example.com"}, "Password": {canaryPassword + "!"}, "OTP": {canaryOTP}, "Binding_Code": {canaryBinding}, "RECOVERY_CODE": {canaryRecovery}, "OOB_Code": {canaryOOB}, "Subject_Token": {canaryPassword}})
+
 	logged := logs.String() + dump.String()
 	require.NotEmpty(t, dump.String(), "the request dump ran")
 	for name, secret := range map[string]string{

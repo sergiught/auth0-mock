@@ -589,9 +589,11 @@ var sensitiveBodyFields = []string{
 	"secret", "barcode_uri", "recovery_codes",
 }
 
-// isSensitiveField reports whether name is one of sensitiveBodyFields.
+// isSensitiveField reports whether name is one of sensitiveBodyFields, in any
+// letter case: encoding/json and url.Values-based handlers read a key
+// whatever its case, so a "Password" or "OTP" key carries a secret too.
 func isSensitiveField(name string) bool {
-	return slices.Contains(sensitiveBodyFields, name)
+	return slices.ContainsFunc(sensitiveBodyFields, func(f string) bool { return strings.EqualFold(f, name) })
 }
 
 // jsonPairRE matches "key":"value" inside JSON-encoded bodies. Both
