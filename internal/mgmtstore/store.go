@@ -55,6 +55,15 @@ type Store struct {
 	onUserDelete []func(userID string)
 	// Log receives the store's debug lines; Nop unless WithLogger sets it.
 	log zerolog.Logger
+	// Seeded holds organizations' enabled_connections a seed carries, linked
+	// once every connection is loaded. Used only while loading.
+	seeded []seededConns
+}
+
+// seededConns is one seed organization's enabled_connections.
+type seededConns struct {
+	org   string
+	items []any
 }
 
 // NewStore returns an empty store that stamps times from now.

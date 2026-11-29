@@ -636,3 +636,28 @@ func TestPatchRemovedDefaultsSurviveExportReload(t *testing.T) {
 	assert.Equal(t, "b@x.io", fresh["name"])
 	assert.Equal(t, "b", fresh["nickname"])
 }
+
+// A seed organization's enabled_connections become links, as POST does.
+func TestLoadOrganizationEnabledConnections(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	seed := `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_1","is_signup_enabled":true}]}]}`
+	require.NoError(t, s.Load(raw(t, seed)))
+	h := &harness{t: t, s: s, v: newHarness(t).v}
+	_, _, body := h.do("GET", "/api/v2/organizations/org_1/enabled_connections", "", "")
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(body, &list), string(body))
+	require.Len(t, list, 1)
+	assert.Equal(t, "con_1", list[0]["connection_id"])
+	assert.Equal(t, true, list[0]["is_signup_enabled"])
+	assert.Equal(t, false, list[0]["assign_membership_on_login"])
+	_, org, _ := h.do("GET", "/api/v2/organizations/org_1", "", "")
+	assert.NotContains(t, org, "enabled_connections")
+	h.reloadExport()
+
+	err := e.NewStore(fixedNow).Load(raw(t, `{"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"}]}]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "org_1")
+	assert.Contains(t, err.Error(), "con_x")
+}
