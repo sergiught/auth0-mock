@@ -96,13 +96,6 @@ func (s *Store) password(userID string) (string, bool) {
 	return pw, ok
 }
 
-// setPassword stores user userID's password.
-func (s *Store) setPassword(userID, pw string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.secrets[userID] = pw
-}
-
 func (s *Store) stamp() string { return s.now().UTC().Format(timeFormat) }
 
 func newID() string {
@@ -142,12 +135,12 @@ func copyObject(o Object) Object {
 type parentRef struct{ coll, id string }
 
 func (s *Store) create(coll, idField string, obj Object, st stamp) (Object, error) {
-	return s.insert(coll, idField, obj, st, false, parentRef{}, nil)
+	return s.insert(coll, idField, obj, st, false, parentRef{}, nil, nil)
 }
 
 // insert adds obj to coll. With keepStamps, a created_at or updated_at the
 // object already carries is kept instead of overwritten.
-func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule) (Object, error) {
+func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.parentMissing(parent) {
@@ -185,6 +178,9 @@ func (s *Store) insert(coll, idField string, obj Object, st stamp, keepStamps bo
 	}
 	c.objs[id] = o
 	c.order = append(c.order, id)
+	if secret != nil {
+		s.secrets[id] = *secret
+	}
 	return copyObject(o), nil
 }
 
@@ -314,7 +310,7 @@ func patchKey(o Object, k string, v any, ws writeSchemas, mergeKeys map[string]b
 	o[k] = deepCopy(ws.carry(k, o[k], v))
 }
 
-func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas, unique []uniqueRule, mergeKeys map[string]bool) (Object, error) {
+func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws writeSchemas, unique []uniqueRule, mergeKeys map[string]bool, secret *string) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -335,10 +331,13 @@ func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws write
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	if secret != nil {
+		s.secrets[id] = *secret
+	}
 	return copyObject(o), nil
 }
 
-func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique []uniqueRule) (Object, error) {
+func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique []uniqueRule, secret *string) (Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -362,6 +361,9 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	if secret != nil {
+		s.secrets[id] = *secret
+	}
 	return copyObject(o), nil
 }
 

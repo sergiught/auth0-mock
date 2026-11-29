@@ -556,7 +556,7 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	}
 	pobj, _ := s.get(parent.coll, parent.id)
 	fillID(obj, route.IDField, mt, schema, createCtx{now: s.now(), baseURL: scheme + "://" + r.Host, parent: pobj, store: s})
-	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules())
+	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
 	switch {
 	case errors.Is(err, errConflict):
 		id, _ := obj[route.IDField].(string)
@@ -571,9 +571,6 @@ func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route,
 	case err != nil:
 		httperr.WriteMgmt(w, http.StatusInternalServerError, "Internal Server Error", err.Error(), "internal")
 	default:
-		if secret != nil {
-			s.setPassword(created[route.IDField].(string), *secret)
-		}
 		writeJSON(w, status, schema, project(created, schema, req))
 	}
 }
@@ -584,9 +581,9 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 		err error
 	)
 	if route.Kind == KindMerge {
-		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules(), mt.mergeKeysOf())
+		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules(), mt.mergeKeysOf(), secret)
 	} else {
-		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules())
+		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules(), secret)
 	}
 	var ue *uniqueErr
 	if errors.As(err, &ue) {
@@ -596,9 +593,6 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 	if err != nil {
 		notFoundFor(w, mt)
 		return
-	}
-	if secret != nil {
-		s.setPassword(id, *secret)
 	}
 	writeJSON(w, status, schema, project(out, schema, req))
 }

@@ -32,6 +32,20 @@ func TrackStored(ctx context.Context) (context.Context, func() bool) {
 	return context.WithValue(ctx, storedKey{}, flag), flag.Load
 }
 
+// MarkRedact flags the request's body for password redaction without
+// recording an outcome. The handler calls it as soon as it knows the store
+// owns the route, so a write that fails validation is redacted too.
+func MarkRedact(ctx context.Context) {
+	if f, ok := ctx.Value(storedKey{}).(*atomic.Bool); ok {
+		f.Store(true)
+	}
+	if s, ok := ctx.Value(slotKey{}).(*slot); ok {
+		s.mu.Lock()
+		s.stored = true
+		s.mu.Unlock()
+	}
+}
+
 // slot carries the handler's verdict to the middleware.
 type slot struct {
 	mu            sync.Mutex
@@ -166,7 +180,7 @@ func RedactStoredBody(body []byte) []byte {
 		}
 		return body
 	}
-	if json.Valid(body) || !bytes.Contains(body, []byte("password")) {
+	if json.Valid(body) {
 		return body
 	}
 	pairs := strings.Split(string(body), "&")

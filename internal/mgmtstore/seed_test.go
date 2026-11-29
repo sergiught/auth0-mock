@@ -531,3 +531,33 @@ func TestCheckSeedRelations(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "The role does not exist.")
 }
+
+func TestExportReloadsSameEmailOnTwoConnections(t *testing.T) {
+	h := newHarness(t)
+	for _, conn := range []string{"conn-a", "conn-b"} {
+		code, _, raw := h.do("POST", "/api/v2/users", "", `{"connection":"`+conn+`","email":"same@x.io","password":"pw-123456"}`)
+		require.Equal(t, 201, code, string(raw))
+	}
+	b, err := json.Marshal(h.s.Export())
+	require.NoError(t, err)
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(b, &m))
+	s2 := h.s.engine.NewStore(fixedNow)
+	require.NoError(t, s2.Load(m))
+	users := s2.list("/users")
+	require.Len(t, users, 2)
+	conns := []any{}
+	for _, u := range users {
+		conns = append(conns, firstIdentityConnection(u))
+	}
+	assert.ElementsMatch(t, []any{"conn-a", "conn-b"}, conns)
+}
+
+func firstIdentityConnection(u Object) any {
+	ids, _ := u["identities"].([]any)
+	if len(ids) == 0 {
+		return nil
+	}
+	m, _ := ids[0].(map[string]any)
+	return m["connection"]
+}

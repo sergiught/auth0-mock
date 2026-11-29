@@ -546,3 +546,19 @@ func TestDebugDump_RedactsStoredPassword(t *testing.T) {
 	assert.Contains(t, bodyBuf.String(), "a@x.io")
 	assert.Contains(t, sb.String(), `"message":"→ POST /api/v2/users"`)
 }
+
+// TestDebugDump_RedactsRejectedStoredWrite covers a store-handled write that
+// fails validation: MarkRedact, not MarkStored, is all the handler called.
+func TestDebugDump_RedactsRejectedStoredWrite(t *testing.T) {
+	var sb strings.Builder
+	var bodyBuf bytes.Buffer
+	h := DebugDump(zerolog.New(&sb), &bodyBuf)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		journal.MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(`{"email":123,"password":"s3cret-pw"}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	assert.NotContains(t, bodyBuf.String(), "s3cret-pw")
+	assert.NotContains(t, sb.String(), "s3cret-pw")
+}

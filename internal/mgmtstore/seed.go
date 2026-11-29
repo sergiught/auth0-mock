@@ -721,10 +721,11 @@ func (s *Store) loadItem(path string, t target, obj Object) error {
 	}
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
 	pw, hasPW := mt.takeSecret(obj)
-	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules())
-	if err == nil && hasPW {
-		s.setPassword(obj[t.route.IDField].(string), pw)
+	var secret *string
+	if hasPW {
+		secret = &pw
 	}
+	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules(), secret)
 	switch {
 	case errors.Is(err, errConflict):
 		return fmt.Errorf("duplicate id %v", obj[t.route.IDField])
