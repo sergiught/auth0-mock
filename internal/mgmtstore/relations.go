@@ -14,6 +14,9 @@ import (
 type relation struct {
 	Name  string // E.g. "user-roles".
 	Paths []relPath
+	// ScopeColl is the collection whose objects scope the link set (the
+	// ScopeParam id), e.g. "/organizations"; "" means unscoped.
+	ScopeColl string
 }
 
 // relPath is one spec path that reads or writes a relation's links.
@@ -40,7 +43,7 @@ type relPath struct {
 }
 
 // relations is every relation the store keeps. Adding one is a row here.
-var relations = wire([]*relation{relUserRoles, relRolePermissions, relUserPermissions})
+var relations = wire([]*relation{relUserRoles, relRolePermissions, relUserPermissions, relOrgMembers, relOrgMemberRoles})
 
 var relUserRoles = &relation{Name: "user-roles", Paths: []relPath{
 	{Template: "/users/{id}/roles", Owner: "/users", OwnerParam: "id", Target: "/roles", BodyKey: "roles"},
@@ -55,6 +58,18 @@ var relRolePermissions = &relation{Name: "role-permissions", Paths: []relPath{
 
 var relUserPermissions = &relation{Name: "user-permissions", Paths: []relPath{
 	{Template: "/users/{id}/permissions", Owner: "/users", OwnerParam: "id", BodyKey: "permissions"},
+}}
+
+var relOrgMembers = &relation{Name: "org-members", Paths: []relPath{
+	{Template: "/organizations/{id}/members", Owner: "/organizations", OwnerParam: "id", Target: "/users", BodyKey: "members"},
+	{Template: "/users/{id}/organizations", Owner: "/users", OwnerParam: "id", Target: "/organizations", BodyKey: "organizations", Reverse: true},
+}}
+
+// Member roles are scoped to the organization, so one user can hold different
+// roles in different organizations.
+var relOrgMemberRoles = &relation{Name: "org-member-roles", ScopeColl: "/organizations", Paths: []relPath{
+	{Template: "/organizations/{id}/members/{user_id}/roles", Owner: "/users", OwnerParam: "user_id", Target: "/roles", BodyKey: "roles", ScopeParam: "id"},
+	{Template: "/organizations/{id}/roles/{role_id}/members", Owner: "/roles", OwnerParam: "role_id", Target: "/users", BodyKey: "users", Reverse: true, ScopeParam: "id"},
 }}
 
 // wire points every path back at its relation.
@@ -171,6 +186,9 @@ func (s *Store) dropLinksTo(coll, id string) {
 	for _, rel := range relations {
 		aColl, bColl := rel.ends()
 		prefix := rel.Name + "\x00"
+		if rel.ScopeColl == coll {
+			delete(s.links, relKey(rel, id))
+		}
 		for key, ls := range s.links {
 			if !strings.HasPrefix(key, prefix) {
 				continue
@@ -187,6 +205,30 @@ func (s *Store) dropLinksTo(coll, id string) {
 			s.links[key] = kept
 		}
 	}
+}
+
+// dropMemberRoles removes the roles the members in removed (links of the
+// org-members relation) hold in org. Caller holds s.mu.
+func (s *Store) dropMemberRoles(org string, removed []link) {
+	key := relKey(relOrgMemberRoles, org)
+	kept := s.links[key][:0]
+	for _, l := range s.links[key] {
+		member := false
+		for _, m := range removed {
+			member = member || m.b == l.a
+		}
+		if !member {
+			kept = append(kept, l)
+		}
+	}
+	s.links[key] = kept
+}
+
+// isMember reports whether userID is a member of organization orgID.
+func (s *Store) isMember(orgID, userID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return hasLink(s.links[relKey(relOrgMembers, "")], link{a: orgID, b: userID})
 }
 
 // has reports whether coll holds id. Caller holds s.mu.
@@ -217,6 +259,11 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 	if !s.hasObject(fill(rp.Owner, params), owner) {
 		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
 		notFoundFor(w, ownerType)
+		return
+	}
+	if rp.Rel.ScopeColl != "" && !s.hasObject(rp.Rel.ScopeColl, scope) {
+		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
+		notFoundFor(w, scopeType)
 		return
 	}
 	otherColl := fill(rp.Target, params)
@@ -288,8 +335,16 @@ func (s *Store) serveLinkWrite(w http.ResponseWriter, r *http.Request, op spec.O
 		notFoundFor(w, ownerType)
 		return
 	}
+	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
+		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
+		notFoundFor(w, scopeType)
+		return
+	}
 	if route.Kind == KindLinkRemove {
 		s.removeLinks(rp.Rel, scope, ls)
+		if rp.Rel == relOrgMembers {
+			s.dropMemberRoles(owner, ls)
+		}
 		writeJSON(w, status, schema, nil)
 		return
 	}
@@ -418,6 +473,17 @@ func (s *Store) effectivePermissions(userID, audience, orgID string) []string {
 			out = append(out, p.name)
 		}
 	}
-	_ = orgID // Org-role permissions arrive with the organization member roles.
+	if orgID != "" {
+		for _, ml := range s.linksOf(relOrgMemberRoles, orgID, userID, false) {
+			for _, l := range s.linksOf(relRolePermissions, "", ml.b, false) {
+				name, _ := l.fields["permission_name"].(string)
+				rsi, _ := l.fields["resource_server_identifier"].(string)
+				if (audience == "" || rsi == audience) && !seen[name] {
+					seen[name] = true
+					out = append(out, name)
+				}
+			}
+		}
+	}
 	return out
 }

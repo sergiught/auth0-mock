@@ -2,6 +2,7 @@ package mgmtstore
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -253,4 +254,117 @@ func TestEffectivePermissions(t *testing.T) {
 
 	h.do("DELETE", "/api/v2/users/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
 	assert.Equal(t, []string{"read:x"}, h.s.effectivePermissions(u, "https://api", ""))
+}
+
+func (h *harness) mkOrg(name string) string {
+	h.t.Helper()
+	code, o, raw := h.do("POST", "/api/v2/organizations", "", `{"name":"`+name+`"}`)
+	require.Equal(h.t, 201, code, string(raw))
+	return o["id"].(string)
+}
+
+func TestOrgMembers(t *testing.T) {
+	h := newHarness(t)
+	o := h.mkOrg("acme")
+	u1, u2 := h.mkUser("auth0|1"), h.mkUser("auth0|2")
+	code, _, raw := h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u1+`","`+u2+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+	assert.Equal(t, []string{u1, u2}, h.ids("/api/v2/organizations/"+o+"/members", "", "", "user_id"))
+	assert.Equal(t, []string{u1}, h.ids("/api/v2/organizations/"+o+"/members", "from=0&take=1", "members", "user_id"))
+	// An offset page also satisfies the spec's checkpoint shape (a spec
+	// ambiguity), so it is read without response validation.
+	op, err := h.v.Resolve("GET", "/api/v2/organizations/"+o+"/members")
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	h.s.Serve(w, httptest.NewRequest("GET", "/api/v2/organizations/"+o+"/members?page=1&per_page=1&include_totals=true", nil), op, nil)
+	require.Equal(t, 200, w.Code)
+	var page struct {
+		Members      []map[string]any
+		Start, Total int
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+	require.Len(t, page.Members, 1)
+	assert.Equal(t, u2, page.Members[0]["user_id"])
+	assert.Equal(t, [2]int{1, 2}, [2]int{page.Start, page.Total})
+	assert.Equal(t, []string{o}, h.ids("/api/v2/users/"+u1+"/organizations", "", "", "id"))
+	assert.True(t, h.s.isMember(o, u1))
+	code, _, raw = h.do("DELETE", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u1+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+	assert.Equal(t, []string{u2}, h.ids("/api/v2/organizations/"+o+"/members", "", "", "user_id"))
+	assert.False(t, h.s.isMember(o, u1))
+}
+
+func TestOrgMemberRoles(t *testing.T) {
+	h := newHarness(t)
+	o, o2 := h.mkOrg("acme"), h.mkOrg("beta")
+	u, r := h.mkUser("auth0|1"), h.mkRole("editor")
+	h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+	h.do("POST", "/api/v2/organizations/"+o2+"/members", "", `{"members":["`+u+`"]}`)
+	code, _, raw := h.do("POST", "/api/v2/organizations/"+o+"/members/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+	assert.Equal(t, []string{r}, h.ids("/api/v2/organizations/"+o+"/members/"+u+"/roles", "", "", "id"))
+	assert.Equal(t, []string{u}, h.ids("/api/v2/organizations/"+o+"/roles/"+r+"/members", "", "members", "user_id"))
+	assert.Empty(t, h.ids("/api/v2/organizations/"+o2+"/members/"+u+"/roles", "", "", "id"))
+	assert.Empty(t, h.ids("/api/v2/organizations/"+o2+"/roles/"+r+"/members", "", "members", "user_id"))
+
+	memberRoles := func() int {
+		h.s.mu.Lock()
+		defer h.s.mu.Unlock()
+		n := 0
+		for k, ls := range h.s.links {
+			if strings.HasPrefix(k, relOrgMemberRoles.Name+"\x00") {
+				n += len(ls)
+			}
+		}
+		return n
+	}
+	reset := func() {
+		h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+		h.do("POST", "/api/v2/organizations/"+o+"/members/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+		require.Equal(t, 1, memberRoles())
+	}
+
+	h.do("DELETE", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+	assert.Equal(t, 0, memberRoles(), "removing the member drops their roles")
+	reset()
+	assert.Equal(t, 200, func() int { c, _, _ := h.do("DELETE", "/api/v2/roles/"+r, "", ""); return c }())
+	assert.Equal(t, 0, memberRoles(), "deleting the role")
+	r = h.mkRole("editor")
+	reset()
+	h.do("DELETE", "/api/v2/users/"+u, "", "")
+	assert.Equal(t, 0, memberRoles(), "deleting the user")
+	assert.Empty(t, h.s.linksOf(relOrgMembers, "", u, true))
+	u = h.mkUser("auth0|1")
+	reset()
+	h.do("DELETE", "/api/v2/organizations/"+o, "", "")
+	assert.Equal(t, 0, memberRoles(), "deleting the org")
+	assert.Empty(t, h.s.linksOf(relOrgMembers, "", o, false))
+}
+
+// Auth0's text for a non-member could not be verified offline, so the mock
+// accepts the assignment.
+func TestOrgMemberRolesNeedsMembership(t *testing.T) {
+	h := newHarness(t)
+	o := h.mkOrg("acme")
+	u, r := h.mkUser("auth0|1"), h.mkRole("editor")
+	code, _, _ := h.do("POST", "/api/v2/organizations/"+o+"/members/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	assert.Equal(t, 204, code)
+	code, body, _ := h.do("POST", "/api/v2/organizations/org_missing/members/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	assert.Equal(t, 404, code)
+	assert.Equal(t, "No organization found by that id or name", body["message"])
+}
+
+func TestEffectivePermissionsWithOrg(t *testing.T) {
+	h := newHarness(t)
+	o := h.mkOrg("acme")
+	u, r, r2 := h.mkUser("auth0|1"), h.mkRole("editor"), h.mkRole("viewer")
+	h.addPerms("/api/v2/users/"+u+"/permissions", "read:x")
+	h.addPerms("/api/v2/roles/"+r+"/permissions", "write:x", "read:x")
+	h.addPerms("/api/v2/roles/"+r2+"/permissions", "admin:x")
+	h.do("POST", "/api/v2/users/"+u+"/roles", "", `{"roles":["`+r2+`"]}`)
+	h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+	h.do("POST", "/api/v2/organizations/"+o+"/members/"+u+"/roles", "", `{"roles":["`+r+`"]}`)
+	assert.Equal(t, []string{"read:x", "admin:x"}, h.s.effectivePermissions(u, "", ""))
+	assert.Equal(t, []string{"read:x", "admin:x", "write:x"}, h.s.effectivePermissions(u, "", o))
+	assert.Equal(t, []string{"read:x", "admin:x"}, h.s.effectivePermissions(u, "", "org_other"))
 }

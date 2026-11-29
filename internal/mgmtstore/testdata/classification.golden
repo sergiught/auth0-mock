@@ -333,15 +333,15 @@ GET	/api/v2/organizations/{id}/invitations	list	id=id	parent=/organizations/{id}
 POST	/api/v2/organizations/{id}/invitations	create	id=id	parent=/organizations/{id}
 DELETE	/api/v2/organizations/{id}/invitations/{invitation_id}	delete	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/invitations/{invitation_id}	read	id=id	parent=/organizations/{id}
-DELETE	/api/v2/organizations/{id}/members	stub
-GET	/api/v2/organizations/{id}/members	stub
-POST	/api/v2/organizations/{id}/members	stub
+DELETE	/api/v2/organizations/{id}/members	link-remove	link=org-members
+GET	/api/v2/organizations/{id}/members	link-list	link=org-members
+POST	/api/v2/organizations/{id}/members	link-add	link=org-members
 GET	/api/v2/organizations/{id}/members/{user_id}/effective-roles	stub
 GET	/api/v2/organizations/{id}/members/{user_id}/effective-roles/sources/groups	stub
-DELETE	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-GET	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-POST	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-GET	/api/v2/organizations/{id}/roles/{role_id}/members	stub
+DELETE	/api/v2/organizations/{id}/members/{user_id}/roles	link-remove	link=org-member-roles
+GET	/api/v2/organizations/{id}/members/{user_id}/roles	link-list	link=org-member-roles
+POST	/api/v2/organizations/{id}/members/{user_id}/roles	link-add	link=org-member-roles
+GET	/api/v2/organizations/{id}/roles/{role_id}/members	link-list	link=org-member-roles
 GET	/api/v2/organizations/{organization_id}/groups	stub
 DELETE	/api/v2/organizations/{organization_id}/groups/{group_id}/roles	stub
 GET	/api/v2/organizations/{organization_id}/groups/{group_id}/roles	stub
@@ -464,7 +464,7 @@ DELETE	/api/v2/users/{id}/identities/{provider}/{user_id}	stub
 GET	/api/v2/users/{id}/logs	stub
 POST	/api/v2/users/{id}/multifactor/actions/invalidate-remember-browser	stub
 DELETE	/api/v2/users/{id}/multifactor/{provider}	stub
-GET	/api/v2/users/{id}/organizations	stub
+GET	/api/v2/users/{id}/organizations	link-list	link=org-members
 DELETE	/api/v2/users/{id}/permissions	link-remove	link=user-permissions
 GET	/api/v2/users/{id}/permissions	link-list	link=user-permissions
 POST	/api/v2/users/{id}/permissions	link-add	link=user-permissions
