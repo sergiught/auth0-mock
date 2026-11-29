@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/bearer"
 	"github.com/sergiught/auth0-mock/internal/httperr"
+	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
@@ -70,6 +71,15 @@ func Mount(opts MountOpts) error {
 			inner = bearer.RequireScopes(spec.OperationScopes(op.Op))(inner)
 		}
 		handler := bearerMW(inner)
+		// A store-handled write may carry a password: flag it for redaction
+		// outside the auth checks, so a 401 or 403 does not log it.
+		if opts.Mgmt != nil && opts.Mgmt.Handles(op) {
+			authed := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				journal.MarkRedact(r.Context())
+				authed.ServeHTTP(w, r)
+			})
+		}
 
 		if err := safeHandle(opts.Router, op.Method, op.Template, handler); err != nil {
 			if !isRouteConflict(err) {
