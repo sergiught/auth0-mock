@@ -115741,6 +115741,7 @@
     },
     "/dbconnections/signup": {
       "post": {
+        "description": "With `MGMT_STORE` off, answers a canned `201` profile. With it on, a\ndatabase connection the store holds, or `Username-Password-Authentication`,\ncreates a stored user and answers `200` with `{_id, email,\nemail_verified}`; a duplicate email or username, an empty password, or any\nother user the store rejects answers `400` `invalid_signup` with\n`Invalid sign up`, and a full store answers `429`.\n",
         "requestBody": {
           "content": {
             "application/json": {
@@ -115780,6 +115781,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Stored user created (`MGMT_STORE` on)."
+          },
           "201": {
             "content": {
               "application/json": {
@@ -115789,6 +115800,12 @@
               }
             },
             "description": "User created (mock returns a canned profile)."
+          },
+          "400": {
+            "description": "Missing field, or with the store on a taken email or username, an empty password or a user the store rejects (`invalid_signup`, `Invalid sign up`)."
+          },
+          "429": {
+            "description": "The store holds as many users as it allows (`MGMT_STORE` on)."
           }
         },
         "summary": "Create a database-connection user.",
