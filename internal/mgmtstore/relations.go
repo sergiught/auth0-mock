@@ -153,8 +153,13 @@ type link struct {
 	fields Object // Per-link fields, e.g. a permission's resource_server_identifier and permission_name.
 }
 
-// permKey is the b-end of a permission link.
-func permKey(rsi, name string) string { return rsi + "\n" + name }
+// permKey is the b-end of a permission link. Both parts accept any string, so backslash and newline are escaped in each
+// and the pair cannot collide with another.
+func permKey(rsi, name string) string {
+	return permKeyEscaper.Replace(rsi) + "\n" + permKeyEscaper.Replace(name)
+}
+
+var permKeyEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`)
 
 // newLink joins owner to other, putting each on the end rp says.
 func (rp *relPath) newLink(owner, other string, fields Object) link {

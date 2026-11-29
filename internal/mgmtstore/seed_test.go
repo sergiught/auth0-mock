@@ -561,3 +561,18 @@ func firstIdentityConnection(u Object) any {
 	m, _ := ids[0].(map[string]any)
 	return m["connection"]
 }
+
+func TestSeedRelationsAreSchemaChecked(t *testing.T) {
+	e, _ := loadEngine(t)
+	base := `"roles":[{"id":"rol_1","name":"r"}],"clients":[{"client_id":"c1","name":"app"}],"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],"organizations":[{"id":"org_1","name":"acme"}],`
+	for name, rel := range map[string]string{
+		"permission without a name":    `"roles/rol_1/permissions":[{"resource_server_identifier":"https://api"}]`,
+		"permission of the wrong type": `"roles/rol_1/permissions":[{"resource_server_identifier":1,"permission_name":"read:x"}]`,
+		"unknown connection field":     `"organizations/org_1/enabled_connections":[{"connection_id":"con_1","bogus":true}]`,
+		"unknown client field":         `"organizations/org_1/clients":[{"client_id":"c1","bogus":true}]`,
+	} {
+		err := e.NewStore(fixedNow).Load(raw(t, `{`+base+`"relations":{`+rel+`}}`))
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "management.relations.", name)
+	}
+}

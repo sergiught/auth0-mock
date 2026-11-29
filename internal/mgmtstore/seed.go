@@ -651,16 +651,49 @@ func (rp *relPath) postBody(item any) Object {
 // checkLinkItem validates one seed item against the path's POST schema.
 func (e *Engine) checkLinkItem(rp *relPath, item any) error {
 	for _, op := range e.ops {
-		if op.Method != http.MethodPost || op.Template != rp.Template {
+		if op.Method != http.MethodPost || strings.TrimPrefix(op.Template, "/api/v2") != rp.Template {
 			continue
 		}
 		body := bodySchema(op.Op)
 		if body == nil || body.Value == nil {
 			return nil
 		}
-		return body.Value.VisitJSON(rp.postBody(item), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
+		return body.Value.VisitJSON(rp.postBody(rp.seedCheckItem(body.Value, item)), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
 	}
 	return nil
+}
+
+// seedCheckItem returns the item to validate against the POST schema. A seed
+// may leave a defaulted field out, and Export writes a null for one a PATCH
+// removed and the defaulted fields only PATCH accepts (is_enabled). Such a
+// field is checked as its default, which the schema may require, or dropped
+// when the schema lacks it. Every other field is checked as given.
+func (rp *relPath) seedCheckItem(schema *openapi3.Schema, item any) any {
+	obj, ok := item.(map[string]any)
+	if !ok || rp.IDField == "" {
+		return item
+	}
+	props := schema.Properties
+	if !rp.Single {
+		props = nil
+		if arr := schema.Properties[rp.BodyKey]; arr != nil && arr.Value != nil && arr.Value.Items != nil && arr.Value.Items.Value != nil {
+			props = arr.Value.Items.Value.Properties
+		}
+	}
+	out := copyObject(obj)
+	for k, def := range rp.Rel.Defaults {
+		if _, known := props[k]; !known {
+			delete(out, k)
+		} else if out[k] == nil {
+			out[k] = def
+		}
+	}
+	for k, v := range out {
+		if v == nil {
+			delete(out, k)
+		}
+	}
+	return out
 }
 
 // loadLinks links the owner the path names to each seed item. Both ends must
