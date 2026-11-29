@@ -298,3 +298,28 @@ func TestJournalRedactsRejectedArrayBody(t *testing.T) {
 	assert.JSONEq(t, `[{}]`, string(es[0].Body))
 	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(`"s3cret-pw"`))))
 }
+
+// Only JSON and a strict form (every pair a non-empty key, "=", a value)
+// are kept and filtered; everything else is withheld whole.
+func TestRedactStoredBodyStrictForm(t *testing.T) {
+	w := UnparseableBodyPlaceholder
+	cases := []struct{ name, body, want string }{
+		{"bare text", "s3cret-pw", w},
+		{"bare key", "password", w},
+		{"bare then pair", "a&password=x", w},
+		{"empty key", "=x", w},
+		{"empty pair", "a=1&&b=2", w},
+		{"trailing separator", "a=1&", w},
+		{"semicolon", "a=1;password=x", w},
+		{"escaped separator in key", "s3cret%26pw%3Dx=1", w},
+		{"bad escape", "a=%zz", w},
+		{"valid form", "email=a%40x.io&password=x&n=1", "email=a%40x.io&n=1"},
+		{"empty value", "a=&b=2", "a=&b=2"},
+		{"valid json", `{"a":1,"password":"x"}`, `{"a":1}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, string(RedactStoredBody([]byte(tc.body))))
+		})
+	}
+}

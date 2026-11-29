@@ -189,17 +189,30 @@ func RedactStoredBody(body []byte) []byte {
 	return []byte(UnparseableBodyPlaceholder)
 }
 
-// isForm reports whether body is a urlencoded form: only characters a
-// form encoder leaves unescaped, so multipart, free text and cut-off JSON
-// do not pass for one.
+// isForm reports whether body is a strict urlencoded form: only characters
+// a form encoder leaves unescaped, and every "&"-separated pair a non-empty
+// key, "=" and a value, all decoding cleanly, with no separator hidden in a
+// key escape. Bare text, empty pairs, multipart and cut-off JSON do not pass.
 func isForm(body []byte) bool {
 	for _, c := range body {
 		if !strings.ContainsRune("-._~%+=&*", rune(c)) && !isAlnum(c) {
 			return false
 		}
 	}
-	_, err := url.ParseQuery(string(body))
-	return err == nil
+	for _, p := range strings.Split(string(body), "&") {
+		k, v, ok := strings.Cut(p, "=")
+		if !ok || k == "" {
+			return false
+		}
+		dk, err := url.QueryUnescape(k)
+		if err != nil || strings.ContainsAny(dk, "&=") {
+			return false
+		}
+		if _, err := url.QueryUnescape(v); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func isAlnum(c byte) bool {
