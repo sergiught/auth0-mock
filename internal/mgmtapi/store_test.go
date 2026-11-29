@@ -28,6 +28,11 @@ type storeEnv struct {
 
 func newStoreEnv(t *testing.T, withStore bool) *storeEnv {
 	t.Helper()
+	return newStoreEnvLog(t, withStore, zerolog.Nop())
+}
+
+func newStoreEnvLog(t *testing.T, withStore bool, log zerolog.Logger) *storeEnv {
+	t.Helper()
 	s, v := loadSpec(t)
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
 	require.NoError(t, err)
@@ -35,7 +40,7 @@ func newStoreEnv(t *testing.T, withStore bool) *storeEnv {
 	j := journal.New(50)
 	r := chi.NewRouter()
 	r.Use(j.Middleware)
-	opts := MountOpts{Router: r, Spec: s, Validator: v, Store: stubs, Keys: ks, Log: zerolog.Nop(), Strict: true}
+	opts := MountOpts{Router: r, Spec: s, Validator: v, Store: stubs, Keys: ks, Log: log, Strict: true}
 	if withStore {
 		opts.Mgmt = mgmtstore.NewEngine(s, v).NewStore(time.Now)
 	}
@@ -136,4 +141,35 @@ func TestStoreUserCreateMissingConnection(t *testing.T) {
 	w := e.do("POST", "/api/v2/users", `{"email":"a@x.io"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "Payload validation error: 'Missing required property: connection'.", jsonField(t, w.Body.Bytes(), "message"))
+}
+
+// TestStoreRejectedUserWriteHidesPassword guards the write-only password on
+// a write the store handles but validation rejects: the response, the
+// journal entry and the validation log must not carry it.
+func TestStoreRejectedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs).Level(zerolog.DebugLevel))
+	for _, body := range []string{
+		`{"connection":"Username-Password-Authentication","email":123,"password":"s3cret-pw"}`,
+		`{"connection":"Username-Password-Authentication","email":"a@x.io","password":["s3cret-pw"]}`,
+	} {
+		w := e.do("POST", "/api/v2/users", body)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "s3cret-pw")
+	}
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 2)
+	for _, en := range entries {
+		assert.NotContains(t, string(en.Body), "s3cret-pw")
+		assert.Contains(t, string(en.Body), "connection")
+	}
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}
+
+func TestStoreOffKeepsRejectedBodyInJournal(t *testing.T) {
+	e := newStoreEnv(t, false)
+	e.do("POST", "/api/v2/users", `{"connection":"c","email":123,"password":"visible-pw"}`)
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.Contains(t, string(entries[0].Body), "visible-pw")
 }

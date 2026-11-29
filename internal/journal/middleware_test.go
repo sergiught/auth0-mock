@@ -240,3 +240,24 @@ func TestJournalRedactsStoredPassword(t *testing.T) {
 	assert.Equal(t, raw, string(es[1].Body), "unmarked entry keeps the body byte for byte")
 	assert.JSONEq(t, `"email=a%40x.io&x=1"`, string(es[2].Body))
 }
+
+func TestRedactStoredBodyDecodesFormKeys(t *testing.T) {
+	assert.Equal(t, "email=a", string(RedactStoredBody([]byte("%70assword=s3cret&email=a"))))
+	assert.Equal(t, "a=1", string(RedactStoredBody([]byte("pass%77ord=s3cret&a=1"))))
+	assert.Equal(t, "x=1", string(RedactStoredBody([]byte("x=1"))))
+}
+
+func TestJournalRedactsRejectedStoredWrite(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`{"email":1,"password":"p"}`), nil)
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.Equal(t, `{"email":1}`, string(es[0].Body))
+	assert.Equal(t, OutcomeRejected, es[0].Outcome)
+}

@@ -486,7 +486,7 @@ func (s *Store) linkAddObjectsLocked(rp *relPath, params map[string]string, owne
 			return func() { notFoundFor(w, targetType) }
 		}
 		if seen[id] {
-			continue // a repeated id keeps its first entry
+			continue // A repeated id keeps its first entry.
 		}
 		seen[id] = true
 		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
