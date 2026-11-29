@@ -238,9 +238,9 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing realm")
 		return
 	}
-	subject := req.Username
-	if subject == "" {
-		subject = "auth0|" + uuid.NewString()
+	subject, stored, ok := h.passwordSubject(w, req, req.Realm)
+	if !ok {
+		return
 	}
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username,
@@ -265,14 +265,14 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	authTime := h.Keys.Cfg().Now()
-	idExtra := fillProfile(map[string]any{
+	idExtra := fillProfile(withStoredProfile(map[string]any{
 		"email":          subject,
 		"email_verified": true,
 		"name":           subject,
 		"connection":     req.Realm,
 		"azp":            req.ClientID,
 		"auth_time":      authTime.Unix(),
-	}, subject)
+	}, stored), subject)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
@@ -285,6 +285,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	h.recordStoredLogin(r, stored)
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
@@ -579,9 +580,9 @@ func isManagementAudience(audience string) bool {
 }
 
 func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string) {
-	subject := req.Username
-	if subject == "" {
-		subject = "auth0|" + uuid.NewString()
+	subject, stored, ok := h.passwordSubject(w, req, passwordConnection)
+	if !ok {
+		return
 	}
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username,
@@ -601,13 +602,13 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	authTime := h.Keys.Cfg().Now()
-	idExtra := fillProfile(map[string]any{
+	idExtra := fillProfile(withStoredProfile(map[string]any{
 		"email":          subject,
 		"email_verified": true,
 		"name":           subject,
 		"azp":            req.ClientID,
 		"auth_time":      authTime.Unix(),
-	}, subject)
+	}, stored), subject)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
@@ -620,6 +621,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	h.rememberProfile(subject, idExtra)
+	h.recordStoredLogin(r, stored)
 	render.JSON(w, r, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
@@ -680,6 +682,10 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 // Issue returns the refresh token to hand back, called only after the mints
 // succeeded.
 func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string, grant session.Grant, issue func(session.Grant, map[string]any) string) {
+	if exists, blocked := h.Mgmt.StillActive(grant.Subject); exists && blocked {
+		httperr.WriteAuth(w, http.StatusUnauthorized, "unauthorized", "user is blocked")
+		return
+	}
 	// Request values win; an omitted audience/scope falls back to the stored
 	// one when non-empty (not the defaulted aud, which would always shadow it);
 	// otherwise the already-defaulted aud stands.

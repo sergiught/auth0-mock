@@ -109,3 +109,19 @@ func (s *Store) EffectivePermissions(userID, audience, orgID string) []string {
 	}
 	return s.effectivePermissions(userID, audience, orgID)
 }
+
+// StillActive reports whether userID is a stored user and, if so, whether it
+// is blocked. A nil store has no users.
+func (s *Store) StillActive(userID string) (exists, blocked bool) {
+	if s == nil {
+		return false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.colls["/users"]
+	if c == nil || c.objs[userID] == nil {
+		return false, false
+	}
+	blocked, _ = c.objs[userID]["blocked"].(bool)
+	return true, blocked
+}

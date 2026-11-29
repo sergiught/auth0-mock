@@ -1,0 +1,203 @@
+package authapi
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/api"
+	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/spec"
+)
+
+const (
+	storeConn      = "Username-Password-Authentication"
+	wrongPassword  = `{"error":"invalid_grant","error_description":"Wrong email or password."}`
+	blockedMessage = `{"error":"unauthorized","error_description":"user is blocked"}`
+)
+
+type storeFixture struct {
+	r        chi.Router
+	store    *mgmtstore.Store
+	mfa      *mfa.Store
+	sessions *session.Store
+	create   func(body string)
+	serve    func(method, path, body string) *httptest.ResponseRecorder
+}
+
+func newStoreFixture(t *testing.T) *storeFixture {
+	t.Helper()
+	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
+	require.NoError(t, err)
+	v, err := spec.NewValidator(openapi)
+	require.NoError(t, err)
+	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+	require.NoError(t, err)
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore()}
+	f.r = chi.NewRouter()
+	Mount(Deps{
+		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
+		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions,
+	})
+	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		op, err := v.Resolve(method, path)
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		store.Serve(w, httptest.NewRequest(method, path, strings.NewReader(body)), op, []byte(body))
+		return w
+	}
+	f.create = func(body string) {
+		t.Helper()
+		w := f.serve(http.MethodPost, "/api/v2/users", body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	}
+	return f
+}
+
+func (f *storeFixture) grant(grantType, user, password, realm string) *httptest.ResponseRecorder {
+	form := url.Values{
+		"grant_type": {grantType}, "client_id": {"demo"}, "username": {user}, "password": {password},
+		"scope": {"openid offline_access"},
+	}
+	if realm != "" {
+		form.Set("realm", realm)
+	}
+	return postTokenForm(f.r, form)
+}
+
+const realmGrant = "http://auth0.com/oauth/grant-type/password-realm"
+
+func jwtSub(t *testing.T, token string) string {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+	var c struct {
+		Sub string `json:"sub"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &c))
+	return c.Sub
+}
+
+func TestPasswordGrantStoredUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","password":"Sup3r-secret!"}`)
+
+	resp := decodeToken(t, f.grant("password", "Alice@Example.com", "Sup3r-secret!", ""))
+	assert.Equal(t, "auth0|alice", jwtSub(t, resp.AccessToken))
+	assert.Equal(t, "auth0|alice", jwtSub(t, resp.IDToken))
+	g, ok := f.sessions.Refresh(resp.RefreshToken)
+	require.True(t, ok)
+	assert.Equal(t, "auth0|alice", g.Subject)
+
+	w := f.grant("password", "alice@example.com", "wrong", "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.JSONEq(t, wrongPassword, w.Body.String())
+
+	// one success so far: the wrong password did not count
+	w = f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	assert.EqualValues(t, 1, got["logins_count"])
+	assert.NotEmpty(t, got["last_login"])
+	assert.Equal(t, "192.0.2.1", got["last_ip"])
+}
+
+func TestPasswordRealmUsesRealm(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|corp","connection":"Corp","email":"carol@example.com","password":"Sup3r-secret!"}`)
+
+	resp := decodeToken(t, f.grant(realmGrant, "carol@example.com", "Sup3r-secret!", "Corp"))
+	assert.Equal(t, "auth0|corp", jwtSub(t, resp.AccessToken))
+	w := f.grant(realmGrant, "carol@example.com", "wrong", "Corp")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.JSONEq(t, wrongPassword, w.Body.String())
+
+	// other realm and the plain password grant do not see the Corp user
+	other := decodeToken(t, f.grant(realmGrant, "carol@example.com", "anything", "Other"))
+	assert.Equal(t, "carol@example.com", jwtSub(t, other.AccessToken))
+	plain := decodeToken(t, f.grant("password", "carol@example.com", "anything", ""))
+	assert.Equal(t, "carol@example.com", jwtSub(t, plain.AccessToken))
+}
+
+func TestPasswordGrantNoPasswordStored(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|nopw","connection":"` + storeConn + `","email":"nopw@example.com"}`)
+	resp := decodeToken(t, f.grant("password", "nopw@example.com", "whatever", ""))
+	assert.Equal(t, "auth0|nopw", jwtSub(t, resp.AccessToken))
+}
+
+func TestBlockedUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|bad","connection":"` + storeConn + `","email":"bad@example.com","blocked":true}`)
+	for _, w := range []*httptest.ResponseRecorder{
+		f.grant("password", "bad@example.com", "x", ""),
+		f.grant(realmGrant, "bad@example.com", "x", storeConn),
+	} {
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.JSONEq(t, blockedMessage, w.Body.String())
+	}
+}
+
+func TestMFAWithStoredUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|m1","connection":"` + storeConn + `","email":"m1@example.com"}`)
+	f.create(`{"user_id":"auth0|m2","connection":"` + storeConn + `","email":"m2@example.com"}`)
+	yes := true
+	_, err := f.mfa.SetUser("auth0|m1", mfa.UserConfig{Required: &yes})
+	require.NoError(t, err)
+	_, err = f.mfa.SetUser("m2@example.com", mfa.UserConfig{Required: &yes})
+	require.NoError(t, err)
+	for _, login := range []string{"m1@example.com", "m2@example.com"} {
+		for _, w := range []*httptest.ResponseRecorder{
+			f.grant("password", login, "x", ""),
+			f.grant(realmGrant, login, "x", storeConn),
+		} {
+			assert.Equal(t, http.StatusForbidden, w.Code, login)
+			assert.Contains(t, w.Body.String(), "mfa_required", login)
+		}
+	}
+}
+
+func TestRefreshAfterDeleteOrBlock(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|d","connection":"` + storeConn + `","email":"d@example.com"}`)
+	f.create(`{"user_id":"auth0|b","connection":"` + storeConn + `","email":"b@example.com"}`)
+	f.store.OnUserDelete(f.sessions.ForgetSubject)
+
+	del := decodeToken(t, f.grant("password", "d@example.com", "x", ""))
+	blk := decodeToken(t, f.grant("password", "b@example.com", "x", ""))
+	require.NotEmpty(t, del.RefreshToken)
+
+	// a live stored user refreshes fine
+	assert.Equal(t, http.StatusOK, refreshWith(f.r, blk.RefreshToken, nil).Code)
+
+	w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Cd", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	unknown := refreshWith(f.r, del.RefreshToken, nil)
+	require.Equal(t, http.StatusOK, unknown.Code, "an unknown refresh token is accepted leniently")
+	assert.Empty(t, decodeToken(t, unknown).IDToken, "no session: lenient access-token-only answer")
+
+	w = f.serve(http.MethodPatch, "/api/v2/users/auth0%7Cb", `{"blocked":true}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = refreshWith(f.r, blk.RefreshToken, nil)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.JSONEq(t, blockedMessage, w.Body.String())
+}

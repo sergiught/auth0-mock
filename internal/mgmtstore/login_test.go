@@ -90,3 +90,21 @@ func TestEffectivePermissionsNilStore(t *testing.T) {
 	var nilStore *Store
 	assert.Empty(t, nilStore.EffectivePermissions("auth0|a", "", ""))
 }
+
+func TestStillActive(t *testing.T) {
+	s := newTestStore(t)
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c"}`, nil)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"c","blocked":true}`, nil)
+	exists, blocked := s.StillActive("auth0|a")
+	assert.True(t, exists)
+	assert.False(t, blocked)
+	exists, blocked = s.StillActive("auth0|b")
+	assert.True(t, exists)
+	assert.True(t, blocked)
+	exists, blocked = s.StillActive("auth0|none")
+	assert.False(t, exists)
+	assert.False(t, blocked)
+	var nilStore *Store
+	exists, _ = nilStore.StillActive("auth0|a")
+	assert.False(t, exists)
+}

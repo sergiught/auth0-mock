@@ -1,8 +1,13 @@
 package authapi
 
 import (
+	"maps"
+	"net"
 	"net/http"
 
+	"github.com/google/uuid"
+
+	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 )
 
@@ -22,4 +27,47 @@ func (h *TokenHandler) storedLogin(connection, login, password string) (u mgmtst
 		return u, true, &authFailure{http.StatusUnauthorized, "unauthorized", "user is blocked"}
 	}
 	return u, true, nil
+}
+
+// passwordConnection is the connection the password grant authenticates
+// against; password-realm names its own.
+const passwordConnection = "Username-Password-Authentication"
+
+// passwordSubject returns the subject of a password or password-realm login:
+// the stored user's id when the login names one, else the typed name, else a
+// fresh one. It writes the failure and returns ok false when the login must be
+// refused.
+func (h *TokenHandler) passwordSubject(w http.ResponseWriter, req *tokenRequest, connection string) (subject string, stored *mgmtstore.LoginUser, ok bool) {
+	u, found, failure := h.storedLogin(connection, req.Username, req.Password)
+	if failure != nil {
+		httperr.WriteAuth(w, failure.status, failure.code, failure.desc)
+		return "", nil, false
+	}
+	switch {
+	case found:
+		return u.UserID, &u, true
+	case req.Username != "":
+		return req.Username, nil, true
+	}
+	return "auth0|" + uuid.NewString(), nil, true
+}
+
+// withStoredProfile lays the stored user's profile claims over extra.
+func withStoredProfile(extra map[string]any, u *mgmtstore.LoginUser) map[string]any {
+	if u != nil {
+		maps.Copy(extra, u.Profile)
+	}
+	return extra
+}
+
+// recordStoredLogin counts a successful login of the stored user u, if any.
+func (h *TokenHandler) recordStoredLogin(r *http.Request, u *mgmtstore.LoginUser) {
+	if u == nil {
+		return
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	h.Mgmt.RecordLogin(u.UserID, ip)
 }
