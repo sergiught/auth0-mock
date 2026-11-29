@@ -589,3 +589,75 @@ func TestPermissionPairsWithSeparatorsDoNotCollide(t *testing.T) {
 	e, _, _ := loadShared(t)
 	require.NoError(t, e.NewStore(fixedNow).Load(data))
 }
+
+// reloadExport exports h's store, loads the result into a fresh store and
+// returns it, failing the test when the export does not reload or does not
+// export the same again.
+func (h *harness) reloadExport() *Store {
+	h.t.Helper()
+	exported, err := json.Marshal(h.s.Export())
+	require.NoError(h.t, err)
+	var data map[string]json.RawMessage
+	require.NoError(h.t, json.Unmarshal(exported, &data))
+	e, _, _ := loadShared(h.t)
+	s2 := e.NewStore(fixedNow)
+	require.NoError(h.t, s2.Load(data))
+	again, err := json.Marshal(s2.Export())
+	require.NoError(h.t, err)
+	assert.JSONEq(h.t, string(exported), string(again))
+	return s2
+}
+
+// The /connections alias stores fields /enabled_connections' POST lacks;
+// they must export and reload.
+func TestOrgConnectionAliasFieldsSurviveExportReload(t *testing.T) {
+	h := newHarness(t)
+	o, c := h.mkOrg("acme"), h.mkConn("db")
+	base := "/api/v2/organizations/" + o
+	code, _, body := h.do("POST", base+"/connections", "", `{"connection_id":"`+c+`","organization_connection_name":"acme-db","organization_access_level":"full"}`)
+	require.Equal(t, 201, code, string(body))
+	code, _, body = h.do("PATCH", base+"/connections/"+c, "", `{"organization_member_access_level":"readonly"}`)
+	require.Equal(t, 200, code, string(body))
+	h.reloadExport()
+}
+
+// Every relation, written through every path with the richest body its
+// routes accept, exports to a seed that loads and exports the same again.
+func TestEveryRelationRoundTripsItsRichestBody(t *testing.T) {
+	h := newHarness(t)
+	u1, u2 := h.mkUser("auth0|a"), h.mkUser("auth0|b")
+	r1, r2 := h.mkRole("one"), h.mkRole("two")
+	o := h.mkOrg("acme")
+	c1, c2 := h.mkConn("db"), h.mkConn("db2")
+	cl := h.mkClient("app")
+	org := "/api/v2/organizations/" + o
+	must := func(method, path, body string) {
+		t.Helper()
+		code, _, raw := h.do(method, path, "", body)
+		require.Less(t, code, 300, "%s %s: %s", method, path, raw)
+	}
+	must("POST", "/api/v2/users/"+u1+"/roles", `{"roles":["`+r1+`"]}`)
+	must("POST", "/api/v2/roles/"+r2+"/users", `{"users":["`+u2+`"]}`)
+	h.addPerms("/api/v2/roles/"+r1+"/permissions", "read:x", "write:x")
+	h.addPerms("/api/v2/users/"+u1+"/permissions", "read:x")
+	must("POST", org+"/members", `{"members":["`+u1+`"]}`)
+	must("POST", org+"/members/"+u1+"/roles", `{"roles":["`+r1+`"]}`)
+	rich := `"assign_membership_on_login":true,"is_signup_enabled":true,"show_as_button":false,"organization_connection_name":"n","organization_access_level":"limited","organization_member_access_level":"full"`
+	must("POST", org+"/enabled_connections", `{"connection_id":"`+c1+`","assign_membership_on_login":true,"is_signup_enabled":true,"show_as_button":false}`)
+	must("PATCH", org+"/enabled_connections/"+c1, `{"is_enabled":false,"organization_connection_name":"p","organization_access_level":"readonly","organization_member_access_level":"none"}`)
+	must("POST", org+"/connections", `{"connection_id":"`+c2+`",`+rich+`,"is_enabled":false}`)
+	must("POST", org+"/clients", `{"clients":[{"client_id":"`+cl+`","use_for_member_access":true}]}`)
+	must("PATCH", org+"/clients/"+cl, `{"use_for_member_access":false}`)
+
+	rels, _ := h.s.Export()[relationsKey].(map[string]any)
+	seen := map[string]bool{}
+	for k := range rels {
+		if rp, _, ok := h.s.engine.relPathAt("/" + k); ok {
+			seen[rp.Rel.Name] = true
+		}
+	}
+	for _, rel := range relations {
+		assert.True(t, seen[rel.Name], "relation %s exported nothing", rel.Name)
+	}
+	h.reloadExport()
+}

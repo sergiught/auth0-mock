@@ -650,6 +650,9 @@ func (rp *relPath) postBody(item any) Object {
 
 // checkLinkItem validates one seed item against the path's POST schema.
 func (e *Engine) checkLinkItem(rp *relPath, item any) error {
+	if rp.IDField != "" {
+		return e.checkLinkObject(rp, item)
+	}
 	for _, op := range e.ops {
 		if op.Method != http.MethodPost || strings.TrimPrefix(op.Template, "/api/v2") != rp.Template {
 			continue
@@ -658,42 +661,89 @@ func (e *Engine) checkLinkItem(rp *relPath, item any) error {
 		if body == nil || body.Value == nil {
 			return nil
 		}
-		return body.Value.VisitJSON(rp.postBody(rp.seedCheckItem(body.Value, item)), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
+		return body.Value.VisitJSON(rp.postBody(item), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
 	}
 	return nil
 }
 
-// seedCheckItem returns the item to validate against the POST schema. A seed
-// may leave a defaulted field out, and Export writes a null for one a PATCH
-// removed and the defaulted fields only PATCH accepts (is_enabled). Such a
-// field is checked as its default, which the schema may require, or dropped
-// when the schema lacks it. Every other field is checked as given.
-func (rp *relPath) seedCheckItem(schema *openapi3.Schema, item any) any {
-	obj, ok := item.(map[string]any)
-	if !ok || rp.IDField == "" {
-		return item
-	}
-	props := schema.Properties
-	if !rp.Single {
-		props = nil
-		if arr := schema.Properties[rp.BodyKey]; arr != nil && arr.Value != nil && arr.Value.Items != nil && arr.Value.Items.Value != nil {
-			props = arr.Value.Items.Value.Properties
-		}
-	}
-	out := copyObject(obj)
-	for k, def := range rp.Rel.Defaults {
-		if _, known := props[k]; !known {
-			delete(out, k)
-		} else if out[k] == nil {
-			out[k] = def
-		}
-	}
-	for k, v := range out {
-		if v == nil {
-			delete(out, k)
+// linkFieldSchemas returns, per field name, the schemas of that field in the
+// POST and PATCH bodies of every path that writes rel's links: the aliases of
+// a relation can each take fields the others lack, and the store holds the
+// union.
+func (e *Engine) linkFieldSchemas(rel *relation) map[string][]*openapi3.SchemaRef {
+	out := map[string][]*openapi3.SchemaRef{}
+	for i := range rel.Paths {
+		rp := &rel.Paths[i]
+		patch := rp.Template + "/{" + rp.ItemParam + "}"
+		for _, op := range e.ops {
+			tmpl := strings.TrimPrefix(op.Template, "/api/v2")
+			isPost := op.Method == http.MethodPost && tmpl == rp.Template
+			isPatch := op.Method == http.MethodPatch && rp.ItemParam != "" && tmpl == patch
+			if !isPost && !isPatch {
+				continue
+			}
+			body := bodySchema(op.Op)
+			if body == nil || body.Value == nil {
+				continue
+			}
+			props := body.Value.Properties
+			if isPost && !rp.Single {
+				props = itemProps(body.Value.Properties[rp.BodyKey])
+			}
+			for k, ref := range props {
+				out[k] = append(out[k], ref)
+			}
 		}
 	}
 	return out
+}
+
+// itemProps returns the properties of the objects in an array property.
+func itemProps(arr *openapi3.SchemaRef) openapi3.Schemas {
+	if arr == nil || arr.Value == nil || arr.Value.Items == nil || arr.Value.Items.Value == nil {
+		return nil
+	}
+	return arr.Value.Items.Value.Properties
+}
+
+// checkLinkObject validates one seed link object of an IDField relation field
+// by field, against the union of schemas linkFieldSchemas holds. A null is
+// accepted (Export writes one for a defaulted field a PATCH removed), as is a
+// defaulted field no schema describes.
+func (e *Engine) checkLinkObject(rp *relPath, item any) error {
+	obj, ok := item.(map[string]any)
+	if !ok {
+		return errors.New("must be an object")
+	}
+	if id, _ := obj[rp.IDField].(string); id == "" {
+		return fmt.Errorf("property %q is missing", rp.IDField)
+	}
+	schemas := e.linkFieldSchemas(rp.Rel)
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
+		v := obj[k]
+		refs := schemas[k]
+		_, defaulted := rp.Rel.Defaults[k]
+		switch {
+		case len(refs) == 0 && defaulted, v == nil && k != rp.IDField:
+			continue
+		case len(refs) == 0:
+			return fmt.Errorf("property %q is unsupported", k)
+		}
+		var err error
+		for _, ref := range refs {
+			if ref.Value == nil {
+				err = nil
+				break
+			}
+			if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("property %q: %w", k, err)
+		}
+	}
+	return nil
 }
 
 // loadLinks links the owner the path names to each seed item. Both ends must
