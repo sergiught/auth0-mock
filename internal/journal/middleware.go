@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,6 +21,16 @@ import (
 const apiPrefix = "/api/v2/"
 
 type slotKey struct{}
+
+type storedKey struct{}
+
+// TrackStored returns a context that MarkStored also flags, and a func that
+// reports whether it did. It lets a layer outside the journal (the DEBUG
+// dump) learn that the store served a request even when the journal is off.
+func TrackStored(ctx context.Context) (context.Context, func() bool) {
+	flag := &atomic.Bool{}
+	return context.WithValue(ctx, storedKey{}, flag), flag.Load
+}
 
 // slot carries the handler's verdict to the middleware.
 type slot struct {
@@ -43,6 +54,9 @@ func MarkMatched(ctx context.Context, expectationID string) {
 // MarkStored records that the in-memory Management API store served the
 // call. It is a no-op when ctx has no journal slot.
 func MarkStored(ctx context.Context) {
+	if f, ok := ctx.Value(storedKey{}).(*atomic.Bool); ok {
+		f.Store(true)
+	}
 	if s, ok := ctx.Value(slotKey{}).(*slot); ok {
 		s.mu.Lock()
 		s.outcome, s.stored = OutcomeStored, true

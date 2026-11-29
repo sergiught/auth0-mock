@@ -11,6 +11,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/internal/journal"
 )
 
 func TestRecovery_TurnsPanicInto500(t *testing.T) {
@@ -520,4 +522,27 @@ func TestFlatHeaders_RedactsAndSorts(t *testing.T) {
 	assert.Contains(t, out, "session=…<redacted>")
 	assert.NotContains(t, out, "1234567890abcdef")
 	assert.NotContains(t, out, "topsecret")
+}
+
+// TestDebugDump_RedactsStoredPassword guards the write-only password: a
+// request the Management API store served must not leave its password in
+// the DEBUG body block, matching what the journal records.
+func TestDebugDump_RedactsStoredPassword(t *testing.T) {
+	var sb strings.Builder
+	var bodyBuf bytes.Buffer
+	log := zerolog.New(&sb)
+
+	h := DebugDump(log, &bodyBuf)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		journal.MarkStored(r.Context())
+		w.WriteHeader(http.StatusCreated)
+	}))
+
+	req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(`{"email":"a@x.io","password":"s3cret-pw"}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.NotContains(t, bodyBuf.String(), "s3cret-pw")
+	assert.NotContains(t, sb.String(), "s3cret-pw")
+	assert.Contains(t, bodyBuf.String(), "a@x.io")
+	assert.Contains(t, sb.String(), `"message":"→ POST /api/v2/users"`)
 }
