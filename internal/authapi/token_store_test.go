@@ -3,6 +3,7 @@ package authapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/middleware"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -48,18 +50,28 @@ func newStoreFixture(t *testing.T) *storeFixture { return newStoreFixtureStrict(
 
 func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 	t.Helper()
+	return newStoreFixtureLogged(t, strict, zerolog.Nop(), nil)
+}
+
+// newStoreFixtureLogged is newStoreFixtureStrict with a real logger, and, when
+// dump is set, the debug request dump in front of every route.
+func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump io.Writer) *storeFixture {
+	t.Helper()
 	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
 	require.NoError(t, err)
 	v, err := spec.NewValidator(openapi)
 	require.NoError(t, err)
-	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
+	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	require.NoError(t, err)
 	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
 	f.r = chi.NewRouter()
+	if dump != nil {
+		f.r.Use(middleware.DebugDump(log, dump))
+	}
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
-		Log: zerolog.Nop(), Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
+		Log: log, Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
 		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {

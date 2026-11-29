@@ -583,6 +583,10 @@ var sensitiveBodyFields = []string{
 	"client_secret", "password", "code_verifier", "client_assertion",
 	"device_code",
 	"token", // /oauth/revoke carries a refresh token under this name.
+	// MFA codes and enrollment material: a typed or issued second factor is
+	// as good as a password for the challenge it answers.
+	"otp", "recovery_code", "binding_code", "oob_code", "subject_token",
+	"secret", "barcode_uri", "recovery_codes",
 }
 
 // isSensitiveField reports whether name is one of sensitiveBodyFields.
@@ -606,7 +610,7 @@ var formPairRE = regexp.MustCompile(`(^|&)([^=&]+)=([^&]+)`)
 // redactJSON redacts the value of every JSON pair whose key, after
 // decoding escapes like `\u006b`, is a sensitive field.
 func redactJSON(b []byte) []byte {
-	return jsonPairRE.ReplaceAllFunc(b, func(m []byte) []byte {
+	b = jsonPairRE.ReplaceAllFunc(b, func(m []byte) []byte {
 		sub := jsonPairRE.FindSubmatch(m)
 		key, err := strconv.Unquote(`"` + string(sub[1]) + `"`)
 		if err != nil || !isSensitiveField(key) {
@@ -614,6 +618,46 @@ func redactJSON(b []byte) []byte {
 		}
 		return []byte(`"` + string(sub[1]) + `"` + string(sub[2]) + `"<redacted>"`)
 	})
+	return redactJSONNonString(b)
+}
+
+// jsonOtherKeyRE matches a JSON key whose value is not a string (an array,
+// object, number, boolean or null), capturing where the value starts.
+var jsonOtherKeyRE = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"\s*:\s*([\[{\-0-9tfn])`)
+
+// redactJSONNonString redacts a sensitive key's non-string value (a password
+// sent as an array or number is as secret as a string one). The value runs to
+// its closing bracket; a body cut off mid-value is redacted to its end.
+func redactJSONNonString(b []byte) []byte {
+	var out []byte
+	pos := 0
+	for pos < len(b) {
+		loc := jsonOtherKeyRE.FindSubmatchIndex(b[pos:])
+		if loc == nil {
+			break
+		}
+		start := pos + loc[4]
+		key, err := strconv.Unquote(`"` + string(b[pos+loc[2]:pos+loc[3]]) + `"`)
+		if err != nil || !isSensitiveField(key) {
+			// Keep scanning inside the value: it may hold sensitive keys.
+			out = append(out, b[pos:start]...)
+			pos = start
+			continue
+		}
+		end := len(b)
+		var raw json.RawMessage
+		dec := json.NewDecoder(bytes.NewReader(b[start:]))
+		if dec.Decode(&raw) == nil {
+			end = start + int(dec.InputOffset())
+		}
+		out = append(out, b[pos:start]...)
+		out = append(out, `"<redacted>"`...)
+		pos = end
+	}
+	if out == nil {
+		return b
+	}
+	return append(out, b[pos:]...)
 }
 
 // redactForm redacts the value of every form pair whose key, after

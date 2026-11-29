@@ -21,6 +21,9 @@ import (
 // been deleted. A grant issued before the user was created is held to the same
 // checks as any other.
 func (h *TokenHandler) refuseRetained(w http.ResponseWriter, subject string, stored bool, orgID string) bool {
+	if h == nil {
+		return false
+	}
 	if exists, _ := h.Mgmt.StillActive(subject); exists {
 		stored = true
 	}
