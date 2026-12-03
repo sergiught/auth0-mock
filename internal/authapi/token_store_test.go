@@ -218,6 +218,44 @@ func TestMFAWithStoredUser(t *testing.T) {
 	}
 }
 
+func TestMFAFollowsStoredUserAcrossLoginNames(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|m3","connection":"` + storeConn + `","email":"m3@example.com","username":"m3user"}`)
+	f.create(`{"user_id":"auth0|m4","connection":"` + storeConn + `","email":"m4@example.com","username":"m4user"}`)
+	f.create(`{"user_id":"auth0|m5","connection":"` + storeConn + `","email":"m5@example.com","username":"m5user"}`)
+	yes := true
+	for _, key := range []string{"m3@example.com", "m4user", "M5@EXAMPLE.COM"} {
+		_, err := f.mfa.SetUser(key, mfa.UserConfig{Required: &yes})
+		require.NoError(t, err)
+	}
+	for _, login := range []string{"m3user", "M3@Example.com", " m3@example.com ", "m4@example.com", "M4USER", "m5@example.com", "m5user"} {
+		for _, w := range []*httptest.ResponseRecorder{
+			f.grant("password", login, "x", ""),
+			f.grant(realmGrant, login, "x", storeConn),
+		} {
+			assert.Equal(t, http.StatusForbidden, w.Code, login)
+			assert.Contains(t, w.Body.String(), "mfa_required", login)
+		}
+	}
+}
+
+func TestMFAOptOutFollowsStoredUserAcrossLoginNames(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|m6","connection":"` + storeConn + `","email":"m6@example.com","username":"m6user"}`)
+	no := false
+	_, err := f.mfa.SetUser("m6@example.com", mfa.UserConfig{Required: &no})
+	require.NoError(t, err)
+	f.mfa.SetRequired(true)
+	for _, login := range []string{"m6user", "M6@EXAMPLE.COM"} {
+		for _, w := range []*httptest.ResponseRecorder{
+			f.grant("password", login, "x", ""),
+			f.grant(realmGrant, login, "x", storeConn),
+		} {
+			assert.Equal(t, http.StatusOK, w.Code, login+": "+w.Body.String())
+		}
+	}
+}
+
 func TestRefreshAfterDeleteOrBlock(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(`{"user_id":"auth0|d","connection":"` + storeConn + `","email":"d@example.com"}`)

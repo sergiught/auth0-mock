@@ -129,7 +129,7 @@ A user created through the API or the seed file needs that `connection` (the Man
 ### What a stored user changes
 
 - **Password.** If the user has a `password`, the login must send exactly that. If not, any password works.
-- **`sub`.** The tokens carry the stored `user_id`, even when the user has no password. The MFA lookup tries the `user_id` first and then the login name.
+- **`sub`.** The tokens carry the stored `user_id`, even when the user has no password. The MFA lookup tries the `user_id` first, then the login name as sent, then the user's `email` and `username` ignoring case and surrounding space. So a per-user MFA setting applies whichever of those names the user logs in with.
 - **Profile.** The ID token and `/userinfo` take `email`, `email_verified`, `name`, `nickname`, `picture` and `updated_at` from the stored user. A [claims overlay and claim mappings](/auth0-mock/guides/login-flows/) still apply on top, on the access token and `/userinfo` (not the ID token).
 - **Counters.** Each successful login adds one to `logins_count` and sets `last_login` to the mock's clock and `last_ip` to the caller's address.
 - **`permissions`.** The claim replaces the list you set with [`/admin0/permissions`](/auth0-mock/reference/whats-mocked/) for that audience. It holds the user's direct permissions plus the permissions of the user's roles for that audience. When the login names a stored organization, it also holds the permissions of the user's roles in that organization. An empty list leaves the claim out. Roles themselves never go in a token.

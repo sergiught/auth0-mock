@@ -80,6 +80,14 @@ func storedID(u *mgmtstore.LoginUser) string {
 	return u.UserID
 }
 
+// storedLogins is the names u logs in with, or nil when u is nil.
+func storedLogins(u *mgmtstore.LoginUser) []string {
+	if u == nil {
+		return nil
+	}
+	return u.Logins
+}
+
 // withStoredProfile lays the stored user's profile claims over extra.
 func withStoredProfile(extra map[string]any, u *mgmtstore.LoginUser) map[string]any {
 	if u != nil {

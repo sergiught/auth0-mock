@@ -13,7 +13,10 @@ type LoginUser struct {
 	UserID string
 	// Profile holds the claims the user supplies: email, email_verified,
 	// name, nickname, picture and updated_at, only those present.
-	Profile     map[string]any
+	Profile map[string]any
+	// Logins holds the names the user logs in with: email, then username,
+	// trimmed, only those present.
+	Logins      []string
 	HasPassword bool
 	Blocked     bool
 	// Gen is the user's generation, read in the same critical section as the
@@ -99,6 +102,11 @@ func (s *Store) loginUser(id string, o Object) LoginUser {
 	for _, k := range loginProfileKeys {
 		if v, ok := o[k]; ok {
 			u.Profile[k] = deepCopy(v)
+		}
+	}
+	for _, k := range []string{"email", "username"} {
+		if v, _ := o[k].(string); strings.TrimSpace(v) != "" {
+			u.Logins = append(u.Logins, strings.TrimSpace(v))
 		}
 	}
 	_, u.HasPassword = s.secrets[id]

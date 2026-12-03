@@ -46,7 +46,10 @@ type Context struct {
 	Subject  string
 	// Login is the username the grant received; empty when none.
 	Login string
-	Realm string // Empty for plain password grant.
+	// Logins are the names a stored user logs in with, whatever name the
+	// grant received. Lookup matches them ignoring case and surrounding space.
+	Logins []string
+	Realm  string // Empty for plain password grant.
 	// Profile, when set, is the id_token profile to use after step-up instead
 	// of one derived from Subject.
 	Profile map[string]any
