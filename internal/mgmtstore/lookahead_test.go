@@ -157,13 +157,14 @@ func TestIDFormatsCoverPatternedIDs(t *testing.T) {
 	}
 }
 
-// TestSeededVariationTakesItsFlagID loads a variation under a seeded flag and
-// checks it carries the flag's id, also after an export and reload.
+// TestSeededVariationTakesItsFlagID loads a variation under a seeded flag,
+// with another flag's id in its body, and checks it carries the id of the
+// flag it is seeded under, also after an export and reload.
 func TestSeededVariationTakesItsFlagID(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.s.Load(raw(t, `{
 	  "experimentation/feature-flags": [{"id": "flg_seed", "name": "seeded", "parameters": {"p": {"type": "boolean", "value": true}}}],
-	  "experimentation/feature-flags/flg_seed/variations": [{"id": "var_seed", "name": "variant", "overrides": {}}]
+	  "experimentation/feature-flags/flg_seed/variations": [{"id": "var_seed", "name": "variant", "overrides": {}, "feature_flag_id": "flg_other"}]
 	}`)))
 	code, got, raw := h.do("GET", "/api/v2/experimentation/feature-flags/flg_seed/variations/var_seed", "", "")
 	require.Equal(t, 200, code, string(raw))

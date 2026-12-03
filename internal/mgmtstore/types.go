@@ -247,10 +247,11 @@ var mainTypes = map[string]*mainType{
 	},
 	"/experimentation/feature-flags/{id}/variations": {
 		newID: idFormats[`^var_[A-HJ-NP-Za-km-z1-9]+$`].generate,
-		// A variation belongs to the flag it is created under.
+		// A variation belongs to the flag it is created under, whatever
+		// feature_flag_id a seed or request body gives.
 		defaults: func(obj Object, c createCtx) {
 			if id, ok := c.parent["id"].(string); ok {
-				setDefaults(obj, Object{"feature_flag_id": id})
+				obj["feature_flag_id"] = id
 			}
 		},
 		notFoundMsg:  resourceNotFoundMsg,
