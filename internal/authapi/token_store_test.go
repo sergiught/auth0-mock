@@ -256,6 +256,32 @@ func TestMFAOptOutFollowsStoredUserAcrossLoginNames(t *testing.T) {
 	}
 }
 
+func TestAuthenticatorsFollowStoredUserAcrossLoginNames(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(`{"user_id":"auth0|m7","connection":"` + storeConn + `","email":"m7@example.com","username":"m7user"}`)
+	_, err := f.mfa.SetUser("M7@Example.com", mfa.UserConfig{Authenticators: []mfa.AuthenticatorConfig{{Type: mfa.TypeOTP}}})
+	require.NoError(t, err)
+	token := func(scope string) string {
+		tok, err := f.keys.Mint(jwks.MintOpts{
+			Issuer: "https://mock/", Subject: "auth0|m7", Scope: scope, TTL: time.Hour,
+			Audience: []string{"https://mock/mfa/"},
+		})
+		require.NoError(t, err)
+		return tok
+	}
+
+	got := decodeList(t, authenticatorsReq(f.r, http.MethodGet, "/mfa/authenticators", token("read:authenticators")))
+	require.Len(t, got, 1)
+	id, _ := got[0]["id"].(string)
+	require.NotEmpty(t, id)
+
+	w := authenticatorsReq(f.r, http.MethodDelete, "/mfa/authenticators/"+url.PathEscape(id), token("remove:authenticators"))
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	cfg, ok := f.mfa.GetUser("M7@Example.com")
+	require.True(t, ok)
+	assert.Empty(t, cfg.Authenticators)
+}
+
 func TestRefreshAfterDeleteOrBlock(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(`{"user_id":"auth0|d","connection":"` + storeConn + `","email":"d@example.com"}`)

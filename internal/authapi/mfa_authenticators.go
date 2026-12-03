@@ -69,7 +69,7 @@ func (h *MFAAuthenticatorsHandler) resolveUser(r *http.Request, scope string, al
 	if status, code, text := h.Token.userRefusal(claims.Subject, ""); status != 0 {
 		return "", cfg, false, &authFailure{status, code, text}
 	}
-	key, cfg, found = h.MFA.Lookup(mfa.Context{Subject: claims.Subject})
+	key, cfg, found = h.MFA.Lookup(mfa.Context{Subject: claims.Subject, Logins: h.Token.storedLoginsOf(claims.Subject)})
 	return key, cfg, found, nil
 }
 

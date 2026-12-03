@@ -88,6 +88,19 @@ func storedLogins(u *mgmtstore.LoginUser) []string {
 	return u.Logins
 }
 
+// storedLoginsOf is the names the stored user userID logs in with, or nil
+// when there is no such user.
+func (h *TokenHandler) storedLoginsOf(userID string) []string {
+	if h == nil {
+		return nil
+	}
+	u, ok := h.Mgmt.LoginUserByID(userID)
+	if !ok {
+		return nil
+	}
+	return u.Logins
+}
+
 // withStoredProfile lays the stored user's profile claims over extra.
 func withStoredProfile(extra map[string]any, u *mgmtstore.LoginUser) map[string]any {
 	if u != nil {
