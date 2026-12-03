@@ -341,7 +341,7 @@ func (s *Store) serveLinkList(w http.ResponseWriter, r *http.Request, op spec.Op
 	if rp.Target != "" && rp.IDField == "" {
 		proj, _, _ = s.engine.schemas(rp.Target)
 	}
-	writeJSON(w, status, schema, projectPage(page, itemSchema, proj))
+	writeJSON(w, status, schema, applyFields(projectPage(page, itemSchema, proj), selectFields(op, r.URL.Query())))
 }
 
 // hasObject reports whether coll holds id.

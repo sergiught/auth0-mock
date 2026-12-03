@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -59,15 +60,13 @@ type Store struct {
 	links map[string][]link
 	// Callbacks of OnUserDelete are held here, run outside mu for each user removed.
 	onUserDelete []func(userID string, gen uint64)
+	// Log receives the store's debug lines and the seed entries Load skips;
+	// Nop unless WithLogger sets it.
+	log zerolog.Logger
 	// Seeded holds organizations' enabled_connections a seed carries, linked
 	// once every connection is loaded. Used only while loading.
 	seeded []seededConns
-	// Log reports seed entries Load skips. The zero Logger is silent.
-	log zerolog.Logger
 }
-
-// WithLogger sets where the store logs, including the seed entries Load skips.
-func (s *Store) WithLogger(l zerolog.Logger) *Store { s.log = l; return s }
 
 // seededConns is one seed organization's enabled_connections.
 type seededConns struct {
@@ -86,7 +85,15 @@ func (e *Engine) NewStore(now func() time.Time) *Store {
 		secrets:  map[string]string{},
 		gens:     map[string]uint64{},
 		links:    map[string][]link{},
+		log:      zerolog.Nop(),
 	}
+}
+
+// WithLogger sets the logger for the store's debug lines and returns s. Call
+// it before the store serves requests.
+func (s *Store) WithLogger(l zerolog.Logger) *Store {
+	s.log = l
+	return s
 }
 
 // Clear drops everything the store holds.
@@ -273,9 +280,34 @@ func (s *Store) list(coll string) []Object {
 	return out
 }
 
+// findAll returns deep copies, in insertion order, of the collection's objects
+// whose string field equals want, ignoring case.
+func (s *Store) findAll(coll, field, want string) []Object {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Object{}
+	c := s.colls[coll]
+	if c == nil {
+		return out
+	}
+	for _, id := range c.order {
+		if v, ok := c.objs[id][field].(string); ok && strings.EqualFold(v, want) {
+			out = append(out, copyObject(c.objs[id]))
+		}
+	}
+	return out
+}
+
 // listWindow returns the collection's size and deep copies of only the items
 // win picks for that size, in insertion order.
 func (s *Store) listWindow(coll string, win func(n int) (start, end int)) (int, []Object) {
+	return s.listMatching(coll, nil, nil, win)
+}
+
+// listMatching returns how many of the collection's objects m accepts and deep
+// copies of only the window win picks from them. A nil m accepts everything; a
+// nil less keeps insertion order, otherwise the sort is stable.
+func (s *Store) listMatching(coll string, m matcher, less func(a, b Object) bool, win func(n int) (start, end int)) (int, []Object) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.colls[coll]
@@ -283,12 +315,25 @@ func (s *Store) listWindow(coll string, win func(n int) (start, end int)) (int, 
 		start, end := win(0)
 		return 0, make([]Object, 0, end-start)
 	}
-	start, end := win(len(c.order))
+	hits := c.order
+	if m != nil {
+		hits = make([]string, 0, len(c.order))
+		for _, id := range c.order {
+			if m(c.objs[id]) {
+				hits = append(hits, id)
+			}
+		}
+	}
+	if less != nil {
+		hits = append([]string(nil), hits...)
+		sort.SliceStable(hits, func(i, j int) bool { return less(c.objs[hits[i]], c.objs[hits[j]]) })
+	}
+	start, end := win(len(hits))
 	out := make([]Object, 0, end-start)
-	for _, id := range c.order[start:end] {
+	for _, id := range hits[start:end] {
 		out = append(out, copyObject(c.objs[id]))
 	}
-	return len(c.order), out
+	return len(hits), out
 }
 
 // patchKey applies one PATCH key to o. A key in mergeKeys whose old and new

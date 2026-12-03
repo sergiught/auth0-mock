@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -410,8 +411,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		notFound(w)
 		return
 	}
-	if route.Link != nil {
-		s.serveLink(w, r, op, route, params, body)
+	if s.serveOffCollection(w, r, op, route, params, body) {
 		return
 	}
 	mt, _ := s.engine.mainTypeFor(route.Collection)
@@ -437,7 +437,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 
 	switch route.Kind {
 	case KindList:
-		s.serveList(w, r, op, coll, status, schema, req)
+		s.serveList(w, r, route, op, coll, status, schema, req)
 	case KindCreate:
 		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj, secret)
 	case KindRead:
@@ -446,7 +446,11 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 			notFoundFor(w, mt)
 			return
 		}
-		writeJSON(w, status, schema, project(o, schema, req))
+		out := project(o, schema, req)
+		if sel := selectFields(op, r.URL.Query()); sel != nil {
+			out = sel(out)
+		}
+		writeJSON(w, status, schema, out)
 	case KindMerge, KindReplace:
 		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, secret, updateStamp(read, resp))
 	case KindDelete:
@@ -458,20 +462,106 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
 	default:
-		s.serveSettings(w, route, coll, parent, status, schema, req, obj)
+		s.serveSettings(w, route, coll, parent, status, schema, req, obj, selectFields(op, r.URL.Query()))
 	}
 }
 
-func (s *Store) serveList(w http.ResponseWriter, r *http.Request, op spec.Operation, coll string, status int, schema, req *openapi3.SchemaRef) {
+// serveOffCollection answers relation and lookup routes, which are not plain
+// collection operations; it reports whether route was one of them.
+func (s *Store) serveOffCollection(w http.ResponseWriter, r *http.Request, op spec.Operation, route Route, params map[string]string, body []byte) bool {
+	switch {
+	case route.Lookup != nil:
+		s.serveLookup(w, r, op, route, params)
+	case route.Link != nil:
+		s.serveLink(w, r, op, route, params, body)
+	default:
+		return false
+	}
+	return true
+}
+
+// serveLookup answers a lookup route: the stored objects whose field equals the
+// request's parameter, as a list or as one object (404 when none).
+func (s *Store) serveLookup(w http.ResponseWriter, r *http.Request, op spec.Operation, route Route, params map[string]string) {
+	l := route.Lookup
+	want := r.URL.Query().Get(l.Param)
+	if !l.List {
+		want = params[l.Param]
+	}
+	hits := s.findAll(l.Collection, l.Field, want)
+	status, schema := successResponse(op.Op)
+	req, _, _ := s.engine.schemas(l.Collection)
+	sel := selectFields(op, r.URL.Query())
+	if l.List {
+		var itemSchema *openapi3.SchemaRef
+		if schema != nil && schema.Value != nil {
+			itemSchema = schema.Value.Items
+		}
+		writeJSON(w, status, schema, applyFields(projectAll(hits, itemSchema, req), sel))
+		return
+	}
+	if len(hits) == 0 {
+		mt, _ := s.engine.mainTypeFor(l.Collection)
+		notFoundFor(w, mt)
+		return
+	}
+	out := project(hits[0], schema, req)
+	if sel != nil {
+		out = sel(out)
+	}
+	writeJSON(w, status, schema, out)
+}
+
+func (s *Store) serveList(w http.ResponseWriter, r *http.Request, route Route, op spec.Operation, coll string, status int, schema, req *openapi3.SchemaRef) {
 	shape := listShapeOf(schema)
+	q := r.URL.Query()
+	match, ignored := simpleFilters(route, op, q)
+	// Only the users list takes the Lucene q; other collections declare a q
+	// with different semantics, which stays unimplemented and is logged.
+	usersQ := route.Collection == "/users"
+	if declares(op, "q") && q.Get("q") != "" {
+		if !usersQ {
+			ignored = append(ignored, "q")
+		} else {
+			parsed, err := parseQuery(q.Get("q"))
+			if err != nil {
+				what := err.Error()
+				var qe *querySyntaxErr
+				if errors.As(err, &qe) {
+					what = qe.what
+				}
+				httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "query syntax not supported by auth0-mock: "+what, "invalid_query_string")
+				return
+			}
+			match = andMatchers(match, parsed.match)
+		}
+	}
+	if se := q.Get("search_engine"); se != "" && se != "v3" && declares(op, "search_engine") {
+		ignored = append(ignored, "search_engine")
+	}
+	sort.Strings(ignored)
+	if len(ignored) > 0 {
+		s.log.Debug().Str("path", r.URL.Path).Strs("params", ignored).Msg("ignored list filters the store does not implement")
+	}
+	var less func(a, b Object) bool
+	if declares(op, "sort") {
+		field, desc, ok, err := sortSpec(q)
+		if err != nil {
+			httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", err.Error(), "invalid_query_string")
+			return
+		}
+		if ok {
+			less = sortLess(field, desc)
+		}
+	}
 	page, itemSchema, badFrom := pageList(op, r, shape, func(win func(n int) (int, int)) (int, []Object) {
-		return s.listWindow(coll, win)
+		return s.listMatching(coll, match, less, win)
 	})
 	if badFrom {
 		badCursor(w)
 		return
 	}
-	writeJSON(w, status, schema, projectPage(page, itemSchema, req))
+	writeJSON(w, status, schema, applyFields(projectPage(page, itemSchema, req), selectFields(op, r.URL.Query())))
 }
 
 func badCursor(w http.ResponseWriter) {
@@ -591,7 +681,7 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 	writeJSON(w, status, schema, project(out, schema, req))
 }
 
-func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
+func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object, sel func(Object) Object) {
 	initial, _ := s.engine.initial[route.Collection].(map[string]any)
 	var out Object
 	switch route.Kind {
@@ -615,5 +705,17 @@ func (s *Store) serveSettings(w http.ResponseWriter, route Route, path string, p
 	if out == nil {
 		out = Object{}
 	}
-	writeJSON(w, status, schema, project(out, schema, req))
+	res := project(out, schema, req)
+	if sel != nil && route.Kind == KindSettingsRead {
+		res = sel(res)
+	}
+	writeJSON(w, status, schema, res)
+}
+
+// andMatchers combines two matchers; a nil one accepts everything.
+func andMatchers(a, b matcher) matcher {
+	if a == nil {
+		return b
+	}
+	return func(o Object) bool { return a(o) && b(o) }
 }

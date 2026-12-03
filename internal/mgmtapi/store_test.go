@@ -174,6 +174,15 @@ func TestStoreOffKeepsRejectedBodyInJournal(t *testing.T) {
 	assert.Contains(t, string(entries[0].Body), "visible-pw")
 }
 
+func TestLookupOverrideStubWins(t *testing.T) {
+	e := newStoreEnv(t, true)
+	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users-by-email", Kind: matches.KindTemplate, Override: true,
+		Response: matches.ResponseDef{Status: 200, Body: []byte(`[{"user_id":"auth0|stub"}]`)}})
+	w := e.do("GET", "/api/v2/users-by-email?email=a@b.co", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "auth0|stub")
+}
+
 // A store-handled write whose body exceeds the size cap fails while the body
 // is read; the journal must still withhold the password in the prefix it kept.
 func TestStoreOversizedUserWriteHidesPassword(t *testing.T) {

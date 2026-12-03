@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/auth0/go-auth0/v3/management"
@@ -156,6 +157,74 @@ func TestSDKStoreRoundTrip(t *testing.T) {
 	assertNotFound(t, "role", err)
 	_, err = mgmt.Organizations.Get(ctx, orgID)
 	assertNotFound(t, "organization", err)
+}
+
+// TestSDKStoreSearch drives the q search, the users-by-email lookup and the
+// organization-by-name lookup through the SDK against a mock started with
+// MGMT_STORE=true. It registers no stubs.
+// It needs a fresh mock: it creates users without cleanup.
+func TestSDKStoreSearch(t *testing.T) {
+	storeURL := os.Getenv("AUTH0_MOCK_STORE_URL")
+	if storeURL == "" {
+		t.Skip("AUTH0_MOCK_STORE_URL is not set; start a mock with MGMT_STORE=true to run this test")
+	}
+	mock, err := url.Parse(storeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mgmt, err := client.New(mock.Host, option.WithClientCredentials(ctx, "demo", "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, email := range []string{"search-ann@acme.com", "search-bob@acme.com", "search-cy@other.org"} {
+		if _, err := mgmt.Users.Create(ctx, &management.CreateUserRequestContent{
+			Connection: "Username-Password-Authentication",
+			Email:      ptr(email),
+			Password:   ptr("S3cret-passw0rd!"),
+		}); err != nil {
+			t.Fatalf("create user %s: %v", email, err)
+		}
+	}
+	if _, err := mgmt.Organizations.Create(ctx, &management.CreateOrganizationRequestContent{Name: "search-acme"}); err != nil {
+		t.Fatalf("create organization: %v", err)
+	}
+
+	page, err := mgmt.Users.List(ctx, &management.ListUsersRequestParameters{Q: ptr("email:*@acme.com")})
+	if err != nil {
+		t.Fatalf("search users: %v", err)
+	}
+	if len(page.Results) != 2 {
+		t.Fatalf("search returned %d users, want 2", len(page.Results))
+	}
+	for _, u := range page.Results {
+		if u.Email == nil || !strings.HasSuffix(*u.Email, "@acme.com") {
+			t.Fatalf("search returned %v, want only @acme.com users", u.Email)
+		}
+	}
+
+	byEmail, err := mgmt.Users.ListUsersByEmail(ctx, &management.ListUsersByEmailRequestParameters{Email: "search-cy@other.org"})
+	if err != nil {
+		t.Fatalf("users by email: %v", err)
+	}
+	if len(byEmail) != 1 || byEmail[0].Email == nil || *byEmail[0].Email != "search-cy@other.org" {
+		t.Fatalf("users by email = %+v, want just search-cy@other.org", byEmail)
+	}
+	none, err := mgmt.Users.ListUsersByEmail(ctx, &management.ListUsersByEmailRequestParameters{Email: "nobody@acme.com"})
+	if err != nil || len(none) != 0 {
+		t.Fatalf("users by email miss = %+v, %v, want an empty list", none, err)
+	}
+
+	org, err := mgmt.Organizations.GetByName(ctx, "SEARCH-ACME")
+	if err != nil {
+		t.Fatalf("organization by name: %v", err)
+	}
+	if org.Name == nil || *org.Name != "search-acme" {
+		t.Fatalf("organization name = %v, want search-acme", org.Name)
+	}
+	_, err = mgmt.Organizations.GetByName(ctx, "search-missing")
+	assertNotFound(t, "organization by name", err)
 }
 
 func ptr[T any](v T) *T { return &v }

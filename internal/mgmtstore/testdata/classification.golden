@@ -300,7 +300,7 @@ PATCH	/api/v2/network-acls/{id}	stub
 PUT	/api/v2/network-acls/{id}	stub
 GET	/api/v2/organizations	list	id=id
 POST	/api/v2/organizations	create	id=id
-GET	/api/v2/organizations/name/{name}	stub
+GET	/api/v2/organizations/name/{name}	lookup	lookup=/organizations.name
 GET	/api/v2/organizations/search	stub
 DELETE	/api/v2/organizations/{id}	delete	id=id
 GET	/api/v2/organizations/{id}	read	id=id
@@ -437,7 +437,7 @@ DELETE	/api/v2/user-blocks/{id}	stub
 GET	/api/v2/user-blocks/{id}	stub
 GET	/api/v2/users	list	id=user_id
 POST	/api/v2/users	create	id=user_id
-GET	/api/v2/users-by-email	stub
+GET	/api/v2/users-by-email	lookup	lookup=/users.email
 DELETE	/api/v2/users/{id}	delete	id=user_id
 GET	/api/v2/users/{id}	read	id=user_id
 PATCH	/api/v2/users/{id}	merge	id=user_id

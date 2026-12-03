@@ -148,9 +148,81 @@ In the Go SDK, use `.Override()` on the builder. Delete the stub and the store a
 
 Each stored collection holds at most 10000 objects. Past that, a create gets `429` with `mock store limit reached: 10000 objects in <path>`.
 
+## Search
+
+`GET /api/v2/users` takes the `q` search language. The other lists take `fields`, `sort` and a few filters.
+
+### The q language
+
+`q` applies only to `/users`, and it matches against the stored user. `search_engine` other than `v3` is ignored, and so is `connection`, which Auth0 documents for v1 only.
+
+| Construct | Example |
+|---|---|
+| Exact value, ignoring case | `email:"ann@acme.com"` or `name:ann` |
+| Wildcard at the start, the end, or both | `email:*@acme.com`, `name:an*`, `name:*nn*` |
+| Range, inclusive `[ ]` or exclusive `{ }`, with `*` for an open end | `logins_count:[5 TO *]`, `created_at:{2024-01-01 TO 2025-01-01}` |
+| Field exists | `_exists_:phone_number` |
+| Nested and metadata fields, with dots | `app_metadata.plan:gold` |
+| `AND`, `OR`, `NOT` and brackets | `(email:*@acme.com OR email:*@other.org) AND NOT blocked:true` |
+| `-` in front of a clause is NOT | `-email_verified:false` |
+| A bare term matches any top-level string field exactly | `ann@acme.com` |
+
+Rules:
+
+- Matching ignores case. A plain numeric term (`logins_count:10`) matches a stored number by value, so `10`, `10.0` and `1e1` all match; strings and wildcard terms match by text. A wildcard may start a value on any field.
+- `NOT` binds first, then `AND` (written, or just a space between clauses), then `OR`.
+- An array field matches when any element matches.
+- In a range, numbers compare as numbers (a numeric string counts as a number), and `YYYY-MM-DD` or RFC 3339 values compare as dates. A range only matches values of a type its bounds can compare with: a numeric bound skips non-numeric strings and booleans, a date bound skips anything that is not a valid date string, and a string bound skips non-strings. Inside quotes everything is literal (`]`, `}`, `*`, `?`, `TO`, `&&`), and a quote has no escape, so `\"` inside a quoted value returns `unbalanced quote`. Range bounds may be quoted, spaces included (`["2026-01-01" TO "2026-12-31"]`, `["A B" TO "C D"]`). Numeric bounds are exact within 64 characters and an exponent of 400. Bounds follow the same unsupported-syntax rules as other values, so `[1 TO 2~]` is rejected.
+- A date-only range bound (`2024-12-31`) stands for the whole day. `[* TO 2024-12-31]` includes anything on that day, `{2024-12-31 TO *}` excludes all of it, `[2024-12-01 TO *]` starts at midnight and `{* TO 2024-12-31}` stops before midnight. A bound with a time (RFC 3339) is exact.
+- A bare term must not contain `*`.
+- Nesting is capped at 100 levels, counting brackets and `NOT` or `-` chains.
+- Auth0 is stricter than the mock in two places. It rejects a leading `*` with fewer than 3 characters after it (`name:*ab`), and it allows neither wildcards nor ranges on `user_metadata`. The mock accepts both, so a test can pass here and fail against Auth0.
+- A space between terms means `AND` in the mock. Auth0 does not document this.
+- `GET /users-by-email` ignores case in the mock. go-auth0 documents the lookup as case-sensitive, and Auth0 hides the difference by storing emails in lowercase.
+
+### Unsupported syntax
+
+Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and this message, where `<what>` is one of the values below:
+
+```json
+{"statusCode":400,"error":"Bad Request","message":"query syntax not supported by auth0-mock: fuzzy match (~)","errorCode":"invalid_query_string"}
+```
+
+| `<what>` | Cause |
+|---|---|
+| `regular expression` | a value written `/.../` |
+| `fuzzy match (~)` | a value with `~` |
+| `boost (^)` | a value with `^` |
+| `single-character wildcard (?)` | a value with `?` |
+| `wildcard inside a term` | `*` in the middle of a value, as in `name:a*b` |
+| `wildcard in a bare term` | `*` in a term with no field |
+| `malformed range` | a range that is not `[a TO b]` |
+| `field grouping` | a field followed by `(`, as in `name:("a" OR "b")` |
+| `symbolic operator (&&, ||, !)` | `&&` or `||` anywhere outside quotes, or a clause starting with `!` (a `!` inside a value is a literal) |
+| `required operator (+)` | a clause starting with `+`, as in `+email:jo*` (a `+` inside a value, as in `email:a+b@x.com`, is fine) |
+| `escape character (\)` | a `\` in an unquoted value |
+| `nesting too deep` | more than 100 levels of brackets or `NOT` and `-` |
+| `unbalanced bracket`, `unbalanced quote` | a missing `)`, `]`, `}` or `"`, or one of `( ) [ ] { }` inside a value, as in `name:ann]` |
+| `empty field name`, `empty value`, `empty expression` | `:x`, `name:`, a `q` of only spaces, or a query that ends after an operator (`a AND`, `a OR`, a bare `NOT` or `-`) |
+| `operator without operand` | `AND` or `OR` where a clause should start, as in `AND a` or `a AND OR b`, or an operator right before `)`, as in `(a OR)` |
+| `number out of range` | a number in a term or range bound that is longer than 64 characters or has an exponent beyond 400, as in `logins_count:[1e-100000 TO *]` (a stored number past those limits never matches a numeric bound) |
+| `wildcard in a field name` | a `*` in a field name or in an `_exists_` operand, as in `na*me:ann` (field names also get the escape, `?`, `~`, `^` and bracket checks) |
+
+### fields, sort and filters
+
+- `fields` with `include_fields` keeps (or, with `include_fields=false`, drops) the named top-level keys. It runs after the Auth0 schema projection.
+- `sort=field:1` or `sort=field:-1` orders a list. Numbers, dates and strings compare by type, and strings ignore case. Objects without the field come last. With no `sort`, lists stay in creation order. A bad value gets `400` with `errorCode` `invalid_query_string` and the message `sort: expected field:1 or field:-1`.
+- `include_totals=true` reports `total` as the number of matching objects, not of all stored ones.
+- Filters: `name_filter` on `/roles` (a case-insensitive substring of the name), `strategy` and `name` on `/connections`, `app_type` and `is_first_party` on `/clients`. `app_type` takes a comma-separated list, and an object matching any of them is returned.
+- A filter or `q` that Auth0 declares on a list but the store does not implement, such as `q` on `/clients`, is ignored, with a debug log line naming the parameter.
+
+### Lookups
+
+- `GET /api/v2/users-by-email?email=ann@acme.com` returns a list of the users with that email, in creation order, and `[]` when none match. Case is ignored.
+- `GET /api/v2/organizations/name/{name}` returns the organization with that name, ignoring case. A miss gets the organization `404` from the table above.
+
 ## Not in this release yet
 
 These are planned:
 
-- Search.
 - Logging in as a stored user.
