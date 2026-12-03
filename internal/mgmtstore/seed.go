@@ -1053,7 +1053,10 @@ func (s *Store) markRemovedDefaults(t target, stored, items []Object, strategies
 }
 
 // takeRemovedDefaults deletes from obj each key holding an explicit null that
-// mt's create defaults would fill, and returns those keys.
+// mt's create defaults would fill, and returns those keys. A key the defaults
+// overwrite whatever it holds, such as a variation's feature_flag_id, is
+// derived rather than defaulted: its null is deleted but not returned, so the
+// defaults fill it again.
 func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
 	if mt == nil || mt.defaults == nil {
 		return nil
@@ -1070,13 +1073,21 @@ func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
 	if len(removed) == 0 {
 		return nil
 	}
+	ctx := createCtx{now: s.now(), parent: parent, store: s}
 	def := copyObject(probe)
-	mt.defaults(def, createCtx{now: s.now(), parent: parent, store: s})
+	mt.defaults(def, ctx)
+	derived := func(k string) bool {
+		const sentinel = "\x00kept"
+		p := copyObject(probe)
+		p[k] = sentinel
+		mt.defaults(p, ctx)
+		return p[k] != sentinel
+	}
 	removed = slices.DeleteFunc(removed, func(k string) bool { _, ok := def[k]; return !ok })
 	for _, k := range removed {
 		delete(obj, k)
 	}
-	return removed
+	return slices.DeleteFunc(removed, derived)
 }
 
 // linkSeededConns turns the enabled_connections of seed organizations into

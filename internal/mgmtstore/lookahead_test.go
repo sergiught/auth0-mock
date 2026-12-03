@@ -175,3 +175,17 @@ func TestSeededVariationTakesItsFlagID(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "flg_seed", o["feature_flag_id"])
 }
+
+// TestSeededVariationNullFlagIDKeepsParent checks a null feature_flag_id in a
+// variation seed is not taken as a removal: the variation still carries the
+// id of the flag it is seeded under.
+func TestSeededVariationNullFlagIDKeepsParent(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(raw(t, `{
+	  "experimentation/feature-flags": [{"id": "flg_seed", "name": "seeded", "parameters": {"p": {"type": "boolean", "value": true}}}],
+	  "experimentation/feature-flags/flg_seed/variations": [{"id": "var_seed", "name": "variant", "overrides": {}, "feature_flag_id": null}]
+	}`)))
+	code, got, raw := h.do("GET", "/api/v2/experimentation/feature-flags/flg_seed/variations/var_seed", "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, "flg_seed", got["feature_flag_id"])
+}
