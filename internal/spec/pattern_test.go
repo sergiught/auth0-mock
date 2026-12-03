@@ -63,7 +63,7 @@ func schemaValue(t *testing.T, name, prop string, value any) error {
 	require.NotNil(t, parent, name)
 	field := parent.Value.Properties[prop]
 	require.NotNil(t, field, prop)
-	return field.Value.VisitJSON(value, openapi3.SetSchemaRegexCompiler(compilePattern))
+	return field.Value.VisitJSON(value, openapi3.SetSchemaRegexCompiler(CompilePattern))
 }
 
 func TestPattern_BrandingThemeURL(t *testing.T) {
@@ -80,7 +80,7 @@ func TestPattern_ConnectionNamePrefixTemplate(t *testing.T) {
 	require.NoError(t, err)
 	sch := s.Doc.Components.Schemas["ConnectionNamePrefixTemplate"]
 	require.NotNil(t, sch)
-	opt := openapi3.SetSchemaRegexCompiler(compilePattern)
+	opt := openapi3.SetSchemaRegexCompiler(CompilePattern)
 	for _, ok := range []string{"abc", "a-b", "{org_id}-x", "{org_name}"} {
 		assert.NoError(t, sch.Value.VisitJSON(ok, opt), ok)
 	}
@@ -90,7 +90,7 @@ func TestPattern_ConnectionNamePrefixTemplate(t *testing.T) {
 }
 
 func TestPattern_TimeoutRejects(t *testing.T) {
-	m, err := compilePattern(`^(a+)+$`)
+	m, err := CompilePattern(`^(a+)+$`)
 	require.NoError(t, err)
 	assert.False(t, m.MatchString(strings.Repeat("a", 64)+"b"))
 }
@@ -98,7 +98,7 @@ func TestPattern_TimeoutRejects(t *testing.T) {
 func TestPattern_KeepsGoRegexpSemantics(t *testing.T) {
 	s, err := Load(api.ManagementOpenAPIJSON)
 	require.NoError(t, err)
-	opt := openapi3.SetSchemaRegexCompiler(compilePattern)
+	opt := openapi3.SetSchemaRegexCompiler(CompilePattern)
 
 	name := s.Doc.Components.Schemas["ConnectionName"]
 	require.NotNil(t, name)
@@ -112,7 +112,7 @@ func TestPattern_KeepsGoRegexpSemantics(t *testing.T) {
 }
 
 func TestCompilePattern_InvalidPattern(t *testing.T) {
-	m, err := compilePattern("(")
+	m, err := CompilePattern("(")
 	assert.Error(t, err)
 	assert.Nil(t, m)
 }

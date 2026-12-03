@@ -314,7 +314,7 @@ func TestProspectiveAndCheckPresentBranches(t *testing.T) {
 	assert.Error(t, checkPresent(Object{"name": nil}, schemaOf(objectSchema(map[string]*openapi3.SchemaRef{"name": schemaOf(&openapi3.Schema{Type: &openapi3.Types{"string"}})}))))
 }
 
-func TestUncompilablePatternSkipsOnlyItself(t *testing.T) {
+func TestLookaheadPatternIsEnforced(t *testing.T) {
 	look := openapi3.NewStringSchema()
 	look.Pattern = `^(?!-)[a-z]+$`
 	plain := openapi3.NewStringSchema()
@@ -322,7 +322,8 @@ func TestUncompilablePatternSkipsOnlyItself(t *testing.T) {
 	obj := objectSchema(map[string]*openapi3.SchemaRef{"look": schemaOf(look), "plain": schemaOf(plain)})
 	// The second pass hits the compiled-pattern cache.
 	for i := 0; i < 2; i++ {
-		assert.NoError(t, obj.VisitJSON(map[string]any{"look": "-x", "plain": "https://a"}, patternOption))
+		assert.NoError(t, obj.VisitJSON(map[string]any{"look": "x", "plain": "https://a"}, patternOption))
+		assert.Error(t, obj.VisitJSON(map[string]any{"look": "-x", "plain": "https://a"}, patternOption))
 		assert.Error(t, obj.VisitJSON(map[string]any{"look": "x", "plain": "http://a"}, patternOption))
 	}
 }

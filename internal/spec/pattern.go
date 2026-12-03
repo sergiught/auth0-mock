@@ -21,10 +21,10 @@ func (m patternMatcher) MatchString(s string) bool {
 	return err == nil && ok
 }
 
-// compilePattern compiles a schema pattern with regexp2 instead of Go's
+// CompilePattern compiles a schema pattern with regexp2 instead of Go's
 // regexp. Auth0's spec uses Perl-style lookaheads (`(?!`, `(?=`) that Go's
 // regexp rejects, and regexp2 enforces them faithfully.
-func compilePattern(expr string) (openapi3.RegexMatcher, error) {
+func CompilePattern(expr string) (openapi3.RegexMatcher, error) {
 	re, err := regexp2.Compile(expr, regexp2.RE2)
 	if err != nil {
 		return nil, err

@@ -24,7 +24,7 @@ type Validator struct {
 }
 
 // NewValidator constructs a Validator. The underlying router is built once.
-// Schema patterns are compiled with regexp2 (see compilePattern) because
+// Schema patterns are compiled with regexp2 (see CompilePattern) because
 // Auth0's spec contains Perl-syntax lookahead patterns (e.g. `(?=`) that Go's
 // regexp engine does not support. Building the router compiles every pattern
 // in the spec, so an uncompilable one fails startup.
@@ -33,7 +33,7 @@ type Validator struct {
 // caller (cmd/api boot) should surface that to the user instead of crashing.
 func NewValidator(s *Spec) (*Validator, error) {
 	r, err := legacyrouter.NewRouter(s.Doc,
-		openapi3.SetRegexCompiler(compilePattern),
+		openapi3.SetRegexCompiler(CompilePattern),
 		openapi3.DisableSchemaDefaultsValidation(),
 	)
 	if err != nil {
@@ -55,7 +55,7 @@ func (v *Validator) ValidateRequest(r *http.Request, _ Operation) error {
 		Route:      route,
 		Options: &openapi3filter.Options{
 			AuthenticationFunc:      openapi3filter.NoopAuthenticationFunc,
-			SchemaValidationOptions: []openapi3.SchemaValidationOption{openapi3.SetSchemaRegexCompiler(compilePattern)},
+			SchemaValidationOptions: []openapi3.SchemaValidationOption{openapi3.SetSchemaRegexCompiler(CompilePattern)},
 		},
 	}
 	return openapi3filter.ValidateRequest(r.Context(), input)
