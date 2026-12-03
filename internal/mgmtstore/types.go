@@ -397,18 +397,49 @@ func notFoundFor(w http.ResponseWriter, mt *mainType) {
 	httperr.WriteMgmt(w, http.StatusNotFound, "Not Found", mt.notFoundMsg, mt.notFoundCode)
 }
 
-const alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+const (
+	alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	// The base58 set is [A-HJ-NP-Za-km-z1-9]: alphanumerics without 0, I, O
+	// and l.
+	base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+)
 
 // randAlnum returns n random characters from [A-Za-z0-9].
-func randAlnum(n int) string {
+func randAlnum(n int) string { return randFrom(alnum, n) }
+
+// randFrom returns n random characters from set.
+func randFrom(set string, n int) string {
 	out := make([]byte, n)
-	limit := big.NewInt(int64(len(alnum)))
+	limit := big.NewInt(int64(len(set)))
 	for i := range out {
 		v, err := rand.Int(rand.Reader, limit)
 		if err != nil {
 			panic(err)
 		}
-		out[i] = alnum[v.Int64()]
+		out[i] = set[v.Int64()]
 	}
 	return string(out)
+}
+
+// idFormat is an id format the spec pins with a pattern: a prefix, then n
+// characters from set.
+type idFormat struct {
+	prefix, set string
+	n           int
+}
+
+// generate returns a random id in the format.
+func (f idFormat) generate() string { return f.prefix + randFrom(f.set, f.n) }
+
+// minimal returns a fixed id in the format, for schema minimal values.
+func (f idFormat) minimal() string { return f.prefix + strings.Repeat(f.set[:1], f.n) }
+
+// idFormats holds the id formats keyed by their pattern's text, because a
+// plain hex id does not match these patterns.
+var idFormats = map[string]idFormat{
+	`^flg_[A-Za-z0-9_]+$`:         {"flg_", alnum, 16},
+	`^seg_[A-HJ-NP-Za-km-z1-9]+$`: {"seg_", base58, 16},
+	`^exp_[A-HJ-NP-Za-km-z1-9]+$`: {"exp_", base58, 16},
+	`^var_[A-HJ-NP-Za-km-z1-9]+$`: {"var_", base58, 16},
+	`^[a-zA-Z0-9]{32}$`:           {"", alnum, 32},
 }

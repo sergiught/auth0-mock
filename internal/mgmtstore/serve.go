@@ -583,8 +583,14 @@ func projectPage(page any, itemSchema, req *openapi3.SchemaRef) any {
 	return page
 }
 
-// newIDFor generates an id long enough for the id property's minLength.
+// newIDFor generates an id in the format the id property's pattern pins, else
+// one long enough for its minLength.
 func newIDFor(prop *openapi3.SchemaRef) string {
+	if prop != nil && prop.Value != nil {
+		if f, ok := idFormats[prop.Value.Pattern]; ok {
+			return f.generate()
+		}
+	}
 	id := newID()
 	if prop != nil && prop.Value != nil && prop.Value.MinLength < 1024 {
 		if n := int(prop.Value.MinLength); n > len(id) {

@@ -94,14 +94,6 @@ var settingsDenyList = map[string]bool{
 
 // collectionDenyList holds collection templates the store must not handle.
 var collectionDenyList = map[string]bool{
-	// The spec's name pattern uses a lookahead the validator cannot compile, so
-	// every create body is rejected with 400 before the store sees it.
-	"/experimentation/feature-flags": true,
-	"/experimentation/segments":      true,
-	"/experimentation/experiments":   true, // Same lookahead pattern on name.
-	// The theme URL patterns use lookaheads the validator cannot compile, so
-	// every create body is rejected with 400.
-	"/branding/themes": true,
 	// The spec's response requires "credentials" but declares no such
 	// property under additionalProperties:false, so no body can satisfy it.
 	"/branding/phone/providers": true,
