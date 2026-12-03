@@ -2,41 +2,21 @@ package mgmtstore
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
 const maxSchemaDepth = 8
 
-// patternOption enforces schema patterns Go's regexp can compile and skips
-// only the ones it cannot (Perl lookaheads), so one such pattern never
-// disables the check of the others.
-var patternOption = openapi3.SetSchemaRegexCompiler(compilePattern)
-
-// matchAll stands in for a pattern Go cannot compile: it accepts every string.
-type matchAll struct{}
-
-func (matchAll) MatchString(string) bool { return true }
-
-// Patterns caches the matcher of each pattern string.
-var patterns sync.Map
-
-func compilePattern(expr string) (openapi3.RegexMatcher, error) {
-	if m, ok := patterns.Load(expr); ok {
-		return m.(openapi3.RegexMatcher), nil
-	}
-	var m openapi3.RegexMatcher = matchAll{}
-	if re, err := regexp.Compile(expr); err == nil {
-		m = re
-	}
-	patterns.Store(expr, m)
-	return m, nil
-}
+// patternOption enforces schema patterns, Perl lookaheads included, with the
+// request validator's compiler. The kin-openapi library caches compiled
+// patterns by their text, so both must compile a pattern the same way.
+var patternOption = openapi3.SetSchemaRegexCompiler(spec.CompilePattern)
 
 // schemaProps returns the union of declared properties across the schema's
 // own properties and its allOf/oneOf/anyOf branches.

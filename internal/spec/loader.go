@@ -24,9 +24,6 @@ func Load(jsonDoc []byte) (*Spec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse openapi: %w", err)
 	}
-	// TODO: Re-enable full validation once kin-openapi supports the lookahead
-	// patterns used in Auth0's spec (e.g. BrandingThemeFonts uses `(?=` which
-	// Go's regexp/syntax package rejects as unsupported Perl syntax).
 	basePath := deriveBasePath(doc)
 	// Normalize servers to path-only so the openapi3filter router matches by
 	// path, not host. Auth0's spec has servers like
