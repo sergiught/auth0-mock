@@ -245,6 +245,17 @@ var mainTypes = map[string]*mainType{
 		notFoundMsg:  "The invitation does not exist.",
 		notFoundCode: "inexistent_invitation",
 	},
+	"/experimentation/feature-flags/{id}/variations": {
+		newID: idFormats[`^var_[A-HJ-NP-Za-km-z1-9]+$`].generate,
+		// A variation belongs to the flag it is created under.
+		defaults: func(obj Object, c createCtx) {
+			if id, ok := c.parent["id"].(string); ok {
+				setDefaults(obj, Object{"feature_flag_id": id})
+			}
+		},
+		notFoundMsg:  resourceNotFoundMsg,
+		notFoundCode: resourceNotFoundCode,
+	},
 }
 
 // mainTypeFor returns the main type stored under the collection template.

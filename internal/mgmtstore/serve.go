@@ -62,8 +62,14 @@ func fill(template string, params map[string]string) string {
 	return strings.Join(segs, "/")
 }
 
+// The generic 404 wording, for types with no wording of their own.
+const (
+	resourceNotFoundMsg  = "The resource does not exist."
+	resourceNotFoundCode = "inexistent_resource"
+)
+
 func notFound(w http.ResponseWriter) {
-	httperr.WriteMgmt(w, http.StatusNotFound, "Not Found", "The resource does not exist.", "inexistent_resource")
+	httperr.WriteMgmt(w, http.StatusNotFound, "Not Found", resourceNotFoundMsg, resourceNotFoundCode)
 }
 
 func badBody(w http.ResponseWriter, msg string) {

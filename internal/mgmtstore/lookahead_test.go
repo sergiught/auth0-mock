@@ -85,6 +85,7 @@ func TestLookaheadCollectionsRoundTrip(t *testing.T) {
 	flag := create("/api/v2/experimentation/feature-flags", `{"name":"new-login","parameters":{"p":{"type":"boolean","value":true}}}`, 201)
 	flagPath := "/api/v2/experimentation/feature-flags/" + url.PathEscape(flag["id"].(string))
 	variation := create(flagPath+"/variations", `{"name":"variant-a","overrides":{}}`, 201)
+	assert.Equal(t, flag["id"], variation["feature_flag_id"])
 	segment := create("/api/v2/experimentation/segments", `{"name":"beta-users","rules":[{"match":{"country":["RO"]}}]}`, 201)
 	experiment := create("/api/v2/experimentation/experiments",
 		`{"name":"login-test","feature_flag_id":"`+flag["id"].(string)+`","authentication_flow":"authentication","allocation_strategy":"percentage","allocations":[{"variation_id":"`+variation["id"].(string)+`","is_control":true}]}`, 201)
@@ -154,4 +155,22 @@ func TestIDFormatsCoverPatternedIDs(t *testing.T) {
 		assert.True(t, re.MatchString(f.generate()), r.Collection)
 		assert.True(t, re.MatchString(f.minimal()), r.Collection)
 	}
+}
+
+// TestSeededVariationTakesItsFlagID loads a variation under a seeded flag and
+// checks it carries the flag's id, also after an export and reload.
+func TestSeededVariationTakesItsFlagID(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(raw(t, `{
+	  "experimentation/feature-flags": [{"id": "flg_seed", "name": "seeded", "parameters": {"p": {"type": "boolean", "value": true}}}],
+	  "experimentation/feature-flags/flg_seed/variations": [{"id": "var_seed", "name": "variant", "overrides": {}}]
+	}`)))
+	code, got, raw := h.do("GET", "/api/v2/experimentation/feature-flags/flg_seed/variations/var_seed", "", "")
+	require.Equal(t, 200, code, string(raw))
+	assert.Equal(t, "flg_seed", got["feature_flag_id"])
+
+	s2 := h.reloadExport()
+	o, ok := s2.get("/experimentation/feature-flags/flg_seed/variations", "var_seed")
+	require.True(t, ok)
+	assert.Equal(t, "flg_seed", o["feature_flag_id"])
 }
