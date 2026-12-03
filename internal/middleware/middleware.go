@@ -639,7 +639,8 @@ func redactJSONNonString(b []byte) []byte {
 			break
 		}
 		start := pos + loc[4]
-		key, err := strconv.Unquote(`"` + string(b[pos+loc[2]:pos+loc[3]]) + `"`)
+		// The key's own quotes sit just outside its capture group.
+		key, err := strconv.Unquote(string(b[pos+loc[2]-1 : pos+loc[3]+1]))
 		if err != nil || !isSensitiveField(key) {
 			// Keep scanning inside the value: it may hold sensitive keys.
 			out = append(out, b[pos:start]...)
