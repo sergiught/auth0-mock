@@ -54,7 +54,11 @@ type Entry struct {
 	// AuthTime is the login instant, set by /authorize (a reused session keeps
 	// its original one). Store.Put stamps the store clock only when it is
 	// zero. It becomes the id_token auth_time claim.
-	AuthTime  time.Time
+	AuthTime time.Time
+	// Gen is the generation of LoginHint's Management API user when the code
+	// was issued, or 0 for a subject never stored. The code is valid only
+	// while that user exists with the same generation.
+	Gen       uint64
 	expiresAt time.Time
 }
 
@@ -145,6 +149,19 @@ func (e *Entry) Verify(verifier string) error {
 		return fmt.Errorf("unsupported code_challenge_method %q", e.Method)
 	}
 	return nil
+}
+
+// ForgetSubject drops every outstanding code issued for subject at
+// generation gen or before, to free them once the Management API user is
+// deleted. Newer codes belong to a user created again with the same id.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for code, e := range s.entries {
+		if e.LoginHint == subject && e.Gen <= gen {
+			delete(s.entries, code)
+		}
+	}
 }
 
 // Reset drops every stored challenge.

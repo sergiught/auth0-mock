@@ -28,6 +28,11 @@ type storeEnv struct {
 
 func newStoreEnv(t *testing.T, withStore bool) *storeEnv {
 	t.Helper()
+	return newStoreEnvLog(t, withStore, zerolog.Nop())
+}
+
+func newStoreEnvLog(t *testing.T, withStore bool, log zerolog.Logger) *storeEnv {
+	t.Helper()
 	s, v := loadSpec(t)
 	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
 	require.NoError(t, err)
@@ -35,7 +40,7 @@ func newStoreEnv(t *testing.T, withStore bool) *storeEnv {
 	j := journal.New(50)
 	r := chi.NewRouter()
 	r.Use(j.Middleware)
-	opts := MountOpts{Router: r, Spec: s, Validator: v, Store: stubs, Keys: ks, Log: zerolog.Nop(), Strict: true}
+	opts := MountOpts{Router: r, Spec: s, Validator: v, Store: stubs, Keys: ks, Log: log, Strict: true}
 	if withStore {
 		opts.Mgmt = mgmtstore.NewEngine(s, v).NewStore(time.Now)
 	}
@@ -84,9 +89,9 @@ func TestStoreIgnoresPlainStub(t *testing.T) {
 
 func TestStoreUnhandledUsesStubs(t *testing.T) {
 	e := newStoreEnv(t, true)
-	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}/roles", Kind: matches.KindTemplate,
+	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}/enrollments", Kind: matches.KindTemplate,
 		Response: matches.ResponseDef{Status: 200, Body: []byte(`[]`)}})
-	w := e.do("GET", "/api/v2/users/u1/roles", "")
+	w := e.do("GET", "/api/v2/users/u1/enrollments", "")
 	assert.Equal(t, http.StatusOK, w.Code)
 	entries := e.j.List(journal.Filter{})
 	assert.Equal(t, journal.OutcomeMatched, entries[len(entries)-1].Outcome)
@@ -129,4 +134,119 @@ func jsonField(t *testing.T, body []byte, key string) string {
 	require.NoError(t, json.Unmarshal(body, &m), string(body))
 	s, _ := m[key].(string)
 	return s
+}
+
+func TestStoreUserCreateMissingConnection(t *testing.T) {
+	e := newStoreEnv(t, true)
+	w := e.do("POST", "/api/v2/users", `{"email":"a@x.io"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "Payload validation error: 'Missing required property: connection'.", jsonField(t, w.Body.Bytes(), "message"))
+}
+
+// TestStoreRejectedUserWriteHidesPassword guards the write-only password on
+// a write the store handles but validation rejects: the response, the
+// journal entry and the validation log must not carry it.
+func TestStoreRejectedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs).Level(zerolog.DebugLevel))
+	for _, body := range []string{
+		`{"connection":"Username-Password-Authentication","email":123,"password":"s3cret-pw"}`,
+		`{"connection":"Username-Password-Authentication","email":"a@x.io","password":["s3cret-pw"]}`,
+	} {
+		w := e.do("POST", "/api/v2/users", body)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "s3cret-pw")
+	}
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 2)
+	for _, en := range entries {
+		assert.NotContains(t, string(en.Body), "s3cret-pw")
+		assert.Contains(t, string(en.Body), "connection")
+	}
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}
+
+func TestStoreOffKeepsRejectedBodyInJournal(t *testing.T) {
+	e := newStoreEnv(t, false)
+	e.do("POST", "/api/v2/users", `{"connection":"c","email":123,"password":"visible-pw"}`)
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.Contains(t, string(entries[0].Body), "visible-pw")
+}
+
+// A store-handled write whose body exceeds the size cap fails while the body
+// is read; the journal must still withhold the password in the prefix it kept.
+func TestStoreOversizedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs).Level(zerolog.DebugLevel))
+	body := `{"connection":"c","password":"s3cret-pw","user_metadata":{"pad":"` + strings.Repeat("x", 200) + `"}}`
+	req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	w := httptest.NewRecorder()
+	req.Body = http.MaxBytesReader(w, req.Body, 64)
+	e.r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.NotContains(t, string(entries[0].Body), "s3cret-pw")
+	assert.NotContains(t, w.Body.String(), "s3cret-pw")
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}
+
+// A user write the bearer or scope check rejects must not leave its password
+// in the journal entry or the debug log either.
+func TestStoreAuthRejectedUserWriteHidesPassword(t *testing.T) {
+	var logs strings.Builder
+	s, v := loadSpec(t)
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
+	require.NoError(t, err)
+	j := journal.New(50)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	log := zerolog.New(&logs).Level(zerolog.DebugLevel)
+	require.NoError(t, Mount(MountOpts{Router: r, Spec: s, Validator: v, Store: matches.NewStore(), Keys: ks, Log: log,
+		Strict: true, RequireScopes: true, Mgmt: mgmtstore.NewEngine(s, v).NewStore(time.Now)}))
+	narrow, err := ks.Mint(jwks.MintOpts{Subject: "a@clients", Audience: []string{"a"}, Scope: "read:other", TTL: time.Hour})
+	require.NoError(t, err)
+
+	for name, auth := range map[string]string{"no token": "", "wrong scope": "Bearer " + narrow} {
+		req := httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(`{"connection":"c","email":"a@x.io","password":"s3cret-pw"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Contains(t, []int{401, 403}, w.Code, name)
+	}
+	entries := j.List(journal.Filter{})
+	require.Len(t, entries, 2)
+	for _, e := range entries {
+		assert.NotContains(t, string(e.Body), "s3cret-pw")
+	}
+	assert.NotContains(t, logs.String(), "s3cret-pw")
+}
+
+// A password sent to a user path the store does not serve (a trailing slash,
+// another case, an encoded path, a method the path lacks) or in the query
+// must not reach the journal while the store is on.
+func TestStoreUnroutedUserWriteHidesPassword(t *testing.T) {
+	e := newStoreEnv(t, true)
+	body := `{"connection":"c","password":"s3cret-pw"}`
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/v2/users/"},
+		{"POST", "/api/v2/Users"},
+		{"POST", "/api/v2/%75sers"},
+		{"PUT", "/api/v2/users"},
+		{"POST", "/api/v2/users?password=s3cret-pw"},
+	} {
+		e.do(c.method, c.path, body)
+	}
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 5)
+	for _, en := range entries {
+		assert.NotContains(t, string(en.Body), "s3cret-pw", en.Path)
+		assert.NotContains(t, en.Query.Encode(), "s3cret-pw", en.Path)
+	}
 }

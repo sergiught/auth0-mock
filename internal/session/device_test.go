@@ -49,7 +49,7 @@ func TestPollDevice_Outcomes(t *testing.T) {
 	assert.Equal(t, PollDenied, res)
 
 	d = startDev(s, now)
-	require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|u", now))
+	require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|u", now, 0))
 	got, res := s.PollDevice(d.DeviceCode, "app", now)
 	assert.Equal(t, PollApproved, res)
 	assert.Equal(t, "auth0|u", got.Subject)
@@ -97,7 +97,7 @@ func TestDeviceStep(t *testing.T) {
 	now := time.Now()
 	d := startDev(s, now)
 
-	step, ok := s.SetDeviceStep(d.DeviceCode, "auth0|u", now, now)
+	step, ok := s.SetDeviceStep(d.DeviceCode, "auth0|u", now, 0, now)
 	require.True(t, ok)
 	raw, err := base64.RawURLEncoding.DecodeString(step)
 	require.NoError(t, err)
@@ -117,14 +117,14 @@ func TestDeviceStep(t *testing.T) {
 	_, ok = s.TakeDeviceStep(step, now)
 	assert.False(t, ok)
 
-	old, _ := s.SetDeviceStep(d.DeviceCode, "", time.Time{}, now)
-	fresh, _ := s.SetDeviceStep(d.DeviceCode, "", time.Time{}, now)
+	old, _ := s.SetDeviceStep(d.DeviceCode, "", time.Time{}, 0, now)
+	fresh, _ := s.SetDeviceStep(d.DeviceCode, "", time.Time{}, 0, now)
 	_, ok = s.DeviceByStep(old, now)
 	assert.False(t, ok)
 	_, ok = s.DeviceByStep(fresh, now)
 	assert.True(t, ok)
 
-	step, ok = s.SetDeviceStep("unknown", "", time.Time{}, now)
+	step, ok = s.SetDeviceStep("unknown", "", time.Time{}, 0, now)
 	assert.Empty(t, step)
 	assert.False(t, ok)
 }
@@ -136,7 +136,7 @@ func TestSetDeviceStep_OnlyPendingAndLive(t *testing.T) {
 		setup func(s *Store, d Device)
 		at    func(d Device) time.Time
 	}{
-		{"approved", func(s *Store, d Device) { require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|real", now)) }, func(Device) time.Time { return now }},
+		{"approved", func(s *Store, d Device) { require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|real", now, 0)) }, func(Device) time.Time { return now }},
 		{"denied", func(s *Store, d Device) { require.True(t, s.DenyDevice(d.DeviceCode)) }, func(Device) time.Time { return now }},
 		{"expired", func(*Store, Device) {}, func(d Device) time.Time { return d.Expires }},
 	}
@@ -145,7 +145,7 @@ func TestSetDeviceStep_OnlyPendingAndLive(t *testing.T) {
 			s := NewStore()
 			d := startDev(s, now)
 			tc.setup(s, d)
-			step, ok := s.SetDeviceStep(d.DeviceCode, "auth0|attacker", now, tc.at(d))
+			step, ok := s.SetDeviceStep(d.DeviceCode, "auth0|attacker", now, 0, tc.at(d))
 			assert.False(t, ok)
 			assert.Empty(t, step)
 			after, _ := s.PollDevice(d.DeviceCode, "app", now)
@@ -164,8 +164,8 @@ func TestSetDeviceStep_ApprovedSubjectSurvives(t *testing.T) {
 	s := NewStore()
 	now := time.Now()
 	d := startDev(s, now)
-	require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|real", now))
-	_, ok := s.SetDeviceStep(d.DeviceCode, "auth0|attacker", now, now)
+	require.True(t, s.ApproveDevice(d.DeviceCode, "auth0|real", now, 0))
+	_, ok := s.SetDeviceStep(d.DeviceCode, "auth0|attacker", now, 0, now)
 	require.False(t, ok)
 	got, res := s.PollDevice(d.DeviceCode, "app", now)
 	assert.Equal(t, PollApproved, res)
@@ -177,7 +177,7 @@ func TestApproveDevice_OnlyPending(t *testing.T) {
 	now := time.Now()
 	d := startDev(s, now)
 	require.True(t, s.DenyDevice(d.DeviceCode))
-	assert.False(t, s.ApproveDevice(d.DeviceCode, "x", now))
+	assert.False(t, s.ApproveDevice(d.DeviceCode, "x", now, 0))
 	assert.False(t, s.DenyDevice("nope"))
 }
 
@@ -185,7 +185,7 @@ func TestDevice_ClearAndEviction(t *testing.T) {
 	s := NewStore()
 	now := time.Now()
 	first := startDev(s, now)
-	step, _ := s.SetDeviceStep(first.DeviceCode, "", time.Time{}, now)
+	step, _ := s.SetDeviceStep(first.DeviceCode, "", time.Time{}, 0, now)
 	for i := 0; i < MaxEntries; i++ {
 		startDev(s, now)
 	}
@@ -200,4 +200,32 @@ func TestDevice_ClearAndEviction(t *testing.T) {
 	assert.Equal(t, PollUnknown, res)
 	_, ok = s.DeviceByUserCode(last.UserCode, now)
 	assert.False(t, ok)
+}
+
+func TestForgetSubject_DropsDeviceAuthorizations(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	gone, kept, pending := startDev(s, now), startDev(s, now), startDev(s, now)
+	newer := startDev(s, now)
+	require.True(t, s.ApproveDevice(gone.DeviceCode, "auth0|gone", now, 1))
+	require.True(t, s.ApproveDevice(kept.DeviceCode, "auth0|kept", now, 1))
+	require.True(t, s.ApproveDevice(newer.DeviceCode, "auth0|gone", now, 2))
+	step, ok := s.SetDeviceStep(pending.DeviceCode, "auth0|gone", now, 1, now)
+	require.True(t, ok)
+
+	s.ForgetSubject("auth0|gone", 1)
+
+	_, res := s.PollDevice(gone.DeviceCode, "app", now)
+	assert.Equal(t, PollUnknown, res)
+	_, ok = s.DeviceByUserCode(gone.UserCode, now)
+	assert.False(t, ok)
+	_, ok = s.DeviceByStep(step, now)
+	assert.False(t, ok)
+	_, res = s.PollDevice(pending.DeviceCode, "app", now)
+	assert.Equal(t, PollUnknown, res)
+	assert.Equal(t, []string{kept.DeviceCode, newer.DeviceCode}, s.deviceOrder)
+	_, res = s.PollDevice(kept.DeviceCode, "app", now)
+	assert.Equal(t, PollApproved, res)
+	_, res = s.PollDevice(newer.DeviceCode, "app", now)
+	assert.Equal(t, PollApproved, res, "newer generation kept")
 }

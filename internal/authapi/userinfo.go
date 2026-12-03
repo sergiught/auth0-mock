@@ -21,6 +21,9 @@ type UserInfoHandler struct {
 	// Sessions may be nil. When set, the profile remembered for the token's
 	// subject is added beneath the token's own claims.
 	Sessions *session.Store
+	// UserGeneration may be nil (see TokenHandler.UserGeneration). An opaque
+	// access token of a user deleted or created again since is refused.
+	UserGeneration func(subject string) (uint64, bool)
 }
 
 // bodyForm parses a form-encoded request body, ignoring the URL query.
@@ -79,7 +82,7 @@ func (h *UserInfoHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	claims, err := h.Keys.Verify(token, jwks.VerifyOpts{Issuer: h.Keys.IssuerFor(r)})
 	if err != nil {
 		if h.Sessions != nil {
-			if a, found := h.Sessions.Access(token); found && a.Issuer == h.Keys.IssuerFor(r) && h.Keys.Cfg().Now().Before(a.ExpiresAt) {
+			if a, found := h.Sessions.Access(token); found && a.Issuer == h.Keys.IssuerFor(r) && h.Keys.Cfg().Now().Before(a.ExpiresAt) && userCurrent(h.UserGeneration, a.Subject, a.Gen) {
 				out := map[string]any{}
 				if profile, ok := h.Sessions.Profile(a.Subject); ok {
 					maps.Copy(out, profile)

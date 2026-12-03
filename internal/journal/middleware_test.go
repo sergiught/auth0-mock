@@ -220,3 +220,100 @@ func TestMiddleware_WriteHeaderWriteFlushSingleEntry(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.Equal(t, 201, es[0].Status)
 }
+
+func TestJournalRedactsStoredPassword(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/stored", func(w http.ResponseWriter, r *http.Request) {
+		MarkStored(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	r.Post("/api/v2/plain", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	raw := `{"email":"a@x.io","password":"p"}`
+	do(r, "POST", "/api/v2/stored", strings.NewReader(raw), nil)
+	do(r, "POST", "/api/v2/plain", strings.NewReader(raw), nil)
+	do(r, "POST", "/api/v2/stored", strings.NewReader("email=a%40x.io&password=p%21&x=1"), nil)
+	es := j.List(Filter{})
+	require.Len(t, es, 3)
+	assert.Equal(t, `{"email":"a@x.io"}`, string(es[0].Body))
+	assert.Equal(t, raw, string(es[1].Body), "unmarked entry keeps the body byte for byte")
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[2].Body))
+}
+
+func TestJournalRedactsRejectedStoredWrite(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`{"email":1,"password":"p"}`), nil)
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.Equal(t, `{"email":1}`, string(es[0].Body))
+	assert.Equal(t, OutcomeRejected, es[0].Outcome)
+}
+
+func TestRedactStoredBodyWithholdsUnparseableJSON(t *testing.T) {
+	bad := `{"connection":"c","password":"s3cret-pw",`
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(bad))))
+	assert.JSONEq(t, `{"a":1}`, string(RedactStoredBody([]byte(`{"a":1,"password":"p"}`))))
+}
+
+func TestJournalWithholdsMalformedStoredJSON(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`{"connection":"c","password":"s3cret-pw",`), map[string]string{"Content-Type": "application/json"})
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.NotContains(t, string(es[0].Body), "s3cret-pw")
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(es[0].Body))
+}
+
+func TestJournalRedactsRejectedArrayBody(t *testing.T) {
+	j := New(10)
+	r := chi.NewRouter()
+	r.Use(j.Middleware)
+	r.Post("/api/v2/x", func(w http.ResponseWriter, r *http.Request) {
+		MarkRedact(r.Context())
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	do(r, "POST", "/api/v2/x", strings.NewReader(`[{"password":"s3cret-pw"}]`), map[string]string{"Content-Type": "application/json"})
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.NotContains(t, string(es[0].Body), "s3cret-pw")
+	assert.JSONEq(t, `[{}]`, string(es[0].Body))
+	assert.Equal(t, UnparseableBodyPlaceholder, string(RedactStoredBody([]byte(`"s3cret-pw"`))))
+}
+
+// Only JSON is kept (with its password keys dropped); everything else,
+// forms included, is withheld whole.
+func TestRedactStoredBodyOnlyFiltersJSON(t *testing.T) {
+	w := UnparseableBodyPlaceholder
+	cases := []struct{ name, body, want string }{
+		{"bare text", "s3cret-pw", w},
+		{"bare key with equals", "s3cret-pw=", w},
+		{"form password", "password=x", w},
+		{"form pair", "a=b&password=x", w},
+		{"form", "email=a%40x.io&password=x&n=1", w},
+		{"semicolon", "a=1;password=x", w},
+		{"whitespace only", "  \n", w},
+		{"bare json string", `"s3cret-pw"`, w},
+		{"truncated json", `{"password":"x",`, w},
+		{"json", `{"a":1,"password":"x"}`, `{"a":1}`},
+		{"nested json", `{"u":{"password":"x"},"l":[{"password":"x","b":2}]}`, `{"l":[{"b":2}],"u":{}}`},
+		{"empty", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, string(RedactStoredBody([]byte(tc.body))))
+		})
+	}
+}

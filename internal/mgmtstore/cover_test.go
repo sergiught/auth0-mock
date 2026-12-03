@@ -27,7 +27,7 @@ func TestServeMissingItems(t *testing.T) {
 		}
 		code, errBody, _ := h.do(m, "/api/v2/roles/nope", "", body)
 		assert.Equal(t, 404, code, m)
-		assert.Equal(t, "inexistent_resource", errBody["errorCode"], m)
+		assert.Equal(t, "The role does not exist.", errBody["message"], m)
 	}
 }
 
@@ -232,9 +232,9 @@ func TestStoreEdges(t *testing.T) {
 	_, err := s.create("/c", "id", Object{"id": "1"}, both)
 	require.NoError(t, err)
 	assert.False(t, s.remove("/c", "x"))
-	_, err = s.replace("/c", "nope", "id", Object{}, both)
+	_, err = s.replace("/c", "nope", "id", Object{}, both, nil, nil)
 	assert.ErrorIs(t, err, errNotFound)
-	got, err := s.replace("/c", "1", "id", nil, both)
+	got, err := s.replace("/c", "1", "id", nil, both, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "1", got["id"])
 	assert.Nil(t, copyObject(nil))

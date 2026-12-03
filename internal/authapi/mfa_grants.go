@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/go-chi/render"
-
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
@@ -165,6 +163,10 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 // (mfa-otp / mfa-oob / mfa-recovery-code) so downstream services can tell
 // MFA-stepped-up tokens apart from regular ones.
 func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx mfa.Context, gty string, params map[string]any) {
+	if !h.current(ctx.Subject, ctx.Gen) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errWrongCredentials)
+		return
+	}
 	extra := map[string]any{"gty": gty, "azp": ctx.ClientID}
 	if ctx.Realm != "" {
 		extra["connection"] = ctx.Realm
@@ -176,7 +178,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		Scope:    ctx.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
 		Extra:    h.augmentExtra(extra, ctx.Audience, params),
-	}, ctx.ClientID)
+	}, ctx.ClientID, ctx.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -210,11 +212,12 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(ctx.Subject, idExtra)
-	render.JSON(w, r, tokenResponse{
+	h.rememberProfile(ctx.Subject, ctx.Gen, idExtra)
+	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
+	h.writeTokens(w, r, ctx.Subject, ctx.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
-		RefreshToken: h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime}, idExtra),
+		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        ctx.Scope,

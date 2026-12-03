@@ -309,8 +309,11 @@ func decodeJSON(data []byte, v any) error {
 // current item or settings for a merge, the body itself otherwise.
 func (s *Store) prospective(route Route, coll, id string, obj Object, ws writeSchemas) Object {
 	var cur Object
+	var mergeKeys map[string]bool
 	switch route.Kind {
 	case KindMerge:
+		mt, _ := s.engine.mainTypeFor(route.Collection)
+		mergeKeys = mt.mergeKeysOf()
 		o, found := s.get(coll, id)
 		if !found {
 			return obj
@@ -329,30 +332,35 @@ func (s *Store) prospective(route Route, coll, id string, obj Object, ws writeSc
 		if route.Kind == KindMerge && (k == route.IDField || k == "created_at") {
 			continue
 		}
-		if v == nil {
-			delete(cur, k)
-			continue
-		}
-		cur[k] = ws.carry(k, cur[k], v)
+		patchKey(cur, k, v, ws, mergeKeys)
 	}
 	return cur
 }
 
 // decodeWrite decodes a write body and checks the state it would store.
-// A failure returns the message for the 400 response.
-func (s *Store) decodeWrite(r *http.Request, op spec.Operation, body []byte, route Route, coll, id string) (Object, string) {
+// The type's secret, if the body carries one, is taken out of the object
+// first so nothing stores it; it is returned for the caller to apply once
+// the write succeeds. A failure returns the message for the 400 response.
+func (s *Store) decodeWrite(r *http.Request, op spec.Operation, body []byte, route Route, coll, id string, mt *mainType) (Object, *string, string) {
 	obj, ok := decodeBody(r, op, body)
 	if !ok {
-		return nil, notObjectMsg
+		return nil, nil, notObjectMsg
+	}
+	if k, missing := mt.missingRequired(obj); missing && route.Kind == KindCreate {
+		return nil, nil, "Payload validation error: 'Missing required property: " + k + "'."
+	}
+	var secret *string
+	if pw, ok := mt.takeSecret(obj); ok {
+		secret = &pw
 	}
 	req, resp, read := s.engine.schemas(route.Collection)
 	if read == nil {
 		read = resp
 	}
 	if err := s.checkWrite(route, coll, id, obj, req, read); err != nil {
-		return nil, err.Error()
+		return nil, nil, err.Error()
 	}
-	return obj, ""
+	return obj, secret, ""
 }
 
 // checkWrite validates the state a write would store against the read
@@ -383,31 +391,45 @@ func (s *Store) hasParent(parent parentRef) bool {
 	return found
 }
 
+// resolve returns op's store route and the path parameters r carries; false
+// when the store does not answer op or the path does not fit its template.
+func (s *Store) resolve(r *http.Request, op spec.Operation) (Route, map[string]string, bool) {
+	route, ok := s.engine.Route(op)
+	if !ok || route.Kind == KindNone {
+		return Route{}, nil, false
+	}
+	params, ok := pathParams(op.Template, r.URL.EscapedPath())
+	return route, params, ok
+}
+
 // Serve answers r, matched to op, from the store. The body argument is
 // the already-read, already-validated request body.
 func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation, body []byte) {
-	route, ok := s.engine.Route(op)
-	if !ok || route.Kind == KindNone {
-		notFound(w)
-		return
-	}
-	params, ok := pathParams(op.Template, r.URL.EscapedPath())
+	route, params, ok := s.resolve(r, op)
 	if !ok {
 		notFound(w)
 		return
 	}
+	if route.Link != nil {
+		s.serveLink(w, r, op, route, params, body)
+		return
+	}
+	mt, _ := s.engine.mainTypeFor(route.Collection)
 	parent := parentOf(route, params)
 	if !s.hasParent(parent) {
-		notFound(w)
+		pt, _ := s.engine.mainTypeFor(strings.TrimSuffix(route.Parent, "/"+lastSegment(route.Parent)))
+		notFoundFor(w, pt)
 		return
 	}
 	status, schema := successResponse(op.Op)
 	coll := fill(route.Collection, params)
+	s.resolveAltParam(mt, route, coll, params)
 	req, resp, read := s.engine.schemas(route.Collection)
 	var obj Object
+	var secret *string
 	if writesBody(route.Kind) {
 		var msg string
-		if obj, msg = s.decodeWrite(r, op, body, route, coll, params[route.IDParam]); msg != "" {
+		if obj, secret, msg = s.decodeWrite(r, op, body, route, coll, params[route.IDParam], mt); msg != "" {
 			badBody(w, msg)
 			return
 		}
@@ -417,21 +439,21 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 	case KindList:
 		s.serveList(w, r, op, coll, status, schema, req)
 	case KindCreate:
-		s.serveCreate(w, route, coll, parent, status, schema, req, obj)
+		s.serveCreate(w, r, route, mt, coll, parent, status, schema, req, obj, secret)
 	case KindRead:
 		o, found := s.get(coll, params[route.IDParam])
 		if !found {
-			notFound(w)
+			notFoundFor(w, mt)
 			return
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
 	case KindMerge, KindReplace:
-		s.serveWrite(w, route, coll, params[route.IDParam], status, schema, req, obj, updateStamp(read, resp))
+		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, secret, updateStamp(read, resp))
 	case KindDelete:
 		id := params[route.IDParam]
 		o, found := s.get(coll, id)
 		if !found || !s.remove(coll, id) {
-			notFound(w)
+			notFoundFor(w, mt)
 			return
 		}
 		writeJSON(w, status, schema, project(o, schema, req))
@@ -446,10 +468,14 @@ func (s *Store) serveList(w http.ResponseWriter, r *http.Request, op spec.Operat
 		return s.listWindow(coll, win)
 	})
 	if badFrom {
-		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "from: not a cursor issued by this mock", "invalid_query_string")
+		badCursor(w)
 		return
 	}
 	writeJSON(w, status, schema, projectPage(page, itemSchema, req))
+}
+
+func badCursor(w http.ResponseWriter) {
+	httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "from: not a cursor issued by this mock", "invalid_query_string")
 }
 
 // projectPage projects every item inside a paged list body.
@@ -478,15 +504,22 @@ func newIDFor(prop *openapi3.SchemaRef) string {
 	return id
 }
 
-func (s *Store) serveCreate(w http.ResponseWriter, route Route, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object) {
-	if id, _ := obj[route.IDField].(string); id == "" {
-		obj[route.IDField] = newIDFor(schemaProps(schema)[route.IDField])
+func (s *Store) serveCreate(w http.ResponseWriter, r *http.Request, route Route, mt *mainType, coll string, parent parentRef, status int, schema, req *openapi3.SchemaRef, obj Object, secret *string) {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
 	}
-	created, err := s.insert(coll, route.IDField, obj, stampFor(schema), false, parent)
+	pobj, _ := s.get(parent.coll, parent.id)
+	fillID(obj, route.IDField, mt, schema, createCtx{now: s.now(), baseURL: scheme + "://" + r.Host, parent: pobj, store: s})
+	created, err := s.createWithLinks(route, mt, coll, parent, obj, schema, secret)
 	switch {
+	case errors.Is(err, errLinkTarget):
+		notFoundFor(w, s.engine.linkTargetType(route.Collection))
 	case errors.Is(err, errConflict):
 		id, _ := obj[route.IDField].(string)
 		httperr.WriteMgmt(w, http.StatusConflict, "Conflict", fmt.Sprintf("An object with id %s already exists.", id), "already_exists")
+	case errors.Is(err, errUnique):
+		writeUnique(w, err)
 	case errors.Is(err, errNotFound):
 		notFound(w)
 	case errors.Is(err, errLimit):
@@ -499,18 +532,60 @@ func (s *Store) serveCreate(w http.ResponseWriter, route Route, coll string, par
 	}
 }
 
-func (s *Store) serveWrite(w http.ResponseWriter, route Route, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, st stamp) {
+// errLinkTarget means an initial link names a stored object that is missing.
+var errLinkTarget = errors.New("link target not found")
+
+// createWithLinks inserts obj. An organization's initial enabled_connections
+// are not stored on it (its response does not return them): each becomes a
+// link, as POST /organizations/{id}/enabled_connections would make it, and
+// the organization and its links are written together or not at all.
+func (s *Store) createWithLinks(route Route, mt *mainType, coll string, parent parentRef, obj Object, schema *openapi3.SchemaRef, secret *string) (Object, error) {
+	rp := s.engine.orgConnectionsPath(route.Collection)
+	items, _ := obj["enabled_connections"].([]any)
+	if rp == nil || items == nil {
+		return s.insert(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
+	}
+	delete(obj, "enabled_connections")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		if id, _ := item[rp.IDField].(string); !s.has(rp.Target, id) {
+			return nil, errLinkTarget
+		}
+	}
+	created, err := s.insertLocked(coll, route.IDField, obj, stampFor(schema), false, parent, mt.rules(), secret)
+	if err != nil {
+		return nil, err
+	}
+	owner, _ := created[route.IDField].(string)
+	ls := make([]link, 0, len(items))
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		id, _ := item[rp.IDField].(string)
+		ls = append(ls, rp.newLink(owner, id, rp.newFields(item)))
+	}
+	s.addLinks(rp.Rel, "", ls)
+	return created, nil
+}
+
+func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, coll, id string, status int, schema, req *openapi3.SchemaRef, obj Object, secret *string, st stamp) {
 	var (
 		out Object
 		err error
 	)
 	if route.Kind == KindMerge {
-		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection))
+		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules(), mt.mergeKeysOf(), secret)
 	} else {
-		out, err = s.replace(coll, id, route.IDField, obj, st)
+		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules(), secret)
+	}
+	var ue *uniqueErr
+	if errors.As(err, &ue) {
+		writeUnique(w, ue)
+		return
 	}
 	if err != nil {
-		notFound(w)
+		notFoundFor(w, mt)
 		return
 	}
 	writeJSON(w, status, schema, project(out, schema, req))

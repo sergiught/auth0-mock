@@ -21,6 +21,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+
+	"github.com/sergiught/auth0-mock/internal/journal"
 )
 
 type requestIDKey struct{}
@@ -221,23 +223,11 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 			reqCT := r.Header.Get("Content-Type")
 			start := time.Now()
 
-			debugDumpMu.Lock()
-			// Empty headers= / query= fields render as `key=` with no
-			// value, which is visual noise and breaks key=value tooling
-			// (jq's PromQL-ish filters in particular). Omit them when
-			// there's nothing to say.
-			reqHeaders := interestingHeaders(r.Header)
-			reqQuery := scrubSensitiveQuery(r.URL.RawQuery)
-			reqEvent := log.Info().Int("body_bytes", len(reqBody))
-			if reqHeaders != "" {
-				reqEvent = reqEvent.Str("headers", reqHeaders)
-			}
-			if reqQuery != "" {
-				reqEvent = reqEvent.Str("query", reqQuery)
-			}
-			reqEvent.Msgf("→ %s %s", r.Method, r.URL.Path)
-			writeBodyBlock(bodyOut, reqBody, len(reqBody), reqCT)
-			debugDumpMu.Unlock()
+			// The request block prints after the handler runs, because
+			// only then is it known whether the store served the call
+			// (and so whether the body holds a write-only password).
+			ctx, stored := journal.TrackStored(r.Context())
+			r = r.WithContext(ctx)
 
 			rec := &debugRecorder{ResponseWriter: w, body: &bytes.Buffer{}}
 			// Defer the response-side dump so a handler panic doesn't
@@ -248,6 +238,25 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 				respCT := rec.Header().Get("Content-Type")
 				debugDumpMu.Lock()
 				defer debugDumpMu.Unlock()
+				// Empty headers= / query= fields render as `key=` with no
+				// value, which is visual noise and breaks key=value tooling
+				// (jq's PromQL-ish filters in particular). Omit them when
+				// there's nothing to say.
+				reqHeaders := interestingHeaders(r.Header)
+				reqQuery := scrubSensitiveQuery(r.URL.RawQuery)
+				reqEvent := log.Info().Int("body_bytes", len(reqBody))
+				if reqHeaders != "" {
+					reqEvent = reqEvent.Str("headers", reqHeaders)
+				}
+				if reqQuery != "" {
+					reqEvent = reqEvent.Str("query", reqQuery)
+				}
+				reqEvent.Msgf("→ %s %s", r.Method, r.URL.Path)
+				shown := reqBody
+				if stored() {
+					shown = journal.RedactStoredBody(reqBody)
+				}
+				writeBodyBlock(bodyOut, shown, len(reqBody), reqCT)
 				// Round latency to microsecond to drop the sub-µs jitter
 				// — `123.456µs` becomes `123µs`, and durations under
 				// 1µs collapse to `0s` (no µ character). Above 1ms, the

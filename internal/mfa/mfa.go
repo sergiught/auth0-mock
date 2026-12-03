@@ -49,7 +49,11 @@ type Context struct {
 	Realm string // Empty for plain password grant.
 	// Profile, when set, is the id_token profile to use after step-up instead
 	// of one derived from Subject.
-	Profile   map[string]any
+	Profile map[string]any
+	// Gen is the generation of Subject's Management API user when the token
+	// was issued, or 0 for a subject never stored. The token is valid only
+	// while that user exists with the same generation.
+	Gen       uint64
 	expiresAt time.Time
 }
 
@@ -112,6 +116,19 @@ func (s *Store) Issue(ctx Context) string {
 	ctx.expiresAt = s.now().Add(s.ttl)
 	s.tokens[tok] = ctx
 	return tok
+}
+
+// ForgetSubject drops every outstanding mfa_token issued for subject at
+// generation gen or before, to free them once the Management API user is
+// deleted. Newer tokens belong to a user created again with the same id.
+func (s *Store) ForgetSubject(subject string, gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, c := range s.tokens {
+		if c.Subject == subject && c.Gen <= gen {
+			delete(s.tokens, tok)
+		}
+	}
 }
 
 // Consume returns the Context registered against an mfa_token and removes it

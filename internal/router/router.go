@@ -195,7 +195,7 @@ func (d Deps) forNamespace(id string) (Deps, error) {
 	nd.Clock = clk
 	nd.Mgmt = nil
 	if d.MgmtEngine != nil {
-		nd.Mgmt = d.MgmtEngine.NewStore(clk.Now)
+		nd.Mgmt = d.MgmtEngine.NewStore(clk.Now).WithLogger(d.Log)
 	}
 	nd.Keys = d.Keys.WithNow(clk.Now)
 	size := 0
@@ -265,6 +265,15 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 	if d.Sessions == nil {
 		d.Sessions = session.NewStore()
 	}
+	if d.Mgmt != nil {
+		d.Mgmt.OnUserDelete(d.Sessions.ForgetSubject)
+		if d.PKCE != nil {
+			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
+		}
+		if d.MFA != nil {
+			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
+		}
+	}
 	if d.AuthorizeErrors == nil {
 		d.AuthorizeErrors = authorizeerr.NewStore()
 	}
@@ -289,7 +298,12 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		return nil, nil, fmt.Errorf("mount openapi: %w", err)
 	}
 
+	var userGeneration func(string) (uint64, bool)
+	if d.Mgmt != nil {
+		userGeneration = d.Mgmt.UserGeneration
+	}
 	authapi.Mount(authapi.Deps{
+		UserGeneration:               userGeneration,
 		Router:                       r,
 		Keys:                         d.Keys,
 		Issuer:                       d.Issuer,

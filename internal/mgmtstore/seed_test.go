@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -99,7 +100,9 @@ func TestExportOmitsPassword(t *testing.T) {
 	require.NoError(t, s.Load(raw(t, seedData)))
 	u, ok := s.get("/users", "auth0|u1")
 	require.True(t, ok)
-	assert.Equal(t, "Secret123!", u["password"])
+	assert.NotContains(t, u, "password")
+	pw, _ := s.password("auth0|u1")
+	assert.Equal(t, "Secret123!", pw)
 	for _, item := range s.Export()["users"].([]Object) {
 		assert.NotContains(t, item, "password")
 	}
@@ -416,4 +419,235 @@ func TestSeedAcceptsValuesAnUpdateBodyAccepts(t *testing.T) {
 	tg.read, tg.response = read, read
 	require.NoError(t, tg.checkObject(Object{"k": "abc"}))
 	require.Error(t, tg.checkObject(Object{"k": ""}))
+}
+
+const relationsSeed = `{
+  "users": [{"user_id": "auth0|alice", "email": "a@example.com", "connection": "Username-Password-Authentication"}],
+  "roles": [{"id": "rol_1", "name": "admin"}],
+  "connections": [{"id": "con_1", "name": "db", "strategy": "auth0"}],
+  "clients": [{"client_id": "cli_1", "name": "app", "app_type": "spa"}],
+  "organizations": [{"id": "org_1", "name": "acme"}],
+  "management_placeholder": null
+}`
+
+func relationsData(t *testing.T, rels string) map[string]json.RawMessage {
+	t.Helper()
+	m := raw(t, strings.Replace(relationsSeed, `,
+  "management_placeholder": null`, "", 1))
+	m["relations"] = json.RawMessage(rels)
+	return m
+}
+
+func TestSeedRelations(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(relationsData(t, `{
+	  "organizations/org_1/members/auth0|alice/roles": ["rol_1"],
+	  "organizations/org_1/members": ["auth0|alice"],
+	  "users/auth0|alice/roles": ["rol_1"],
+	  "roles/rol_1/permissions": [{"resource_server_identifier":"https://api","permission_name":"read:x"}],
+	  "users/auth0|alice/permissions": [{"resource_server_identifier":"https://api","permission_name":"write:x"}],
+	  "organizations/org_1/enabled_connections": [{"connection_id":"con_1","assign_membership_on_login":true}],
+	  "organizations/org_1/clients": [{"client_id":"cli_1","use_for_member_access":true}]
+	}`)))
+	assert.Equal(t, []string{"rol_1"}, h.ids("/api/v2/users/auth0%7Calice/roles", "", "", "id"))
+	assert.Equal(t, []string{"auth0|alice"}, h.ids("/api/v2/roles/rol_1/users", "", "", "user_id"))
+	assert.Equal(t, []string{"auth0|alice"}, h.ids("/api/v2/organizations/org_1/members", "", "", "user_id"))
+	assert.Equal(t, []string{"rol_1"}, h.ids("/api/v2/organizations/org_1/members/auth0%7Calice/roles", "", "", "id"))
+	assert.Equal(t, []string{"con_1"}, h.ids("/api/v2/organizations/org_1/connections", "", "", "connection_id"))
+	assert.Equal(t, []string{"cli_1"}, h.ids("/api/v2/organizations/org_1/clients", "", "clients", "client_id"))
+	assert.Equal(t, []string{"read:x"}, h.ids("/api/v2/roles/rol_1/permissions", "", "", "permission_name"))
+	assert.Equal(t, []string{"write:x", "read:x"}, h.ids("/api/v2/users/auth0%7Calice/permissions", "", "", "permission_name"))
+
+	e, _ := loadEngine(t)
+	for rels, want := range map[string]string{
+		`{"users/auth0|alice/roles": ["rol_9"]}`:                `management.relations."users/auth0|alice/roles"[0]: The role does not exist.`,
+		`{"users/auth0|nobody/roles": ["rol_1"]}`:               `management.relations."users/auth0|nobody/roles": The user does not exist.`,
+		`{"roles/rol_1/users": ["auth0|alice"]}`:                `management.relations."roles/rol_1/users"`,
+		`{"users/auth0|alice/roles": [5]}`:                      `management.relations."users/auth0|alice/roles"[0]: `,
+		`{"organizations/org_1/clients": [{"client_id": 5}]}`:   `management.relations."organizations/org_1/clients"[0]: `,
+		`{"users/auth0|alice/roles": "rol_1"}`:                  `management.relations."users/auth0|alice/roles": must be an array`,
+		`{"organizations/org_9/members/auth0|alice/roles": []}`: `management.relations."organizations/org_9/members/auth0|alice/roles": No organization found by that id or name`,
+	} {
+		s := e.NewStore(fixedNow)
+		err := s.Load(relationsData(t, rels))
+		require.Error(t, err, rels)
+		assert.Contains(t, err.Error(), want, rels)
+		assert.Empty(t, s.Export(), "all-or-nothing: "+rels)
+	}
+}
+
+func TestSeedRelationKeyOutsideRelations(t *testing.T) {
+	e, _ := loadEngine(t)
+	for _, key := range []string{"users/auth0|alice/roles", "organizations/org_1/enabled_connections", "organizations/org_1/clients", "roles/rol_1/users"} {
+		m := relationsData(t, `{}`)
+		delete(m, "relations")
+		m[key] = json.RawMessage(`[]`)
+		err := e.NewStore(fixedNow).Load(m)
+		require.Error(t, err, key)
+		assert.Contains(t, err.Error(), key)
+		assert.Contains(t, err.Error(), "management.relations")
+	}
+}
+
+func TestExportRelationsRoundTrip(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.s.Load(relationsData(t, `{
+	  "organizations/org_1/members": ["auth0|alice"],
+	  "organizations/org_1/members/auth0|alice/roles": ["rol_1"],
+	  "users/auth0|alice/roles": ["rol_1"],
+	  "roles/rol_1/permissions": [{"resource_server_identifier":"https://api","permission_name":"read:x"}],
+	  "organizations/org_1/enabled_connections": [{"connection_id":"con_1","assign_membership_on_login":true}],
+	  "organizations/org_1/clients": [{"client_id":"cli_1"}]
+	}`)))
+	code, _, b := h.do("POST", "/api/v2/users", "", `{"user_id":"auth0|bob","connection":"x","email":"b@b.co","password":"Secret123!"}`)
+	require.Equal(t, 201, code, string(b))
+	code, _, b = h.do("POST", "/api/v2/users/auth0%7Cbob/permissions", "", `{"permissions":[{"resource_server_identifier":"https://api","permission_name":"p"}]}`)
+	require.Equal(t, 201, code, string(b))
+
+	out1 := h.s.Export()
+	rels, ok := out1["relations"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, []any{"rol_1"}, rels["users/auth0|alice/roles"])
+	assert.Equal(t, []any{"auth0|alice"}, rels["organizations/org_1/members"])
+	assert.Equal(t, []any{map[string]any{"connection_id": "con_1", "assign_membership_on_login": true, "is_signup_enabled": false, "show_as_button": true, "is_enabled": true}}, rels["organizations/org_1/enabled_connections"])
+	assert.NotContains(t, rels, "organizations/org_1/connections")
+
+	b, err := json.Marshal(out1)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "Secret123!")
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(b, &m))
+	e, _ := loadEngine(t)
+	s2 := e.NewStore(fixedNow)
+	require.NoError(t, s2.Load(m))
+	b2, err := json.Marshal(s2.Export())
+	require.NoError(t, err)
+	assert.JSONEq(t, string(b), string(b2))
+}
+
+func TestCheckSeedRelations(t *testing.T) {
+	e, _ := loadEngine(t)
+	require.NoError(t, e.CheckSeed(relationsData(t, `{"users/auth0|alice/roles": ["rol_1"]}`)))
+	err := e.CheckSeed(relationsData(t, `{"users/auth0|alice/roles": ["rol_9"]}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "The role does not exist.")
+}
+
+func TestExportReloadsSameEmailOnTwoConnections(t *testing.T) {
+	h := newHarness(t)
+	for _, conn := range []string{"conn-a", "conn-b"} {
+		code, _, raw := h.do("POST", "/api/v2/users", "", `{"connection":"`+conn+`","email":"same@x.io","password":"pw-123456"}`)
+		require.Equal(t, 201, code, string(raw))
+	}
+	b, err := json.Marshal(h.s.Export())
+	require.NoError(t, err)
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(b, &m))
+	s2 := h.s.engine.NewStore(fixedNow)
+	require.NoError(t, s2.Load(m))
+	users := s2.list("/users")
+	require.Len(t, users, 2)
+	conns := []any{}
+	for _, u := range users {
+		conns = append(conns, firstIdentityConnection(u))
+	}
+	assert.ElementsMatch(t, []any{"conn-a", "conn-b"}, conns)
+}
+
+func firstIdentityConnection(u Object) any {
+	ids, _ := u["identities"].([]any)
+	if len(ids) == 0 {
+		return nil
+	}
+	m, _ := ids[0].(map[string]any)
+	return m["connection"]
+}
+
+func TestSeedRelationsAreSchemaChecked(t *testing.T) {
+	e, _ := loadEngine(t)
+	base := `"roles":[{"id":"rol_1","name":"r"}],"clients":[{"client_id":"c1","name":"app"}],"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],"organizations":[{"id":"org_1","name":"acme"}],`
+	for name, rel := range map[string]string{
+		"permission without a name":    `"roles/rol_1/permissions":[{"resource_server_identifier":"https://api"}]`,
+		"permission of the wrong type": `"roles/rol_1/permissions":[{"resource_server_identifier":1,"permission_name":"read:x"}]`,
+		"unknown connection field":     `"organizations/org_1/enabled_connections":[{"connection_id":"con_1","bogus":true}]`,
+		"unknown client field":         `"organizations/org_1/clients":[{"client_id":"c1","bogus":true}]`,
+	} {
+		err := e.NewStore(fixedNow).Load(raw(t, `{`+base+`"relations":{`+rel+`}}`))
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "management.relations.", name)
+	}
+}
+
+func TestSeedRelationsRejectBadTypes(t *testing.T) {
+	e, _ := loadEngine(t)
+	base := `"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],"organizations":[{"id":"org_1","name":"acme"}],"clients":[{"client_id":"c1","name":"app"}],`
+	for name, rel := range map[string]string{
+		"enum value":   `"organizations/org_1/connections":[{"connection_id":"con_1","organization_access_level":"root"}]`,
+		"boolean type": `"organizations/org_1/enabled_connections":[{"connection_id":"con_1","is_enabled":"yes"}]`,
+		"missing id":   `"organizations/org_1/connections":[{"is_enabled":true}]`,
+		"client bool":  `"organizations/org_1/clients":[{"client_id":"c1","use_for_member_access":"x"}]`,
+	} {
+		err := e.NewStore(fixedNow).Load(raw(t, `{`+base+`"relations":{`+rel+`}}`))
+		require.Error(t, err, name)
+	}
+}
+
+// A default a PATCH removed stays removed across Export and Load, while an
+// object never patched still gets its defaults from a seed without them.
+func TestPatchRemovedDefaultsSurviveExportReload(t *testing.T) {
+	h := newHarness(t)
+	code, got, body := h.do("POST", "/api/v2/users", "", `{"connection":"Username-Password-Authentication","email":"a@x.io","password":"Passw0rd!"}`)
+	require.Equal(t, 201, code, string(body))
+	id := got["user_id"].(string)
+	code, _, body = h.do("PATCH", "/api/v2/users/"+id, "", `{"name":null,"nickname":null,"picture":null}`)
+	require.Equal(t, 200, code, string(body))
+	_, patched, _ := h.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		require.NotContains(t, patched, k)
+	}
+
+	h2 := &harness{t: t, s: h.reloadExport(), v: h.v}
+	_, after, _ := h2.do("GET", "/api/v2/users/"+id, "", "")
+	for _, k := range []string{"name", "nickname", "picture"} {
+		assert.NotContains(t, after, k)
+	}
+
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	require.NoError(t, s.Load(raw(t, `{"users":[{"user_id":"auth0|u2","connection":"Username-Password-Authentication","email":"b@x.io"}]}`)))
+	h3 := &harness{t: t, s: s, v: h.v}
+	_, fresh, _ := h3.do("GET", "/api/v2/users/auth0|u2", "", "")
+	assert.Equal(t, "b@x.io", fresh["name"])
+	assert.Equal(t, "b", fresh["nickname"])
+}
+
+// A seed organization's enabled_connections become links, as POST does.
+func TestLoadOrganizationEnabledConnections(t *testing.T) {
+	e, _, _ := loadShared(t)
+	s := e.NewStore(fixedNow)
+	seed := `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_1","is_signup_enabled":true}]}]}`
+	require.NoError(t, s.Load(raw(t, seed)))
+	h := &harness{t: t, s: s, v: newHarness(t).v}
+	_, _, body := h.do("GET", "/api/v2/organizations/org_1/enabled_connections", "", "")
+	var list []map[string]any
+	require.NoError(t, json.Unmarshal(body, &list), string(body))
+	require.Len(t, list, 1)
+	assert.Equal(t, "con_1", list[0]["connection_id"])
+	assert.Equal(t, true, list[0]["is_signup_enabled"])
+	assert.Equal(t, false, list[0]["assign_membership_on_login"])
+	_, org, _ := h.do("GET", "/api/v2/organizations/org_1", "", "")
+	assert.NotContains(t, org, "enabled_connections")
+	h.reloadExport()
+
+	// An older seed naming a connection it lacks still loads; the entry is
+	// skipped with a warning and the others link.
+	var logs strings.Builder
+	s3 := e.NewStore(fixedNow).WithLogger(zerolog.New(&logs))
+	require.NoError(t, s3.Load(raw(t, `{"connections":[{"id":"con_1","name":"db","strategy":"auth0"}],
+		"organizations":[{"id":"org_1","name":"acme","enabled_connections":[{"connection_id":"con_x"},{"connection_id":"con_1"}]}]}`)))
+	assert.Contains(t, logs.String(), "con_x")
+	assert.Contains(t, logs.String(), "org_1")
+	h3 := &harness{t: t, s: s3, v: h.v}
+	assert.Equal(t, []string{"con_1"}, h3.ids("/api/v2/organizations/org_1/enabled_connections", "", "", "connection_id"))
 }

@@ -308,40 +308,40 @@ PATCH	/api/v2/organizations/{id}	merge	id=id
 GET	/api/v2/organizations/{id}/client-grants	stub
 POST	/api/v2/organizations/{id}/client-grants	stub
 DELETE	/api/v2/organizations/{id}/client-grants/{grant_id}	stub
-DELETE	/api/v2/organizations/{id}/clients	stub
-GET	/api/v2/organizations/{id}/clients	stub
-POST	/api/v2/organizations/{id}/clients	stub
-GET	/api/v2/organizations/{id}/clients/{client_id}	stub
-PATCH	/api/v2/organizations/{id}/clients/{client_id}	stub
-GET	/api/v2/organizations/{id}/connections	list	id=connection_id	parent=/organizations/{id}
-POST	/api/v2/organizations/{id}/connections	create	id=connection_id	parent=/organizations/{id}
-DELETE	/api/v2/organizations/{id}/connections/{connection_id}	delete	id=connection_id	parent=/organizations/{id}
-GET	/api/v2/organizations/{id}/connections/{connection_id}	read	id=connection_id	parent=/organizations/{id}
-PATCH	/api/v2/organizations/{id}/connections/{connection_id}	merge	id=connection_id	parent=/organizations/{id}
+DELETE	/api/v2/organizations/{id}/clients	link-remove	link=org-clients
+GET	/api/v2/organizations/{id}/clients	link-list	link=org-clients
+POST	/api/v2/organizations/{id}/clients	link-add	link=org-clients
+GET	/api/v2/organizations/{id}/clients/{client_id}	link-read	link=org-clients
+PATCH	/api/v2/organizations/{id}/clients/{client_id}	link-update	link=org-clients
+GET	/api/v2/organizations/{id}/connections	link-list	link=org-connections
+POST	/api/v2/organizations/{id}/connections	link-add	link=org-connections
+DELETE	/api/v2/organizations/{id}/connections/{connection_id}	link-delete	link=org-connections
+GET	/api/v2/organizations/{id}/connections/{connection_id}	link-read	link=org-connections
+PATCH	/api/v2/organizations/{id}/connections/{connection_id}	link-update	link=org-connections
 GET	/api/v2/organizations/{id}/discovery-domains	list	id=id	parent=/organizations/{id}
 POST	/api/v2/organizations/{id}/discovery-domains	create	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/discovery-domains/name/{discovery_domain}	stub
 DELETE	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	delete	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	read	id=id	parent=/organizations/{id}
 PATCH	/api/v2/organizations/{id}/discovery-domains/{discovery_domain_id}	merge	id=id	parent=/organizations/{id}
-GET	/api/v2/organizations/{id}/enabled_connections	stub
-POST	/api/v2/organizations/{id}/enabled_connections	stub
-DELETE	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
-GET	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
-PATCH	/api/v2/organizations/{id}/enabled_connections/{connectionId}	stub
+GET	/api/v2/organizations/{id}/enabled_connections	link-list	link=org-connections
+POST	/api/v2/organizations/{id}/enabled_connections	link-add	link=org-connections
+DELETE	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-delete	link=org-connections
+GET	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-read	link=org-connections
+PATCH	/api/v2/organizations/{id}/enabled_connections/{connectionId}	link-update	link=org-connections
 GET	/api/v2/organizations/{id}/invitations	list	id=id	parent=/organizations/{id}
 POST	/api/v2/organizations/{id}/invitations	create	id=id	parent=/organizations/{id}
 DELETE	/api/v2/organizations/{id}/invitations/{invitation_id}	delete	id=id	parent=/organizations/{id}
 GET	/api/v2/organizations/{id}/invitations/{invitation_id}	read	id=id	parent=/organizations/{id}
-DELETE	/api/v2/organizations/{id}/members	stub
-GET	/api/v2/organizations/{id}/members	stub
-POST	/api/v2/organizations/{id}/members	stub
+DELETE	/api/v2/organizations/{id}/members	link-remove	link=org-members
+GET	/api/v2/organizations/{id}/members	link-list	link=org-members
+POST	/api/v2/organizations/{id}/members	link-add	link=org-members
 GET	/api/v2/organizations/{id}/members/{user_id}/effective-roles	stub
 GET	/api/v2/organizations/{id}/members/{user_id}/effective-roles/sources/groups	stub
-DELETE	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-GET	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-POST	/api/v2/organizations/{id}/members/{user_id}/roles	stub
-GET	/api/v2/organizations/{id}/roles/{role_id}/members	stub
+DELETE	/api/v2/organizations/{id}/members/{user_id}/roles	link-remove	link=org-member-roles
+GET	/api/v2/organizations/{id}/members/{user_id}/roles	link-list	link=org-member-roles
+POST	/api/v2/organizations/{id}/members/{user_id}/roles	link-add	link=org-member-roles
+GET	/api/v2/organizations/{id}/roles/{role_id}/members	link-list	link=org-member-roles
 GET	/api/v2/organizations/{organization_id}/groups	stub
 DELETE	/api/v2/organizations/{organization_id}/groups/{group_id}/roles	stub
 GET	/api/v2/organizations/{organization_id}/groups/{group_id}/roles	stub
@@ -385,11 +385,11 @@ PATCH	/api/v2/roles/{id}	merge	id=id
 DELETE	/api/v2/roles/{id}/groups	stub
 GET	/api/v2/roles/{id}/groups	stub
 POST	/api/v2/roles/{id}/groups	stub
-DELETE	/api/v2/roles/{id}/permissions	stub
-GET	/api/v2/roles/{id}/permissions	stub
-POST	/api/v2/roles/{id}/permissions	stub
-GET	/api/v2/roles/{id}/users	stub
-POST	/api/v2/roles/{id}/users	stub
+DELETE	/api/v2/roles/{id}/permissions	link-remove	link=role-permissions
+GET	/api/v2/roles/{id}/permissions	link-list	link=role-permissions
+POST	/api/v2/roles/{id}/permissions	link-add	link=role-permissions
+GET	/api/v2/roles/{id}/users	link-list	link=user-roles
+POST	/api/v2/roles/{id}/users	link-add	link=user-roles
 GET	/api/v2/rules	list	id=id
 POST	/api/v2/rules	create	id=id
 GET	/api/v2/rules-configs	stub
@@ -464,16 +464,16 @@ DELETE	/api/v2/users/{id}/identities/{provider}/{user_id}	stub
 GET	/api/v2/users/{id}/logs	stub
 POST	/api/v2/users/{id}/multifactor/actions/invalidate-remember-browser	stub
 DELETE	/api/v2/users/{id}/multifactor/{provider}	stub
-GET	/api/v2/users/{id}/organizations	stub
-DELETE	/api/v2/users/{id}/permissions	stub
-GET	/api/v2/users/{id}/permissions	stub
-POST	/api/v2/users/{id}/permissions	stub
+GET	/api/v2/users/{id}/organizations	link-list	link=org-members
+DELETE	/api/v2/users/{id}/permissions	link-remove	link=user-permissions
+GET	/api/v2/users/{id}/permissions	link-list	link=user-permissions
+POST	/api/v2/users/{id}/permissions	link-add	link=user-permissions
 POST	/api/v2/users/{id}/recovery-code-regeneration	stub
 POST	/api/v2/users/{id}/revoke-access	stub
 POST	/api/v2/users/{id}/risk-assessments/clear	stub
-DELETE	/api/v2/users/{id}/roles	stub
-GET	/api/v2/users/{id}/roles	stub
-POST	/api/v2/users/{id}/roles	stub
+DELETE	/api/v2/users/{id}/roles	link-remove	link=user-roles
+GET	/api/v2/users/{id}/roles	link-list	link=user-roles
+POST	/api/v2/users/{id}/roles	link-add	link=user-roles
 DELETE	/api/v2/users/{user_id}/refresh-tokens	stub
 GET	/api/v2/users/{user_id}/refresh-tokens	stub
 DELETE	/api/v2/users/{user_id}/sessions	stub

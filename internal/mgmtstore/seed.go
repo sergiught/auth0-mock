@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -508,12 +509,20 @@ func (t target) parent() (coll, id string, ok bool) {
 func (s *Store) Load(data map[string]json.RawMessage) error {
 	scratch := s.engine.NewStore(s.now)
 	scratch.max = s.max
+	scratch.log = s.log
 	if err := scratch.loadAll(data); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.colls, s.settings = scratch.colls, scratch.settings
+	s.colls, s.settings, s.secrets, s.links = scratch.colls, scratch.settings, scratch.secrets, scratch.links
+	// Fresh generations from this store's counter, never reusing one.
+	s.gens = map[string]uint64{}
+	if c := s.colls["/users"]; c != nil {
+		for _, id := range c.order {
+			s.assignGenLocked("/users", id)
+		}
+	}
 	return nil
 }
 
@@ -523,14 +532,27 @@ func (s *Store) loadAll(data map[string]json.RawMessage) error {
 		return strings.Count(keys[i], "/") < strings.Count(keys[j], "/")
 	})
 	for _, key := range keys {
+		if key == relationsKey {
+			continue
+		}
 		if err := s.loadKey(key, data[key]); err != nil {
 			return err
 		}
+	}
+	if err := s.linkSeededConns(); err != nil {
+		return err
+	}
+	// Relations load last, so both ends of every link are in the seed.
+	if rawVal, ok := data[relationsKey]; ok {
+		return s.loadRelations(rawVal)
 	}
 	return nil
 }
 
 func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
+	if rp, params, ok := s.engine.relPathAt("/" + key); ok {
+		return s.loadTopLevelLinks(key, rp, params, rawVal)
+	}
 	t, ok := s.engine.lookup("/" + key)
 	if !ok {
 		return fmt.Errorf("management.%q: not a stored collection or settings path", key)
@@ -571,21 +593,288 @@ func (s *Store) loadKey(key string, rawVal json.RawMessage) error {
 	return nil
 }
 
+// loadTopLevelLinks loads a relation path seeded at the top level of
+// management: only the PR 1 org connections key may be.
+func (s *Store) loadTopLevelLinks(key string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
+	if rp != &relOrgConnections.Paths[1] {
+		return fmt.Errorf("management.%q: relation links belong under management.relations", key)
+	}
+	return s.loadLinks(fmt.Sprintf("management.%q", key), rp, params, rawVal)
+}
+
+// relationsKey is the management key holding every relation's links.
+const relationsKey = "relations"
+
+// relPathAt finds the relation path whose template fits path.
+func (e *Engine) relPathAt(path string) (*relPath, map[string]string, bool) {
+	for _, rel := range relations {
+		for i := range rel.Paths {
+			rp := &rel.Paths[i]
+			if params, ok := pathParams(rp.Template, path); ok {
+				return rp, params, true
+			}
+		}
+	}
+	return nil, nil, false
+}
+
+// loadRelations loads management.relations: each key is the owning path of a
+// relation with ids filled in, each value the links its POST body carries.
+func (s *Store) loadRelations(rawVal json.RawMessage) error {
+	var all map[string]json.RawMessage
+	if err := decodeJSON(rawVal, &all); err != nil || all == nil {
+		return fmt.Errorf("management.%s: must be an object", relationsKey)
+	}
+	type entry struct {
+		key    string
+		rp     *relPath
+		params map[string]string
+	}
+	var entries []entry
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		rp, params, ok := s.engine.relPathAt("/" + key)
+		if !ok || rp.Reverse {
+			return fmt.Errorf("management.%s.%q: not an owning relation path", relationsKey, key)
+		}
+		entries = append(entries, entry{key, rp, params})
+	}
+	// A relation's order in the table puts members before member roles.
+	order := func(rp *relPath) int { return slices.Index(relations, rp.Rel) }
+	slices.SortStableFunc(entries, func(a, b entry) int { return order(a.rp) - order(b.rp) })
+	for _, e := range entries {
+		if err := s.loadLinks(fmt.Sprintf("management.%s.%q", relationsKey, e.key), e.rp, e.params, all[e.key]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// postBody returns the body one link item travels in on the path's POST, so
+// a seed item is checked by the schema the API checks it with.
+func (rp *relPath) postBody(item any) Object {
+	if rp.IDField != "" && rp.Single {
+		obj, _ := item.(map[string]any)
+		return obj
+	}
+	return Object{rp.BodyKey: []any{item}}
+}
+
+// checkLinkItem validates one seed item against the path's POST schema.
+func (e *Engine) checkLinkItem(rp *relPath, item any) error {
+	if rp.IDField != "" {
+		return e.checkLinkObject(rp, item)
+	}
+	for _, op := range e.ops {
+		if op.Method != http.MethodPost || strings.TrimPrefix(op.Template, "/api/v2") != rp.Template {
+			continue
+		}
+		body := bodySchema(op.Op)
+		if body == nil || body.Value == nil {
+			return nil
+		}
+		return body.Value.VisitJSON(rp.postBody(item), openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails())
+	}
+	return nil
+}
+
+// linkFieldSchemas returns, per field name, the schemas of that field in the
+// POST and PATCH bodies of every path that writes rel's links: the aliases of
+// a relation can each take fields the others lack, and the store holds the
+// union.
+func (e *Engine) linkFieldSchemas(rel *relation) map[string][]*openapi3.SchemaRef {
+	out := map[string][]*openapi3.SchemaRef{}
+	for i := range rel.Paths {
+		rp := &rel.Paths[i]
+		patch := rp.Template + "/{" + rp.ItemParam + "}"
+		for _, op := range e.ops {
+			tmpl := strings.TrimPrefix(op.Template, "/api/v2")
+			isPost := op.Method == http.MethodPost && tmpl == rp.Template
+			isPatch := op.Method == http.MethodPatch && rp.ItemParam != "" && tmpl == patch
+			if !isPost && !isPatch {
+				continue
+			}
+			body := bodySchema(op.Op)
+			if body == nil || body.Value == nil {
+				continue
+			}
+			props := body.Value.Properties
+			if isPost && !rp.Single {
+				props = itemProps(body.Value.Properties[rp.BodyKey])
+			}
+			for k, ref := range props {
+				out[k] = append(out[k], ref)
+			}
+		}
+	}
+	return out
+}
+
+// itemProps returns the properties of the objects in an array property.
+func itemProps(arr *openapi3.SchemaRef) openapi3.Schemas {
+	if arr == nil || arr.Value == nil || arr.Value.Items == nil || arr.Value.Items.Value == nil {
+		return nil
+	}
+	return arr.Value.Items.Value.Properties
+}
+
+// checkLinkObject validates one seed link object of an IDField relation field
+// by field, against the union of schemas linkFieldSchemas holds. A null is
+// accepted (Export writes one for a defaulted field a PATCH removed), as is a
+// defaulted field no schema describes.
+func (e *Engine) checkLinkObject(rp *relPath, item any) error {
+	obj, ok := item.(map[string]any)
+	if !ok {
+		return errors.New("must be an object")
+	}
+	if id, _ := obj[rp.IDField].(string); id == "" {
+		return fmt.Errorf("property %q is missing", rp.IDField)
+	}
+	schemas := e.linkFieldSchemas(rp.Rel)
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
+		v := obj[k]
+		refs := schemas[k]
+		_, defaulted := rp.Rel.Defaults[k]
+		switch {
+		case len(refs) == 0 && defaulted, v == nil && k != rp.IDField:
+			continue
+		case len(refs) == 0:
+			return fmt.Errorf("property %q is unsupported", k)
+		}
+		err := checkAgainst(refs, v)
+		if err != nil {
+			return fmt.Errorf("property %q: %w", k, err)
+		}
+	}
+	return nil
+}
+
+// checkAgainst reports whether v fits one of refs; a schema-less ref accepts.
+func checkAgainst(refs []*openapi3.SchemaRef, v any) error {
+	var err error
+	for _, ref := range refs {
+		if ref.Value == nil {
+			return nil
+		}
+		if err = ref.Value.VisitJSON(v, openapi3.VisitAsRequest(), patternOption, openapi3.DisableSchemaErrorDetails()); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+// linkPatch returns the keys of a link PATCH body worth storing: those a
+// POST or PATCH schema of the relation's paths describes (or a default
+// names), never IDField or SubKey, so Export always reloads. A known key of
+// the wrong type is an error. Nulls pass, as a seed accepts them.
+func (e *Engine) linkPatch(rp *relPath, patch Object) (Object, error) {
+	schemas := e.linkFieldSchemas(rp.Rel)
+	out := Object{}
+	for _, k := range slices.Sorted(maps.Keys(patch)) {
+		v := patch[k]
+		_, defaulted := rp.Rel.Defaults[k]
+		refs := schemas[k]
+		switch {
+		case k == rp.IDField || k == rp.SubKey, len(refs) == 0 && !defaulted:
+			continue
+		case v == nil, len(refs) == 0:
+		default:
+			if err := checkAgainst(refs, v); err != nil {
+				return nil, fmt.Errorf("property %q: %w", k, err)
+			}
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// loadLinks links the owner the path names to each seed item. Both ends must
+// already be in the seed; label prefixes every error.
+func (s *Store) loadLinks(label string, rp *relPath, params map[string]string, rawVal json.RawMessage) error {
+	var items []any
+	if err := decodeJSON(rawVal, &items); err != nil || items == nil {
+		return fmt.Errorf("%s: must be an array", label)
+	}
+	owner, scope := params[rp.OwnerParam], params[rp.ScopeParam]
+	if !s.has(fill(rp.Owner, params), owner) {
+		ownerType, _ := s.engine.mainTypeFor(rp.Owner)
+		return fmt.Errorf("%s: %s", label, ownerType.notFoundMsg)
+	}
+	if rp.Rel.ScopeColl != "" && !s.has(rp.Rel.ScopeColl, scope) {
+		scopeType, _ := s.engine.mainTypeFor(rp.Rel.ScopeColl)
+		return fmt.Errorf("%s: %s", label, scopeType.notFoundMsg)
+	}
+	target := fill(rp.Target, params)
+	for i, item := range items {
+		if err := s.engine.checkLinkItem(rp, item); err != nil {
+			return fmt.Errorf("%s[%d]: %w", label, i, err)
+		}
+		var l link
+		switch obj, _ := item.(map[string]any); {
+		case rp.Target == "":
+			rsi, _ := obj["resource_server_identifier"].(string)
+			name, _ := obj["permission_name"].(string)
+			l = rp.newLink(owner, permKey(rsi, name), Object{"resource_server_identifier": rsi, "permission_name": name})
+		case rp.IDField != "":
+			id, _ := obj[rp.IDField].(string)
+			fields := rp.newFields(obj)
+			// An explicit null removes the field: no default applies.
+			maps.DeleteFunc(fields, func(_ string, v any) bool { return v == nil })
+			l = rp.newLink(owner, id, fields)
+		default:
+			id, _ := item.(string)
+			l = rp.newLink(owner, id, nil)
+		}
+		if rp.Target != "" && !s.has(target, rp.otherEnd(l)) {
+			targetType, _ := s.engine.mainTypeFor(rp.Target)
+			return fmt.Errorf("%s[%d]: %s", label, i, targetType.notFoundMsg)
+		}
+		s.addLinks(rp.Rel, scope, []link{l})
+	}
+	return nil
+}
+
 // loadItem checks one seed object and adds it through the create path.
 func (s *Store) loadItem(path string, t target, obj Object) error {
 	if obj == nil {
 		return errors.New("must be an object")
 	}
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	var pobj Object
+	if pc, pid, has := t.parent(); has {
+		pobj, _ = s.get(pc, pid)
+	}
+	// An explicit null on a defaulted field records a PATCH removal: take
+	// it out before checking, and keep the default from refilling it.
+	removed := s.takeRemovedDefaults(mt, obj, pobj)
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
-	if id, _ := obj[t.route.IDField].(string); id == "" {
-		obj[t.route.IDField] = newIDFor(schemaProps(t.response)[t.route.IDField])
+	var conns []any
+	if rp := s.engine.orgConnectionsPath(t.route.Collection); rp != nil {
+		conns, _ = obj["enabled_connections"].([]any)
+		delete(obj, "enabled_connections")
 	}
-	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{})
+	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), parent: pobj, store: s})
+	for _, k := range removed {
+		delete(obj, k)
+	}
+	pw, hasPW := mt.takeSecret(obj)
+	var secret *string
+	if hasPW {
+		secret = &pw
+	}
+	_, err := s.insert(path, t.route.IDField, obj, stampFor(t.response), true, parentRef{}, mt.rules(), secret)
+	if err == nil && conns != nil {
+		id, _ := obj[t.route.IDField].(string)
+		s.seeded = append(s.seeded, seededConns{id, conns})
+	}
 	switch {
 	case errors.Is(err, errConflict):
 		return fmt.Errorf("duplicate id %v", obj[t.route.IDField])
+	case errors.Is(err, errUnique):
+		var ue *uniqueErr
+		errors.As(err, &ue)
+		return errors.New(ue.rule.msg)
 	case errors.Is(err, errLimit):
 		return fmt.Errorf("%d objects is the most %s holds", s.max, path)
 	}
@@ -608,21 +897,14 @@ func (s *Store) CheckSeed(data map[string]json.RawMessage) error {
 // an array of objects projected like a GET response, and every written
 // settings path as stored.
 func (s *Store) Export() map[string]any {
-	s.mu.Lock()
-	colls := make([]string, 0, len(s.colls))
-	for k, c := range s.colls {
-		if len(c.order) > 0 {
-			colls = append(colls, k)
-		}
-	}
-	settings := make(map[string]Object, len(s.settings))
-	for k, o := range s.settings {
-		settings[k] = copyObject(o)
-	}
-	s.mu.Unlock()
-
+	snap := s.snapshot()
+	colls := snap.colls
+	settings := snap.settings
+	rels := snap.rels
 	out := map[string]any{}
-	for _, k := range colls {
+	// One scan of the snapshot, not a locked copy of the connections per item.
+	strategies := connectionStrategies(colls["/connections"])
+	for _, k := range slices.Sorted(maps.Keys(colls)) {
 		t, ok := s.engine.lookup(k) // Stored keys are already escaped.
 		if !ok {
 			continue
@@ -631,7 +913,9 @@ func (s *Store) Export() map[string]any {
 		if schema == nil {
 			schema = t.response
 		}
-		out[strings.TrimPrefix(k, "/")] = projectAll(s.list(k), schema, t.proj)
+		items := projectAll(colls[k], schema, t.proj)
+		s.markRemovedDefaults(t, colls[k], items, strategies)
+		out[strings.TrimPrefix(k, "/")] = items
 	}
 	for k, o := range settings {
 		if t, ok := s.engine.lookup(k); ok {
@@ -639,5 +923,190 @@ func (s *Store) Export() map[string]any {
 		}
 		out[strings.TrimPrefix(k, "/")] = o
 	}
+	if len(rels) > 0 {
+		out[relationsKey] = rels
+	}
 	return out
+}
+
+// snapshot is a copy of the exportable state taken under one lock hold, so
+// the relations in it always match the objects they link.
+type snapshot struct {
+	colls    map[string][]Object
+	settings map[string]Object
+	rels     map[string]any
+}
+
+// snapshot copies the non-empty collections, the settings and the links
+// under one acquisition of s.mu. The caller projects the copy unlocked.
+func (s *Store) snapshot() snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snap := snapshot{
+		colls:    make(map[string][]Object, len(s.colls)),
+		settings: make(map[string]Object, len(s.settings)),
+	}
+	for k, c := range s.colls {
+		if len(c.order) == 0 {
+			continue
+		}
+		objs := make([]Object, 0, len(c.order))
+		for _, id := range c.order {
+			objs = append(objs, copyObject(c.objs[id]))
+		}
+		snap.colls[k] = objs
+	}
+	for k, o := range s.settings {
+		snap.settings[k] = copyObject(o)
+	}
+	snap.rels = s.exportLinks()
+	return snap
+}
+
+var linkKeyEscaper = strings.NewReplacer("%", "%25", "/", "%2F")
+
+// exportLinks returns the links in seed shape: each key is the owning path
+// of a relation with ids filled in, each value the items its POST carries,
+// in link order. Caller holds s.mu.
+func (s *Store) exportLinks() map[string]any {
+	out := map[string]any{}
+	for _, rel := range relations {
+		rp := &rel.Paths[0]
+		for _, ckey := range slices.Sorted(maps.Keys(s.links)) {
+			scope, ok := strings.CutPrefix(ckey, rel.Name+"\x00")
+			if !ok {
+				continue
+			}
+			byOwner := map[string][]any{}
+			for _, l := range s.links[ckey] {
+				owner := l.a
+				if rp.Reverse {
+					owner = l.b
+				}
+				byOwner[owner] = append(byOwner[owner], rp.seedItem(l))
+			}
+			for owner, items := range byOwner {
+				params := map[string]string{rp.OwnerParam: linkKeyEscaper.Replace(owner)}
+				if rp.ScopeParam != "" {
+					params[rp.ScopeParam] = linkKeyEscaper.Replace(scope)
+				}
+				out[strings.TrimPrefix(fillRaw(rp.Template, params), "/")] = items
+			}
+		}
+	}
+	return out
+}
+
+// fillRaw replaces every {param} segment of template with its value, as is.
+func fillRaw(template string, params map[string]string) string {
+	segs := strings.Split(template, "/")
+	for i, seg := range segs {
+		if isParam(seg) {
+			segs[i] = params[paramName(seg)]
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
+// seedItem is the item l takes in a seed: the other end's id, a permission
+// pair, or the POST object holding the id and the link's fields.
+func (rp *relPath) seedItem(l link) any {
+	switch {
+	case rp.Target == "":
+		return copyObject(l.fields)
+	case rp.IDField != "":
+		obj := copyObject(l.fields)
+		// A defaulted field a PATCH removed exports as an explicit null,
+		// so a reload does not restore the default.
+		for k := range rp.Rel.Defaults {
+			if _, ok := obj[k]; !ok {
+				obj[k] = nil
+			}
+		}
+		obj[rp.IDField] = rp.otherEnd(l)
+		return obj
+	}
+	return rp.otherEnd(l)
+}
+
+// markRemovedDefaults writes an explicit null into each exported item for a
+// field its type's create defaults would fill but the stored object lacks (a
+// PATCH removed it), so Load does not apply the default again.
+func (s *Store) markRemovedDefaults(t target, stored, items []Object, strategies map[string]string) {
+	mt, _ := s.engine.mainTypeFor(t.route.Collection)
+	if mt == nil || mt.defaults == nil {
+		return
+	}
+	var pobj Object
+	if pc, pid, has := t.parent(); has {
+		pobj, _ = s.get(pc, pid)
+	}
+	for i, o := range stored {
+		def := copyObject(o)
+		mt.defaults(def, createCtx{now: s.now(), parent: pobj, store: s, strategies: strategies})
+		for k := range def {
+			if _, ok := o[k]; !ok {
+				items[i][k] = nil
+			}
+		}
+	}
+}
+
+// takeRemovedDefaults deletes from obj each key holding an explicit null that
+// mt's create defaults would fill, and returns those keys.
+func (s *Store) takeRemovedDefaults(mt *mainType, obj, parent Object) []string {
+	if mt == nil || mt.defaults == nil {
+		return nil
+	}
+	var removed []string
+	probe := Object{}
+	for k, v := range obj {
+		if v == nil {
+			removed = append(removed, k)
+		} else {
+			probe[k] = v
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	def := copyObject(probe)
+	mt.defaults(def, createCtx{now: s.now(), parent: parent, store: s})
+	removed = slices.DeleteFunc(removed, func(k string) bool { _, ok := def[k]; return !ok })
+	for _, k := range removed {
+		delete(obj, k)
+	}
+	return removed
+}
+
+// linkSeededConns turns the enabled_connections of seed organizations into
+// links, as POST /organizations does; a duplicate of a link under relations
+// keeps the first, as the relation loader does.
+func (s *Store) linkSeededConns() error {
+	rp := s.engine.orgConnectionsPath("/organizations")
+	for _, sc := range s.seeded {
+		// A seed that loaded before links were made here may name a
+		// connection it lacks: skip that entry, as it was never linked.
+		kept := make([]any, 0, len(sc.items))
+		for _, v := range sc.items {
+			item, _ := v.(map[string]any)
+			id, _ := item[rp.IDField].(string)
+			if !s.has(rp.Target, id) {
+				s.log.Warn().Str("organization", sc.org).Str("connection", id).
+					Msg("seed: skipping enabled_connections entry for a connection that is not in the seed")
+				continue
+			}
+			kept = append(kept, v)
+		}
+		items, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		label := fmt.Sprintf("management.organizations: organization %q enabled_connections", sc.org)
+		if err := s.loadLinks(label, rp, map[string]string{rp.OwnerParam: sc.org}, items); err != nil {
+			return err
+		}
+	}
+	s.seeded = nil
+	return nil
 }

@@ -119,7 +119,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), username, a.now(), false)
+	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), username, a.now(), a.Token.generation(username), false)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from

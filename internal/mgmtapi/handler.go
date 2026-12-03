@@ -3,6 +3,7 @@ package mgmtapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -34,6 +35,14 @@ type GenericHandler struct {
 }
 
 func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A store-handled write may carry a write-only password; flag it for
+	// redaction before the body is read, so a body-read failure (such as
+	// one over the size cap) is redacted too.
+	storeHandles := h.Mgmt != nil && h.Mgmt.Handles(h.Op)
+	if storeHandles {
+		journal.MarkRedact(r.Context())
+	}
+
 	// 0. Buffer the request body once: an HTTP body stream is read-once, and
 	//    both spec validation and request-matcher comparison need it.
 	var body []byte
@@ -47,15 +56,22 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body = b
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
+
 	// 1. Validate request against spec.
 	if err := h.Validator.ValidateRequest(r, h.Op); err != nil {
 		// Kin-openapi's err.Error() is multi-line with embedded
 		// Schema/Value blocks — useful for the operator at debug
 		// level, terrible for the wire response. ConciseValidationError
 		// trims to "<field>: <reason>".
+		// The raw error embeds the offending value, which for a store
+		// route may be a password; log the concise form there.
+		var logErr = err
+		if storeHandles {
+			logErr = errors.New(conciseValidationError(err))
+		}
 		h.Log.Debug().
 			Str("op", h.Op.Op.OperationID).
-			Err(err).
+			Err(logErr).
 			Msg("request failed spec validation")
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
 			conciseValidationError(err), "invalid_request")
@@ -67,7 +83,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Headers: r.Header,
 		Body:    body,
 	}
-	if h.Mgmt != nil && h.Mgmt.Handles(h.Op) {
+	if storeHandles {
 		// A stub registered with override wins over the store.
 		if exp := h.Store.FindOverride(r.Method, r.URL.Path, h.Op.Template, req); exp != nil {
 			h.respond(w, r, exp, body)

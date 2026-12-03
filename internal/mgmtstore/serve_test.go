@@ -79,14 +79,14 @@ func TestServeRoleRoundTrip(t *testing.T) {
 
 	code, errBody, _ := h.do("GET", "/api/v2/roles/"+id, "", "")
 	assert.Equal(t, 404, code)
-	assert.Equal(t, "inexistent_resource", errBody["errorCode"])
+	assert.Equal(t, "The role does not exist.", errBody["message"])
 }
 
 func TestServeNestedMissingParent(t *testing.T) {
 	h := newHarness(t)
 	code, body, _ := h.do("GET", "/api/v2/organizations/nope/invitations", "", "")
 	assert.Equal(t, 404, code)
-	assert.Equal(t, "inexistent_resource", body["errorCode"])
+	assert.Equal(t, "No organization found by that id or name", body["message"])
 
 	code, _, _ = h.do("POST", "/api/v2/organizations", "", `{"id":"o1","name":"org"}`)
 	require.Equal(t, 201, code)
@@ -147,7 +147,7 @@ func TestServeConflict409(t *testing.T) {
 	code, body, _ := h.do("POST", "/api/v2/users", "", `{"user_id":"u1","connection":"x"}`)
 	assert.Equal(t, 409, code)
 	assert.Equal(t, "already_exists", body["errorCode"])
-	assert.Equal(t, "An object with id u1 already exists.", body["message"])
+	assert.Equal(t, "An object with id auth0|u1 already exists.", body["message"])
 }
 
 func TestServeSettings(t *testing.T) {

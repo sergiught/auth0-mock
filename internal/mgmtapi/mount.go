@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/bearer"
 	"github.com/sergiught/auth0-mock/internal/httperr"
+	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
@@ -70,6 +71,15 @@ func Mount(opts MountOpts) error {
 			inner = bearer.RequireScopes(spec.OperationScopes(op.Op))(inner)
 		}
 		handler := bearerMW(inner)
+		// A store-handled write may carry a password: flag it for redaction
+		// outside the auth checks, so a 401 or 403 does not log it.
+		if opts.Mgmt != nil && opts.Mgmt.Handles(op) {
+			authed := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				journal.MarkRedact(r.Context())
+				authed.ServeHTTP(w, r)
+			})
+		}
 
 		if err := safeHandle(opts.Router, op.Method, op.Template, handler); err != nil {
 			if !isRouteConflict(err) {
@@ -87,6 +97,7 @@ func Mount(opts MountOpts) error {
 	// belong to admin0 / auth API mounts that 404 themselves).
 	prevNotFound := http.NotFoundHandler()
 	opts.Router.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		redactWhenStored(opts, r)
 		if !strings.HasPrefix(r.URL.Path, "/api/v2/") {
 			prevNotFound.ServeHTTP(w, r)
 			return
@@ -97,6 +108,7 @@ func Mount(opts MountOpts) error {
 	})
 	// Same treatment for 405 — chi defaults to text/plain there too.
 	opts.Router.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		redactWhenStored(opts, r)
 		if !strings.HasPrefix(r.URL.Path, "/api/v2/") {
 			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -131,4 +143,13 @@ func safeHandle(r chi.Router, method, path string, h http.Handler) (err error) {
 	}()
 	r.Method(method, path, h)
 	return nil
+}
+
+// redactWhenStored flags an unrouted /api/v2 request for redaction while the
+// store is on: a user write to a path the store does not serve (a trailing
+// slash, another case, a method the path lacks) still carries its password.
+func redactWhenStored(opts MountOpts, r *http.Request) {
+	if opts.Mgmt != nil && strings.HasPrefix(r.URL.Path, "/api/v2/") {
+		journal.MarkRedact(r.Context())
+	}
 }

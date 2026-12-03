@@ -49,7 +49,7 @@ func TestReset_WipesAllMatches(t *testing.T) {
 	d.Matches.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}", Kind: matches.KindTemplate, Response: matches.ResponseDef{Status: 200}})
 	d.Claims.Set(map[string]any{"role": "admin"})
 	d.ClaimMappings.Set(map[string]string{"resource": "https://example.com/resource"})
-	d.Sessions.RememberProfile("alice", map[string]any{"name": "Alice"})
+	d.Sessions.RememberProfile("alice", map[string]any{"name": "Alice"}, 0)
 	d.Sessions.RememberRefresh("rt", session.Grant{Subject: "alice"})
 	d.Permissions.Set("api", []string{"read:users"})
 	d.MFA.SetRequired(true)

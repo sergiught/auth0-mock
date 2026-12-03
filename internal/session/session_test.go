@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStore_RememberAndProfile(t *testing.T) {
@@ -15,7 +16,7 @@ func TestStore_RememberAndProfile(t *testing.T) {
 	_, ok := s.Profile("alice")
 	assert.False(t, ok)
 
-	s.RememberProfile("alice", map[string]any{"name": "Alice"})
+	s.RememberProfile("alice", map[string]any{"name": "Alice"}, 0)
 	got, ok := s.Profile("alice")
 	assert.True(t, ok)
 	assert.Equal(t, map[string]any{"name": "Alice"}, got)
@@ -24,7 +25,7 @@ func TestStore_RememberAndProfile(t *testing.T) {
 func TestStore_ProfileIsCopy(t *testing.T) {
 	s := NewStore()
 	in := map[string]any{"name": "Alice"}
-	s.RememberProfile("alice", in)
+	s.RememberProfile("alice", in, 0)
 	in["name"] = "mutated-input"
 	got, _ := s.Profile("alice")
 	assert.Equal(t, "Alice", got["name"])
@@ -35,15 +36,15 @@ func TestStore_ProfileIsCopy(t *testing.T) {
 
 func TestStore_LastWriteWins(t *testing.T) {
 	s := NewStore()
-	s.RememberProfile("alice", map[string]any{"name": "One"})
-	s.RememberProfile("alice", map[string]any{"name": "Two"})
+	s.RememberProfile("alice", map[string]any{"name": "One"}, 0)
+	s.RememberProfile("alice", map[string]any{"name": "Two"}, 0)
 	got, _ := s.Profile("alice")
 	assert.Equal(t, "Two", got["name"])
 }
 
 func TestStore_Clear(t *testing.T) {
 	s := NewStore()
-	s.RememberProfile("alice", map[string]any{"name": "Alice"})
+	s.RememberProfile("alice", map[string]any{"name": "Alice"}, 0)
 	s.Clear()
 	_, ok := s.Profile("alice")
 	assert.False(t, ok)
@@ -52,7 +53,7 @@ func TestStore_Clear(t *testing.T) {
 func TestStore_EvictsOldestWhenFull(t *testing.T) {
 	s := NewStore()
 	for i := 0; i <= MaxEntries; i++ {
-		s.RememberProfile(fmt.Sprintf("u%d", i), map[string]any{"i": i})
+		s.RememberProfile(fmt.Sprintf("u%d", i), map[string]any{"i": i}, 0)
 	}
 	_, ok := s.Profile("u0")
 	assert.False(t, ok, "oldest evicted")
@@ -62,7 +63,7 @@ func TestStore_EvictsOldestWhenFull(t *testing.T) {
 	assert.True(t, ok)
 
 	// Rewriting an existing subject must not evict anyone.
-	s.RememberProfile("u1", map[string]any{"i": -1})
+	s.RememberProfile("u1", map[string]any{"i": -1}, 0)
 	_, ok = s.Profile("u2")
 	assert.True(t, ok)
 }
@@ -76,7 +77,7 @@ func TestStore_Concurrent(t *testing.T) {
 			defer wg.Done()
 			for j := range 200 {
 				sub := fmt.Sprintf("u%d", (i+j)%10)
-				s.RememberProfile(sub, map[string]any{"j": j})
+				s.RememberProfile(sub, map[string]any{"j": j}, 0)
 				s.Profile(sub)
 			}
 		}()
@@ -149,7 +150,7 @@ func TestStore_RefreshEvictsOldestAtCap(t *testing.T) {
 func TestStore_ProfilesAndRefreshGrantsHaveSeparateCaps(t *testing.T) {
 	s := NewStore()
 	for i := 0; i < MaxEntries; i++ {
-		s.RememberProfile(fmt.Sprintf("p%d", i), map[string]any{"i": i})
+		s.RememberProfile(fmt.Sprintf("p%d", i), map[string]any{"i": i}, 0)
 	}
 	for i := 0; i < MaxEntries; i++ {
 		s.RememberRefresh(fmt.Sprintf("t%d", i), Grant{Subject: "u"})
@@ -184,7 +185,7 @@ func TestStore_AccessRememberAndClear(t *testing.T) {
 func TestLoginStartLookupEnd(t *testing.T) {
 	s := NewStore()
 	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	id := s.StartLogin("auth0|a", t0)
+	id := s.StartLogin("auth0|a", t0, 0)
 	assert.Len(t, id, 43)
 
 	l, ok := s.Login(id)
@@ -200,12 +201,12 @@ func TestLoginStartLookupEnd(t *testing.T) {
 
 func TestLoginIDsUnique(t *testing.T) {
 	s := NewStore()
-	assert.NotEqual(t, s.StartLogin("a", time.Now()), s.StartLogin("a", time.Now()))
+	assert.NotEqual(t, s.StartLogin("a", time.Now(), 0), s.StartLogin("a", time.Now(), 0))
 }
 
 func TestLoginClear(t *testing.T) {
 	s := NewStore()
-	id := s.StartLogin("a", time.Now())
+	id := s.StartLogin("a", time.Now(), 0)
 	s.Clear()
 	_, ok := s.Login(id)
 	assert.False(t, ok)
@@ -213,10 +214,10 @@ func TestLoginClear(t *testing.T) {
 
 func TestLoginEvictsOldest(t *testing.T) {
 	s := NewStore()
-	first := s.StartLogin("first", time.Now())
+	first := s.StartLogin("first", time.Now(), 0)
 	var last string
 	for i := 0; i < MaxEntries; i++ {
-		last = s.StartLogin("u", time.Now())
+		last = s.StartLogin("u", time.Now(), 0)
 	}
 	_, ok := s.Login(first)
 	assert.False(t, ok)
@@ -394,4 +395,65 @@ func TestPendingLogins_EvictsOldestAtMaxEntries(t *testing.T) {
 	assert.False(t, ok)
 	_, ok = s.Pending(second, now)
 	assert.True(t, ok)
+}
+
+func TestForgetSubject(t *testing.T) {
+	s := NewStore()
+	now := time.Now()
+	for _, sub := range []string{"auth0|x", "auth0|y"} {
+		s.RememberProfile(sub, map[string]any{"sub": sub}, 1)
+		s.RememberRefresh("rt-"+sub, Grant{Subject: sub, Gen: 1})
+		s.RememberAccess("at-"+sub, Access{Subject: sub, ExpiresAt: now.Add(time.Hour), Gen: 1})
+	}
+	lx, ly := s.StartLogin("auth0|x", now, 1), s.StartLogin("auth0|y", now, 1)
+	// The same id created again: generation 2 must outlive forgetting generation 1.
+	s.RememberRefresh("rt-new", Grant{Subject: "auth0|x", Gen: 2})
+	s.RememberAccess("at-new", Access{Subject: "auth0|x", ExpiresAt: now.Add(time.Hour), Gen: 2})
+	lnew := s.StartLogin("auth0|x", now, 2)
+
+	s.ForgetSubject("auth0|x", 1)
+
+	_, ok := s.Profile("auth0|x")
+	assert.False(t, ok)
+	_, ok = s.Login(lx)
+	assert.False(t, ok)
+	_, ok = s.Refresh("rt-auth0|x")
+	assert.False(t, ok)
+	_, ok = s.Access("at-auth0|x")
+	assert.False(t, ok)
+
+	_, ok = s.Profile("auth0|y")
+	assert.True(t, ok)
+	_, ok = s.Login(ly)
+	assert.True(t, ok)
+	_, ok = s.Refresh("rt-auth0|y")
+	assert.True(t, ok)
+	_, ok = s.Access("at-auth0|y")
+	assert.True(t, ok)
+
+	_, ok = s.Login(lnew)
+	assert.True(t, ok, "newer generation kept")
+	_, ok = s.Refresh("rt-new")
+	assert.True(t, ok, "newer generation kept")
+	_, ok = s.Access("at-new")
+	assert.True(t, ok, "newer generation kept")
+}
+
+// A profile remembered for a user created again outlives forgetting the
+// older generation, with its eviction order entry, and goes with its own.
+func TestForgetSubject_KeepsNewerProfile(t *testing.T) {
+	s := NewStore()
+	s.RememberProfile("auth0|x", map[string]any{"name": "new"}, 2)
+
+	s.RememberProfile("auth0|x", map[string]any{"name": "old"}, 1) // A late write for the old user.
+	s.ForgetSubject("auth0|x", 1)
+	p, ok := s.Profile("auth0|x")
+	require.True(t, ok, "newer generation kept")
+	assert.Equal(t, "new", p["name"])
+	assert.Equal(t, []string{"auth0|x"}, s.order)
+
+	s.ForgetSubject("auth0|x", 2)
+	_, ok = s.Profile("auth0|x")
+	assert.False(t, ok)
+	assert.Empty(t, s.order)
 }

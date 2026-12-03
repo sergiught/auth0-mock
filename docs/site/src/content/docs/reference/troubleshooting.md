@@ -196,3 +196,11 @@ CORS_ALLOWED_ORIGINS=http://localhost:3000
 ```
 
 See [Call the mock from a browser app](/auth0-mock/guides/browser-apps/).
+
+## Creating a user returns 409 "The user already exists."
+
+With `MGMT_STORE=true`, an email or username is unique within one connection. An earlier test, or the seed file, already created it. Reset with `POST /admin0/reset`, use a new email, or create the user in another connection.
+
+## Assigning a role returns 404
+
+The role must be stored first. Linking a user, organization member or permission to a role that was never created gets `The role does not exist.`. A missing user gets `The user does not exist.` the same way. Create the object, or put it in the [seed file](/auth0-mock/guides/seed-file/), then assign it. See [Stored data](/auth0-mock/guides/stored-data/#relations).
