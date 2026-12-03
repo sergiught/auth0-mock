@@ -70,7 +70,7 @@ To force a failure that a real session would not produce, match `prompt=none` wi
 
 ## Organizations
 
-Pass `organization` to `/authorize` and the tokens carry `org_id` (and `org_name`). No organizations are stored; the claims come from the request.
+Pass `organization` to `/authorize` and the tokens carry `org_id` (and `org_name`). Unless the organization is in the [stored data](/auth0-mock/guides/stored-data/), the claims come from the request.
 
 ```bash
 # A name: org_name is "acme", org_id is derived from it

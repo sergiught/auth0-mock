@@ -47,7 +47,7 @@ A clash gets `409 Conflict`. The `message` is:
 
 | Clash | `message` | `errorCode` |
 |---|---|---|
-| User `email`, or `username`, in one connection (case ignored) | `The user already exists.` | `auth0_idp_error` |
+| User `email`, or `username`, in one connection (case and surrounding space ignored) | `The user already exists.` | `auth0_idp_error` |
 | Role `name` | `Role name already exists` | none |
 | Organization `name` | `An organization with this name already exists.` | none |
 | Connection `name` | `A connection with the same name already exists` | none |
@@ -109,6 +109,49 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 - Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
 - Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
 - Deleting a user also ends that user's logins and tokens in the same namespace: its sessions, codes, refresh tokens, device codes and `mfa_token`s stop working. Creating the user again with the same `user_id` does not bring them back; the user has to log in again. While the id is not stored, a login for it works like one for any other subject the mock does not hold.
+- A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). The same holds for a token-exchange whose subject is a stored user. A refused code, device code or refresh token is left unspent, so it works again once the user is unblocked or re-added. Eligibility is read from the store by user id at the moment of the exchange, so a token or grant issued before the user existed is refused once that user is blocked. A login name that is not a stored user is not membership-checked.
+
+## Logins
+
+With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked.
+
+### Finding the user
+
+The login name matches a stored user's `email` or `username`, ignoring case and surrounding space, on one connection.
+
+| Login | Connection |
+|---|---|
+| `password-realm` grant | the `realm` |
+| `password` grant, the login page and the device `/activate` step | `Username-Password-Authentication` |
+
+A user created through the API or the seed file needs that `connection` (the Management API sets it for you).
+
+### What a stored user changes
+
+- **Password.** If the user has a `password`, the login must send exactly that. If not, any password works.
+- **`sub`.** The tokens carry the stored `user_id`, even when the user has no password. The MFA lookup tries the `user_id` first, then the login name as sent, then the user's `email` and `username` ignoring case and surrounding space. So a per-user MFA setting applies whichever of those names the user logs in with.
+- **Profile.** The ID token and `/userinfo` take `email`, `email_verified`, `name`, `nickname`, `picture` and `updated_at` from the stored user. A [claims overlay and claim mappings](/auth0-mock/guides/login-flows/) still apply on top, on the access token and `/userinfo` (not the ID token).
+- **Counters.** Each successful login adds one to `logins_count` and sets `last_login` to the mock's clock and `last_ip` to the caller's address.
+- **`permissions`.** The claim replaces the list you set with [`/admin0/permissions`](/auth0-mock/reference/whats-mocked/) for that audience. It holds the user's direct permissions plus the permissions of the user's roles for that audience. When the login names a stored organization, it also holds the permissions of the user's roles in that organization. An empty list leaves the claim out. Roles themselves never go in a token.
+- **Where it applies.** Only the login page, `/activate` and the password grants log in a stored user. An `/authorize` request that skips the page (`login_hint` or the default subject) never resolves one, and a `login_hint` or typed name that merely equals a `user_id` is not a stored login.
+- **Refresh.** A refreshed token is built the same way, so it follows later changes to the user's roles. Deleting the user or blocking them ends refreshing, and also silent re-login (`prompt=none` or a live login session on `/authorize` and `/activate`), the code exchange and the device-code poll.
+
+### Refusals
+
+| Case | Password grants | Login page and `/activate` |
+|---|---|---|
+| Wrong password | `403` `invalid_grant`, `Wrong email or password.` | `200`, the form again with `Wrong email or password.` |
+| Blocked user | `401` `unauthorized`, `user is blocked` | `200`, the form again with `user is blocked` |
+
+A stored password never appears in a token, a log, the journal or the page.
+
+### Signup
+
+`POST /dbconnections/signup` on a database connection the store holds, or on `Username-Password-Authentication`, creates a stored user and answers `200` with `{_id, email, email_verified}` (plus `username`, `given_name`, `family_name`, `name`, `nickname` and `picture` when you send them). `_id` is the `user_id` without its `auth0|` prefix. The user can log in straight away. An email or username that is already taken, an empty `password` or `email`, a body that is not valid JSON, a body with a wrongly typed field or data after the JSON value, or a user the store rejects for any other reason gets `400` `invalid_signup` with `Invalid sign up` (the same body each time, so signup does not reveal which emails exist). A full store gets `429` `too_many_requests`, in the same `{name, code, description, statusCode}` shape. On any other connection, and with the store off, signup answers the canned `201`.
+
+### Organizations
+
+See the last bullet of [Integrity](#integrity) for a login into a stored organization.
 
 ## Ids, timestamps and paging
 
@@ -220,9 +263,3 @@ Anything else gets `400 Bad Request` with `errorCode` `invalid_query_string` and
 
 - `GET /api/v2/users-by-email?email=ann@acme.com` returns a list of the users with that email, in creation order, and `[]` when none match. Case is ignored.
 - `GET /api/v2/organizations/name/{name}` returns the organization with that name, ignoring case. A miss gets the organization `404` from the table above.
-
-## Not in this release yet
-
-These are planned:
-
-- Logging in as a stored user.

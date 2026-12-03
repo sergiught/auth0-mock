@@ -265,15 +265,6 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 	if d.Sessions == nil {
 		d.Sessions = session.NewStore()
 	}
-	if d.Mgmt != nil {
-		d.Mgmt.OnUserDelete(d.Sessions.ForgetSubject)
-		if d.PKCE != nil {
-			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
-		}
-		if d.MFA != nil {
-			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
-		}
-	}
 	if d.AuthorizeErrors == nil {
 		d.AuthorizeErrors = authorizeerr.NewStore()
 	}
@@ -298,12 +289,7 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		return nil, nil, fmt.Errorf("mount openapi: %w", err)
 	}
 
-	var userGeneration func(string) (uint64, bool)
-	if d.Mgmt != nil {
-		userGeneration = d.Mgmt.UserGeneration
-	}
 	authapi.Mount(authapi.Deps{
-		UserGeneration:               userGeneration,
 		Router:                       r,
 		Keys:                         d.Keys,
 		Issuer:                       d.Issuer,
@@ -315,6 +301,7 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		Claims:                       d.Claims,
 		ClaimMappings:                d.ClaimMappings,
 		Sessions:                     d.Sessions,
+		Mgmt:                         d.Mgmt,
 		Permissions:                  d.Permissions,
 		PKCE:                         d.PKCE,
 		MFA:                          d.MFA,

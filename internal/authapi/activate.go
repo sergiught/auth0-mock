@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
 
@@ -59,7 +60,11 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, login, live := h.Authorize.liveLogin(r); live {
-		step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, login.Subject, login.AuthTime, login.Gen, now)
+		if status, _, text := h.Authorize.Token.userRefusal(login.Subject, dev.OrgID); status != 0 {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: text})
+			return
+		}
+		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, login.Gen, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
@@ -108,14 +113,37 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 			return
 		}
 	}
+	subject := username
+	var stored *mgmtstore.LoginUser
+	if a.Token != nil {
+		u, found, failure := a.Token.storedLogin(passwordConnection, username, r.PostFormValue("password"))
+		if failure != nil {
+			writeActivate(w, http.StatusOK, activateData{View: "login", State: state, Client: dev.ClientID, Username: username, Error: failure.desc})
+			return
+		}
+		if found {
+			subject, stored = u.UserID, &u
+		}
+		// A stored user who is not a member of the device's organization
+		// cannot log in; the step stays usable.
+		if status, _, text := a.Token.userRefusal(subject, dev.OrgID); status != 0 {
+			writeActivate(w, http.StatusOK, activateData{View: "login", State: state, Client: dev.ClientID, Username: username, Error: text})
+			return
+		}
+	}
 	dev, ok = h.Devices.TakeDeviceStep(state, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
-	gen := a.Token.generation(username)
-	a.startSession(w, r, username, now, gen)
-	step, ok := h.Devices.SetDeviceStep(dev.DeviceCode, username, now, gen, now)
+	gen := a.Token.loginGen(subject, stored)
+	if !a.Token.current(subject, gen) {
+		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+		return
+	}
+	a.Token.recordStoredLogin(r, subject, stored != nil, gen)
+	a.startSession(w, r, subject, stored != nil, now, gen)
+	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, gen, now)
 	if !ok {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
@@ -133,6 +161,11 @@ func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bo
 		// A user deleted or created again since the login cannot approve.
 		if !h.Authorize.Token.current(dev.Subject, dev.Gen) {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+			return
+		}
+		// Blocked, or removed from the organization, since the login.
+		if status, _, text := h.Authorize.Token.userRefusal(dev.Subject, dev.OrgID); status != 0 {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: text})
 			return
 		}
 		h.Devices.ApproveDevice(dev.DeviceCode, dev.Subject, dev.AuthTime, dev.Gen)

@@ -29,6 +29,9 @@ const associateSecret = //nolint:gosec // fixed mock value, not a credential
 // bearer and is peeked, so it stays redeemable at /oauth/token.
 type MFAAssociateHandler struct {
 	MFA *mfa.Store
+	// Token refuses a stored user who is blocked or deleted before any MFA
+	// state changes. May be nil.
+	Token *TokenHandler
 }
 
 type mfaAssociateBody struct {
@@ -51,9 +54,8 @@ func (h *MFAAssociateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		httperr.WriteAuth(w, http.StatusUnauthorized, "invalid_token", "missing bearer token")
 		return
 	}
-	ctx, ok := h.MFA.Peek(token)
+	ctx, ok := h.Token.peekMFAToken(w, h.MFA, token, http.StatusUnauthorized, "invalid_token")
 	if !ok {
-		httperr.WriteAuth(w, http.StatusUnauthorized, "invalid_token", "Malformed or expired mfa_token")
 		return
 	}
 	req, err := parseTokenRequest(r)

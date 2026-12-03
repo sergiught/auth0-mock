@@ -46,14 +46,21 @@ type Context struct {
 	Subject  string
 	// Login is the username the grant received; empty when none.
 	Login string
-	Realm string // Empty for plain password grant.
+	// Logins are the names a stored user logs in with, whatever name the
+	// grant received. Lookup matches them ignoring case and surrounding space.
+	Logins []string
+	Realm  string // Empty for plain password grant.
 	// Profile, when set, is the id_token profile to use after step-up instead
 	// of one derived from Subject.
 	Profile map[string]any
 	// Gen is the generation of Subject's Management API user when the token
 	// was issued, or 0 for a subject never stored. The token is valid only
 	// while that user exists with the same generation.
-	Gen       uint64
+	Gen uint64
+	// OrgID and OrgName are the organization the login was into, or empty.
+	OrgID, OrgName string
+	// Stored marks a login that a stored Management API user passed.
+	Stored    bool
 	expiresAt time.Time
 }
 

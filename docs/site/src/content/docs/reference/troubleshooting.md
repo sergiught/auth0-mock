@@ -205,6 +205,14 @@ With `MGMT_STORE=true`, an email or username is unique within one connection. An
 
 The role must be stored first. Linking a user, organization member or permission to a role that was never created gets `The role does not exist.`. A missing user gets `The user does not exist.` the same way. Create the object, or put it in the [seed file](/auth0-mock/guides/seed-file/), then assign it. See [Stored data](/auth0-mock/guides/stored-data/#relations).
 
+## My token's sub changed after turning on MGMT_STORE
+
+With `MGMT_STORE=true`, a login whose email or username matches a stored user gets that user's stored `user_id` as `sub`, such as `auth0|65f0c1d2e3a4b5c6d7e8f901`. Before, `sub` was the name you typed. Read the `user_id` from the Management API (or the seed file) instead of hard-coding the email. A name that matches no stored user still gives the typed name. See [Logins](/auth0-mock/guides/stored-data/#logins).
+
+## A login returns "Wrong email or password."
+
+A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other logins. A user on another connection is not found, so the login goes on as for an unknown name.
+
 ## Searching users returns 400 "query syntax not supported by auth0-mock"
 
 With `MGMT_STORE=true`, `GET /api/v2/users?q=...` supports a subset of Auth0's Lucene syntax. The rest of the message names what the mock rejected, for example `fuzzy match (~)`, `regular expression`, `boost (^)`, `single-character wildcard (?)` or `wildcard inside a term`. Rewrite the query with an exact value, a leading or trailing `*`, a `[a TO b]` range, `_exists_`, or `AND`, `OR` and `NOT`. See the [list of supported and unsupported syntax](/auth0-mock/guides/stored-data/#search).

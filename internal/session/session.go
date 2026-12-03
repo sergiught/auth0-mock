@@ -60,6 +60,8 @@ type Login struct {
 	Subject  string
 	AuthTime time.Time
 	Gen      uint64 // Generation of the subject's stored user, or 0 (see Grant.Gen).
+	// Stored marks a login that a stored Management API user passed.
+	Stored bool
 }
 
 // Access is what the mock remembers about an opaque access token, issued when
@@ -81,6 +83,8 @@ type Grant struct {
 	// grant was issued, or 0 for a subject never stored. The grant is valid
 	// only while that user exists with the same generation.
 	Gen uint64
+	// Stored marks a grant of a login that a stored Management API user passed.
+	Stored bool
 }
 
 // NewStore returns an empty Store.
@@ -257,6 +261,18 @@ func (s *Store) Refresh(token string) (Grant, bool) {
 // client mismatch (only when clientID and the stored client are both
 // non-empty), already used (revokes the chain), else marks the token used.
 func (s *Store) RedeemRefresh(token, clientID string) (Grant, RedeemResult) {
+	return s.judgeRefresh(token, clientID, true)
+}
+
+// CheckRefresh runs the checks of RedeemRefresh, with their side effect of
+// revoking the chain of a reused token, but leaves a valid token unused. A
+// caller that must refuse a valid token without burning it checks first, then
+// refuses, and only then redeems.
+func (s *Store) CheckRefresh(token, clientID string) (Grant, RedeemResult) {
+	return s.judgeRefresh(token, clientID, false)
+}
+
+func (s *Store) judgeRefresh(token, clientID string, consume bool) (Grant, RedeemResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.refresh[token]
@@ -272,8 +288,10 @@ func (s *Store) RedeemRefresh(token, clientID string) (Grant, RedeemResult) {
 		s.revokeChain(e.chain)
 		return g, RedeemReused
 	}
-	e.used = true
-	s.refresh[token] = e
+	if consume {
+		e.used = true
+		s.refresh[token] = e
+	}
 	return g, RedeemOK
 }
 
@@ -324,6 +342,12 @@ func (s *Store) Access(token string) (Access, bool) {
 // StartLogin records a login session for subject and returns its random id.
 // It is bounded by MaxEntries like the other maps, evicting the oldest first.
 func (s *Store) StartLogin(subject string, authTime time.Time, gen uint64) string {
+	return s.StartLoginFor(subject, false, authTime, gen)
+}
+
+// StartLoginFor is StartLogin that also records whether a stored user passed
+// the login.
+func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time, gen uint64) string {
 	// The system random source does not fail on supported platforms.
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -337,7 +361,7 @@ func (s *Store) StartLogin(subject string, authTime time.Time, gen uint64) strin
 		s.loginOrder = s.loginOrder[1:]
 	}
 	s.loginOrder = append(s.loginOrder, id)
-	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Gen: gen}
+	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Gen: gen, Stored: stored}
 	return id
 }
 

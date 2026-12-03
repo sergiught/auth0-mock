@@ -252,6 +252,32 @@ func TestLookup_SubjectThenLogin(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestLookup_StoredLogins(t *testing.T) {
+	t.Parallel()
+	s := NewStore()
+	_, err := s.SetUser("Alice@Example.com", UserConfig{Required: ptr(true)})
+	require.NoError(t, err)
+	_, err = s.SetUser("alice", UserConfig{Required: ptr(false)})
+	require.NoError(t, err)
+
+	// Without stored logins, Login matches exactly.
+	_, _, ok := s.Lookup(Context{Login: "alice@example.com"})
+	assert.False(t, ok)
+
+	// Stored logins match ignoring case and space, in order.
+	key, _, ok := s.Lookup(Context{Subject: "auth0|a", Login: "ALICE", Logins: []string{"alice@example.com", "alice"}})
+	require.True(t, ok)
+	assert.Equal(t, "Alice@Example.com", key)
+
+	// An exact Login still wins over the stored logins.
+	key, _, ok = s.Lookup(Context{Subject: "auth0|a", Login: "alice", Logins: []string{"alice@example.com", "alice"}})
+	require.True(t, ok)
+	assert.Equal(t, "alice", key)
+
+	_, _, ok = s.Lookup(Context{Subject: "auth0|b", Logins: []string{"bob@example.com"}})
+	assert.False(t, ok)
+}
+
 func TestNeeded(t *testing.T) {
 	t.Parallel()
 	s := NewStore()

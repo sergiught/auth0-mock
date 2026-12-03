@@ -540,6 +540,26 @@ func TestDeleteUserInvalidatesAuthorizationCodes(t *testing.T) {
 	assert.Equal(t, http.StatusOK, exchange(kept).Code)
 }
 
+func TestNamespaceSharesStore(t *testing.T) {
+	h := newNamespaceRouterWith(t, 4, "", func(d *router.Deps) {
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+	})
+	rec := nsDo(t, h, http.MethodPost, "/api/v2/users", "header:n", `{"connection":"Username-Password-Authentication","email":"alice@example.com","password":"Sup3r-secret!"}`,
+		"Authorization", "Bearer "+nsToken(t, h, "header:n"), "Content-Type", "application/json")
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	login := func(ns, password string) *httptest.ResponseRecorder {
+		return nsDo(t, h, http.MethodPost, "/oauth/token", ns,
+			"grant_type=password&client_id=c&username=alice@example.com&password="+password)
+	}
+	wrong := login("header:n", "nope")
+	assert.Equal(t, http.StatusForbidden, wrong.Code)
+	assert.JSONEq(t, `{"error":"invalid_grant","error_description":"Wrong email or password."}`, wrong.Body.String())
+	assert.Equal(t, http.StatusOK, login("header:n", "Sup3r-secret!").Code)
+	// Namespace m has no such user: any password is accepted.
+	assert.Equal(t, http.StatusOK, login("header:m", "nope").Code)
+}
+
 // A credential issued for a stored user must stop working once the user is
 // deleted, in strict and non-strict mode alike: the non-strict stateless
 // fallback for unknown codes and refresh tokens must not mint for it.

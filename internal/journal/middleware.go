@@ -158,7 +158,11 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 	s.mu.Unlock()
 	if stored {
 		body = RedactStoredBody(body)
-		e.Query.Del("password")
+		for k := range e.Query {
+			if strings.EqualFold(k, "password") {
+				delete(e.Query, k)
+			}
+		}
 	}
 	e.Body, e.BodyTruncated = encodeBody(body)
 	return e

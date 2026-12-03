@@ -508,6 +508,32 @@ func TestRedact_TruncatedJSONValue(t *testing.T) {
 	}
 }
 
+// A sensitive key whose value is not a string (array, number, object, a
+// truncated array) and the MFA code fields are redacted as well.
+func TestRedact_NonStringAndMFAFields(t *testing.T) {
+	for _, body := range []string{
+		`{"client_id":"abc","password":["rt-secret-1"]}`,
+		`{"client_id":"abc","password":{"a":["rt-secret-1"]},"x":1}`,
+		`{"client_id":"abc","password":123456789}`,
+		`{"client_id":"abc","recovery_codes":["rt-secret-1","rt-secret-2"]}`,
+		`{"client_id":"abc","password":["rt-secret-1","rt`,
+		`{"client_id":"abc","otp":"rt-secret-1","binding_code":"rt-secret-1","recovery_code":"rt-secret-1","oob_code":"rt-secret-1"}`,
+		`{"client_id":"abc","secret":"rt-secret-1","barcode_uri":"otpauth://totp/x?secret=rt-secret-1"}`,
+		"client_id=abc&otp=rt-secret-1&binding_code=rt-secret-1&recovery_code=rt-secret-1&oob_code=rt-secret-1",
+		// Keys in any case, as encoding/json would decode them.
+		`{"client_id":"abc","Password":"rt-secret-1","Client_Secret":"rt-secret-1","OTP":"rt-secret-1","Binding_Code":"rt-secret-1","RECOVERY_CODE":"rt-secret-1","Oob_Code":"rt-secret-1","SUBJECT_TOKEN":"rt-secret-1"}`,
+		`{"client_id":"abc","n":{"PassWord":["rt-secret-1"]},"x":[{"OTP":123456789}],"Recovery_Codes":["rt-secret-1"],"Barcode_URI":"rt-secret-1"}`,
+		"client_id=abc&Password=rt-secret-1&CLIENT_SECRET=rt-secret-1&OTP=rt-secret-1&Binding_Code=rt-secret-1&Recovery_Code=rt-secret-1&OOB_CODE=rt-secret-1&Subject_Token=rt-secret-1",
+	} {
+		out := string(redactSensitiveInBody([]byte(body)))
+		assert.NotContains(t, out, "rt-secret", body)
+		assert.NotContains(t, out, "123456789", body)
+		assert.Contains(t, out, "abc", body)
+	}
+	out := string(redactSensitiveInBody([]byte(`{"password":[1],"after":"kept","n":[{"password":2}]}`)))
+	assert.JSONEq(t, `{"password":"<redacted>","after":"kept","n":[{"password":"<redacted>"}]}`, out)
+}
+
 func TestFlatHeaders_RedactsAndSorts(t *testing.T) {
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")

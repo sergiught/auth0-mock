@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -37,6 +38,9 @@ type Deps struct {
 	// Sessions may be nil (no remembered profiles). With
 	// TokenEndpointStrict, Mount creates one when it is nil.
 	Sessions *session.Store
+	// Mgmt may be nil (store off). It is the namespace's Management API
+	// store, whose users the logins use.
+	Mgmt *mgmtstore.Store
 	// UserGeneration may be nil (see TokenHandler.UserGeneration).
 	UserGeneration               func(subject string) (uint64, bool)
 	LogoutAllowedURLs            []string
@@ -67,6 +71,20 @@ func Mount(d Deps) {
 	if devices == nil {
 		devices = session.NewStore()
 	}
+	if d.Mgmt != nil {
+		// Given the store, Mount alone gives full deletion semantics: the
+		// generation guard, and forgetting what a deleted user left behind.
+		if d.UserGeneration == nil {
+			d.UserGeneration = d.Mgmt.UserGeneration
+		}
+		d.Mgmt.OnUserDelete(devices.ForgetSubject)
+		if d.PKCE != nil {
+			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
+		}
+		if d.MFA != nil {
+			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
+		}
+	}
 	tok := &TokenHandler{
 		Keys:             d.Keys,
 		Issuer:           d.Issuer,
@@ -79,15 +97,16 @@ func Mount(d Deps) {
 		PKCE:             d.PKCE,
 		MFA:              d.MFA,
 		Sessions:         d.Sessions,
+		Mgmt:             d.Mgmt,
 		UserGeneration:   d.UserGeneration,
 		Devices:          devices,
 		Strict:           d.TokenEndpointStrict,
 	}
 	d.Router.Method(http.MethodPost, "/oauth/token", tok)
 	d.Router.Method(http.MethodPost, "/oauth/device/code", &DeviceCodeHandler{Token: tok, Devices: devices, LoginPage: d.LoginPage})
-	d.Router.Method(http.MethodPost, "/mfa/challenge", &MFAChallengeHandler{MFA: d.MFA})
-	d.Router.Method(http.MethodPost, "/mfa/associate", &MFAAssociateHandler{MFA: d.MFA})
-	authenticators := &MFAAuthenticatorsHandler{MFA: d.MFA, Keys: d.Keys}
+	d.Router.Method(http.MethodPost, "/mfa/challenge", &MFAChallengeHandler{MFA: d.MFA, Token: tok})
+	d.Router.Method(http.MethodPost, "/mfa/associate", &MFAAssociateHandler{MFA: d.MFA, Token: tok})
+	authenticators := &MFAAuthenticatorsHandler{MFA: d.MFA, Keys: d.Keys, Token: tok}
 	d.Router.Get("/mfa/authenticators", authenticators.List)
 	d.Router.Delete("/mfa/authenticators/{id}", authenticators.Delete)
 	authorizeHandler := &AuthorizeHandler{
@@ -116,7 +135,7 @@ func Mount(d Deps) {
 	d.Router.Method(http.MethodGet, "/oidc/logout", oidcLogout)
 	d.Router.Method(http.MethodPost, "/oidc/logout", oidcLogout)
 	d.Router.Method(http.MethodPost, "/oauth/revoke", &RevokeHandler{Strict: d.TokenEndpointStrict, Sessions: d.Sessions})
-	d.Router.Method(http.MethodPost, "/dbconnections/signup", &DBConnectionsSignupHandler{})
+	d.Router.Method(http.MethodPost, "/dbconnections/signup", &DBConnectionsSignupHandler{Mgmt: d.Mgmt})
 	d.Router.Method(http.MethodPost, "/dbconnections/change_password", &DBConnectionsChangePasswordHandler{})
 	d.Router.Method(http.MethodPost, "/passwordless/start", &PasswordlessStartHandler{})
 	d.Router.Method(http.MethodPost, "/passwordless/verify", &PasswordlessVerifyHandler{Token: tok})

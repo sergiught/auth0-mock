@@ -590,6 +590,29 @@ func TestPermissionPairsWithSeparatorsDoNotCollide(t *testing.T) {
 	require.NoError(t, e.NewStore(fixedNow).Load(data))
 }
 
+func TestResourceServerDeleteDropsPermissions(t *testing.T) {
+	h := newHarness(t)
+	r := h.mkRole("editor")
+	u := h.mkUser("auth0|alice")
+	code, _, raw := h.do("POST", "/api/v2/resource-servers", "", `{"identifier":"https://api","name":"A"}`)
+	require.Equal(t, 201, code)
+	var rs struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &rs))
+	rolePath := "/api/v2/roles/" + r + "/permissions"
+	userPath := "/api/v2/users/" + u + "/permissions"
+	h.addPerms(rolePath, "read:x")
+	h.addPerms(userPath, "write:y")
+	assert.Equal(t, []string{"read:x"}, h.ids(rolePath, "", "", "permission_name"))
+
+	code, _, _ = h.do("DELETE", "/api/v2/resource-servers/"+rs.ID, "", "")
+	require.Equal(t, 204, code)
+	assert.Empty(t, h.ids(rolePath, "", "", "permission_name"))
+	assert.Empty(t, h.ids(userPath, "", "", "permission_name"))
+	assert.Empty(t, h.s.EffectivePermissions(u, "https://api", ""))
+}
+
 // reloadExport exports h's store, loads the result into a fresh store and
 // returns it, failing the test when the export does not reload or does not
 // export the same again.

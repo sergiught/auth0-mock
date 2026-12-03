@@ -21,6 +21,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -58,6 +59,9 @@ type TokenHandler struct {
 	// is remembered per subject so /userinfo can return it, and each refresh
 	// token's grant is remembered so refreshes keep the same user.
 	Sessions *session.Store
+	// Mgmt may be nil (store off). When set, logins that name a stored user
+	// of the Management API store use that user (see storedLogin).
+	Mgmt *mgmtstore.Store
 	// UserGeneration may be nil. When set it returns the generation of the
 	// Management API user stored under a subject, reporting false when there
 	// is none. A credential issued for a stored user records it and is
@@ -109,7 +113,8 @@ func strictCodeError(entry pkce.Entry, found bool, req *tokenRequest) bool {
 // /userinfo, for subject resolved at generation gen. Call it only after the
 // id_token minted successfully.
 func (h *TokenHandler) rememberProfile(subject string, gen uint64, extra map[string]any) {
-	if h.Sessions != nil {
+	// A stored user deleted or created again since the login is not remembered.
+	if h.Sessions != nil && h.current(subject, gen) {
 		h.Sessions.RememberProfile(subject, profileOf(extra), gen)
 	}
 }
@@ -169,13 +174,15 @@ func (h *TokenHandler) offlineRefreshToken(g session.Grant, idExtra map[string]a
 // by now, so a user deleted or created again meanwhile is caught here
 // whatever the grant, mode or scope: the request is refused with 403
 // invalid_grant carrying desc, the text that grant already used for a user it
-// does not know. The saved credentials carry gen, so they fail later too.
-func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject string, gen uint64, desc string, resp tokenResponse) {
+// does not know. The saved credentials carry gen, so they fail later too. It
+// reports whether the tokens were written.
+func (h *TokenHandler) writeTokens(w http.ResponseWriter, r *http.Request, subject string, gen uint64, desc string, resp tokenResponse) bool {
 	if !h.current(subject, gen) {
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", desc)
-		return
+		return false
 	}
 	render.JSON(w, r, resp)
+	return true
 }
 
 // errWrongCredentials is what Auth0 answers when the user does not exist.
@@ -250,11 +257,24 @@ func (h *TokenHandler) requireMFA(w http.ResponseWriter, r *http.Request, ctx mf
 // single token request can carry a differently-scoped claim than the
 // global claims store holds — without racing /admin0/claims between mints.
 func (h *TokenHandler) augmentExtra(extra map[string]any, audience string, params map[string]any) map[string]any {
+	return h.augmentExtraFor("", extra, audience, params)
+}
+
+// augmentExtraFor is augmentExtra for a login whose subject is the stored
+// user userID ("" for any other). Under the same permissions switch, a stored
+// user's permissions claim is what their roles grant (plus the organization's
+// roles when extra carries org_id) instead of the per-audience list.
+func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audience string, params map[string]any) map[string]any {
 	if extra == nil {
 		extra = make(map[string]any)
 	}
 	if h.Permissions != nil {
-		if perms := h.Permissions.Get(audience); len(perms) > 0 {
+		perms := h.Permissions.Get(audience)
+		if userID != "" {
+			orgID, _ := extra["org_id"].(string)
+			perms = h.Mgmt.EffectivePermissions(userID, audience, orgID)
+		}
+		if len(perms) > 0 {
 			extra["permissions"] = perms
 		}
 	}
@@ -318,13 +338,13 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing realm")
 		return
 	}
-	subject := req.Username
-	if subject == "" {
-		subject = "auth0|" + uuid.NewString()
+	subject, stored, ok := h.passwordSubject(w, req, req.Realm)
+	if !ok {
+		return
 	}
-	gen := h.generation(subject)
+	gen := h.loginGen(subject, stored)
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Gen: gen,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Logins: storedLogins(stored), Stored: stored != nil, Gen: gen,
 	}) {
 		return
 	}
@@ -334,7 +354,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra: h.augmentExtra(map[string]any{
+		Extra: h.augmentExtraFor(storedID(stored), map[string]any{
 			"gty":                     "password-realm",
 			"azp":                     req.ClientID,
 			"connection":              req.Realm,
@@ -346,14 +366,14 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	authTime := h.Keys.Cfg().Now()
-	idExtra := fillProfile(map[string]any{
+	idExtra := fillProfile(withStoredProfile(map[string]any{
 		"email":          subject,
 		"email_verified": true,
 		"name":           subject,
 		"connection":     req.Realm,
 		"azp":            req.ClientID,
 		"auth_time":      authTime.Unix(),
-	}, subject)
+	}, stored), subject)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
@@ -366,15 +386,17 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	h.rememberProfile(subject, gen, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
-	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, Stored: stored != nil, AuthTime: authTime, Gen: gen}, idExtra)
+	if h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
-	})
+	}) {
+		h.recordStoredLogin(r, subject, stored != nil, gen)
+	}
 }
 
 // respondPasswordless handles Auth0's passwordless OTP grant: the user proves
@@ -610,7 +632,7 @@ func (h *TokenHandler) respondClientCredentials(w http.ResponseWriter, r *http.R
 	}
 	scope := h.clientCredentialsScope(aud, req.Scope)
 	accessBase := map[string]any{"gty": "client-credentials", "azp": req.ClientID}
-	resolveOrganization(req.Organization).addClaims(accessBase)
+	h.orgFor(req.Organization).addClaims(accessBase)
 	access, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  req.ClientID + "@clients",
@@ -664,13 +686,13 @@ func isManagementAudience(audience string) bool {
 }
 
 func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string) {
-	subject := req.Username
-	if subject == "" {
-		subject = "auth0|" + uuid.NewString()
+	subject, stored, ok := h.passwordSubject(w, req, passwordConnection)
+	if !ok {
+		return
 	}
-	gen := h.generation(subject)
+	gen := h.loginGen(subject, stored)
 	if h.requireMFA(w, r, mfa.Context{
-		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Gen: gen,
+		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Logins: storedLogins(stored), Stored: stored != nil, Gen: gen,
 	}) {
 		return
 	}
@@ -680,20 +702,20 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
+		Extra:    h.augmentExtraFor(storedID(stored), map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
 	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
 	authTime := h.Keys.Cfg().Now()
-	idExtra := fillProfile(map[string]any{
+	idExtra := fillProfile(withStoredProfile(map[string]any{
 		"email":          subject,
 		"email_verified": true,
 		"name":           subject,
 		"azp":            req.ClientID,
 		"auth_time":      authTime.Unix(),
-	}, subject)
+	}, stored), subject)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
@@ -706,15 +728,17 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	h.rememberProfile(subject, gen, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, Gen: gen}, idExtra)
-	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Stored: stored != nil, AuthTime: authTime, Gen: gen}, idExtra)
+	if h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        req.Scope,
-	})
+	}) {
+		h.recordStoredLogin(r, subject, stored != nil, gen)
+	}
 }
 
 func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string) {
@@ -727,15 +751,16 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 	if h.Sessions != nil {
 		grant, known = h.Sessions.Refresh(req.RefreshToken)
 	}
-	// Refused: a token of a user deleted or created again since, and a marked
-	// one no longer stored, as it was issued for a stored user.
-	stale := known && !h.current(grant.Subject, grant.Gen)
-	if stale || !known && h.storedMarked(req.RefreshToken) {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+	if !known {
+		// A marked token no longer stored was issued for a stored user.
+		if h.storedMarked(req.RefreshToken) {
+			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+			return
+		}
+		h.respondUnknownRefreshToken(w, r, req, aud)
 		return
 	}
-	if !known {
-		h.respondUnknownRefreshToken(w, r, req, aud)
+	if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 		return
 	}
 	h.mintRefreshGrant(w, r, req, aud, grant, h.issueRefreshToken)
@@ -752,12 +777,17 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
-		// A token whose user is gone is refused before it is redeemed.
-		if g, ok := h.Sessions.Refresh(req.RefreshToken); ok && !h.current(g.Subject, g.Gen) {
-			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
-			return
+		// The token's own checks (client binding, reuse and its chain
+		// revocation) run first, so a refused user learns nothing they skip.
+		// Only then is a refused user refused, before the token is redeemed,
+		// so the refusal does not burn it.
+		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
+		if result == session.RedeemOK {
+			if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
+				return
+			}
+			grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 		}
-		grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)
 	}
 	switch result {
 	case session.RedeemOK:
@@ -775,10 +805,14 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	})
 }
 
-// mintRefreshGrant mints the refresh_token grant response for a stored grant.
-// Issue returns the refresh token to hand back, called only after the mints
-// succeeded.
+// mintRefreshGrant mints the refresh_token grant response for a stored grant
+// the caller already checked with refuseRetained. Issue returns the refresh
+// token to hand back, called only after the mints succeeded.
 func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, req *tokenRequest, aud string, grant session.Grant, issue func(session.Grant, map[string]any) string) {
+	storedUser := ""
+	if grant.Stored {
+		storedUser = grant.Subject
+	}
 	// Request values win; an omitted audience/scope falls back to the stored
 	// one when non-empty (not the defaulted aud, which would always shadow it);
 	// otherwise the already-defaulted aud stands.
@@ -804,7 +838,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		Audience: []string{aud},
 		Scope:    scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(accessBase, aud, req.Params),
+		Extra:    h.augmentExtraFor(storedUser, accessBase, aud, req.Params),
 	}, clientID, grant.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
@@ -900,28 +934,12 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "Missing required parameter: code")
 		return
 	}
-	var entry pkce.Entry
-	var hasEntry bool
-	if h.PKCE != nil && req.Code != "" {
-		entry, hasEntry = h.PKCE.Consume(req.Code)
-		if !hasEntry && h.storedMarked(req.Code) {
-			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
-			return
-		}
-		if h.Strict && strictCodeError(entry, hasEntry, req) {
-			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
-			return
-		}
-		if msg := pkceFailure(entry, hasEntry, req.CodeVerifier); msg != "" {
-			httperr.WriteAuth(w, http.StatusBadRequest, "invalid_grant", msg)
-			return
-		}
+	entry, hasEntry, ok := h.redeemCode(w, req)
+	if !ok {
+		return
 	}
-	subject := DefaultSubject
-	var gen uint64
-	if hasEntry && entry.LoginHint != "" {
-		subject, gen = entry.LoginHint, entry.Gen
-	} else {
+	subject, gen := entryOrDefaultSubject(entry), entry.Gen
+	if !hasEntry || entry.LoginHint == "" {
 		gen = h.generation(subject)
 	}
 	aud, scope := codeAudienceScope(entry, aud, req.Scope, h.Strict && hasEntry)
@@ -931,16 +949,61 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	}
 	// A zero entry (no stored code) has no organization or nonce.
 	h.issueLoginTokens(w, r, req, loginTokens{
-		Subject: subject, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
+		Subject: subject, Stored: hasEntry && entry.Stored, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
 		AuthTime: authTime, Gen: gen,
 	})
+}
+
+// redeemCode checks and redeems the authorization code of req, writing the
+// refusal and reporting ok false when it must not be honoured. Check, refuse,
+// consume: every check of the code runs first (a failed one still spends the
+// code), then a refused user is refused with the code left unspent, and only
+// then is the code redeemed.
+func (h *TokenHandler) redeemCode(w http.ResponseWriter, req *tokenRequest) (entry pkce.Entry, hasEntry, ok bool) {
+	if h.PKCE == nil || req.Code == "" {
+		return entry, false, true
+	}
+	entry, hasEntry = h.PKCE.Peek(req.Code)
+	if !hasEntry && h.storedMarked(req.Code) {
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
+		return entry, false, false
+	}
+	if h.Strict && strictCodeError(entry, hasEntry, req) {
+		h.PKCE.Consume(req.Code)
+		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
+		return entry, false, false
+	}
+	if msg := pkceFailure(entry, hasEntry, req.CodeVerifier); msg != "" {
+		h.PKCE.Consume(req.Code)
+		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_grant", msg)
+		return entry, false, false
+	}
+	if h.refuseRetained(w, entryOrDefaultSubject(entry), entry.Gen, entry.OrgID, errWrongCredentials) {
+		return entry, false, false
+	}
+	if hasEntry {
+		if _, won := h.PKCE.Consume(req.Code); !won {
+			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
+			return entry, false, false
+		}
+	}
+	return entry, hasEntry, true
+}
+
+// entryOrDefaultSubject is the user a stored code logs in.
+func entryOrDefaultSubject(e pkce.Entry) string {
+	if e.LoginHint != "" {
+		return e.LoginHint
+	}
+	return DefaultSubject
 }
 
 // loginTokens is what a grant that logs a user in hands to issueLoginTokens.
 type loginTokens struct {
 	Subject, Audience, Scope, Nonce, GTY string
 	Org                                  organization
+	Stored                               bool // Subject passed a stored-user login.
 	AuthTime                             time.Time
 	Gen                                  uint64 // See session.Grant.Gen.
 }
@@ -949,28 +1012,25 @@ type loginTokens struct {
 // token for a completed login and writes the token response. GTY is set as the
 // gty claim only when non-empty.
 func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, req *tokenRequest, t loginTokens) {
-	if !h.current(t.Subject, t.Gen) {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errWrongCredentials)
-		return
-	}
 	accessBase := map[string]any{"azp": req.ClientID}
 	if t.GTY != "" {
 		accessBase["gty"] = t.GTY
 	}
 	t.Org.addClaims(accessBase)
+	stored := h.storedBySubject(t.Subject, t.Stored)
 	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  t.Subject,
 		Audience: []string{t.Audience},
 		Scope:    t.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(accessBase, t.Audience, req.Params),
+		Extra:    h.augmentExtraFor(storedID(stored), accessBase, t.Audience, req.Params),
 	}, req.ClientID, t.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	idExtra := deriveProfile(t.Subject)
+	idExtra := withStoredProfile(deriveProfile(t.Subject), stored)
 	idExtra["azp"] = req.ClientID
 	t.Org.addClaims(idExtra)
 	if t.Nonce != "" {
@@ -989,7 +1049,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	h.rememberProfile(t.Subject, t.Gen, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, AuthTime: t.AuthTime, Gen: t.Gen}, idExtra)
+	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, Stored: t.Stored, AuthTime: t.AuthTime, Gen: t.Gen}, idExtra)
 	h.writeTokens(w, r, t.Subject, t.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
@@ -1010,11 +1070,20 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidDeviceCode)
 		return
 	}
-	d, res := h.Devices.PollDevice(req.DeviceCode, req.ClientID, h.Keys.Cfg().Now())
+	now := h.Keys.Cfg().Now()
+	d, res := h.Devices.CheckDevice(req.DeviceCode, req.ClientID, now)
+	if res == session.PollApproved {
+		// Refuse before redeeming, so the refusal leaves the device code.
+		if h.refuseRetained(w, d.Subject, d.Gen, d.OrgID, errWrongCredentials) {
+			return
+		}
+		d, res = h.Devices.PollDevice(req.DeviceCode, req.ClientID, now)
+	}
 	switch res {
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
-			Subject: d.Subject, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime, Gen: d.Gen,
+			Subject: d.Subject, Stored: d.Stored, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime, Gen: d.Gen,
+			Org: organization{ID: d.OrgID, Name: d.OrgName},
 		})
 	case session.PollExpired:
 		httperr.WriteAuth(w, http.StatusForbidden, "expired_token", "The device code has expired.")

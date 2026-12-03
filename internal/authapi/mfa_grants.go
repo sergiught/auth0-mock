@@ -125,6 +125,23 @@ func (h *TokenHandler) respondMFARecoveryCode(w http.ResponseWriter, r *http.Req
 	h.mintFromMFA(w, r, ctx, "mfa-recovery-code", req.Params)
 }
 
+// peekMFAToken looks up an mfa_token without consuming it and answers an
+// unknown one with status and code. A stored user who is refused (blocked,
+// deleted) is refused here too, before the caller changes any MFA state, so
+// the challenge stays usable. On failure it writes the response and returns
+// ok=false. Every MFA endpoint starts here.
+func (h *TokenHandler) peekMFAToken(w http.ResponseWriter, m *mfa.Store, token string, status int, code string) (mfa.Context, bool) {
+	ctx, ok := m.Peek(token)
+	if !ok {
+		httperr.WriteAuth(w, status, code, "Malformed or expired mfa_token")
+		return mfa.Context{}, false
+	}
+	if h.refuseRetained(w, ctx.Subject, ctx.Gen, ctx.OrgID, errWrongCredentials) {
+		return mfa.Context{}, false
+	}
+	return ctx, true
+}
+
 // redeemMFAToken validates an mfa_token, runs check against its context and,
 // when check accepts (returns nil), consumes the token. A rejected request
 // only peeks at the token, so it can be retried, and gets the rejection as
@@ -141,9 +158,8 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing mfa_token")
 		return mfa.Context{}, false
 	}
-	ctx, ok := h.MFA.Peek(token)
+	ctx, ok := h.peekMFAToken(w, h.MFA, token, http.StatusForbidden, "invalid_grant")
 	if !ok {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", "Malformed or expired mfa_token")
 		return mfa.Context{}, false
 	}
 	if reject := check(ctx); reject != nil {
@@ -163,11 +179,10 @@ func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check
 // (mfa-otp / mfa-oob / mfa-recovery-code) so downstream services can tell
 // MFA-stepped-up tokens apart from regular ones.
 func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx mfa.Context, gty string, params map[string]any) {
-	if !h.current(ctx.Subject, ctx.Gen) {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errWrongCredentials)
-		return
-	}
-	extra := map[string]any{"gty": gty, "azp": ctx.ClientID}
+	// Every caller got ctx from peekMFAToken, which refused a user who is
+	// blocked or gone, so only the recheck in writeTokens is left.
+	org := organization{ID: ctx.OrgID, Name: ctx.OrgName}
+	extra := org.claims(map[string]any{"gty": gty, "azp": ctx.ClientID})
 	if ctx.Realm != "" {
 		extra["connection"] = ctx.Realm
 	}
@@ -177,7 +192,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		Audience: []string{ctx.Audience},
 		Scope:    ctx.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(extra, ctx.Audience, params),
+		Extra:    h.augmentExtraFor(storedID(h.storedBySubject(ctx.Subject, ctx.Stored)), extra, ctx.Audience, params),
 	}, ctx.ClientID, ctx.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
@@ -190,17 +205,18 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		idExtra["azp"] = ctx.ClientID
 		idExtra["auth_time"] = authTime.Unix()
 	} else {
-		idExtra = fillProfile(map[string]any{
+		idExtra = withStoredProfile(fillProfile(map[string]any{
 			"email":          ctx.Subject,
 			"email_verified": true,
 			"name":           ctx.Subject,
 			"azp":            ctx.ClientID,
 			"auth_time":      authTime.Unix(),
-		}, ctx.Subject)
+		}, ctx.Subject), h.storedBySubject(ctx.Subject, ctx.Stored))
 	}
 	if ctx.Realm != "" {
 		idExtra["connection"] = ctx.Realm
 	}
+	org.addClaims(idExtra)
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  ctx.Subject,
@@ -213,13 +229,15 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		return
 	}
 	h.rememberProfile(ctx.Subject, ctx.Gen, idExtra)
-	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
-	h.writeTokens(w, r, ctx.Subject, ctx.Gen, errWrongCredentials, tokenResponse{
+	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, Stored: ctx.Stored, OrgID: ctx.OrgID, OrgName: ctx.OrgName, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
+	if h.writeTokens(w, r, ctx.Subject, ctx.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
 		IDToken:      id,
 		RefreshToken: rt,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(h.Keys.Cfg().AccessTokenTTL.Seconds()),
 		Scope:        ctx.Scope,
-	})
+	}) {
+		h.recordStoredLogin(r, ctx.Subject, ctx.Stored, ctx.Gen)
+	}
 }

@@ -58,7 +58,10 @@ type Entry struct {
 	// Gen is the generation of LoginHint's Management API user when the code
 	// was issued, or 0 for a subject never stored. The code is valid only
 	// while that user exists with the same generation.
-	Gen       uint64
+	Gen uint64
+	// Stored marks a login that a stored Management API user passed, so the
+	// code exchange mints that user.
+	Stored    bool
 	expiresAt time.Time
 }
 
@@ -123,6 +126,23 @@ func (s *Store) Consume(code string) (Entry, bool) {
 	}
 	delete(s.entries, code)
 	if s.now().After(e.expiresAt) {
+		return Entry{}, false
+	}
+	return e, true
+}
+
+// Peek returns the Entry registered against code without removing it. An
+// expired entry is removed and reported unknown, as Consume does. Callers
+// that go on to redeem the code call Consume afterwards.
+func (s *Store) Peek(code string) (Entry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.entries[code]
+	if !ok {
+		return Entry{}, false
+	}
+	if s.now().After(e.expiresAt) {
+		delete(s.entries, code)
 		return Entry{}, false
 	}
 	return e, true

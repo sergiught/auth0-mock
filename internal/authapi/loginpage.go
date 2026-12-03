@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 )
 
 const (
@@ -109,6 +111,18 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	subject := username
+	var stored *mgmtstore.LoginUser
+	if a.Token != nil {
+		u, found, failure := a.Token.storedLogin(passwordConnection, username, r.PostFormValue("password"))
+		if failure != nil {
+			renderLoginPage(w, http.StatusOK, client, username, failure.desc)
+			return
+		}
+		if found {
+			subject, stored = u.UserID, &u
+		}
+	}
 	q, ok = a.Sessions.TakePending(id, a.now())
 	if !ok {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
@@ -119,7 +133,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), username, a.now(), a.Token.generation(username), false)
+	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), a.Token.loginGen(subject, stored), false)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from

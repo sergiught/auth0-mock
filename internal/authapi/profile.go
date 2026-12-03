@@ -13,7 +13,7 @@ const DefaultSubject = "auth0|mock-user"
 // profileOf picks the profile keys present in an id_token Extra.
 func profileOf(extra map[string]any) map[string]any {
 	out := map[string]any{}
-	for _, k := range []string{"email", "email_verified", "name", "nickname", "picture", "phone_number", "phone_number_verified"} {
+	for _, k := range []string{"email", "email_verified", "name", "nickname", "picture", "updated_at", "phone_number", "phone_number_verified"} {
 		if v, ok := extra[k]; ok {
 			out[k] = v
 		}

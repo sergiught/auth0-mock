@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -298,7 +300,8 @@ func (s *Store) Users() map[string]UserConfig {
 	return out
 }
 
-// Lookup finds the config for ctx by Subject, then by Login when non-empty.
+// Lookup finds the config for ctx by Subject, then by Login when non-empty,
+// then by each of Logins ignoring case and surrounding space.
 func (s *Store) Lookup(ctx Context) (string, UserConfig, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -308,6 +311,17 @@ func (s *Store) Lookup(ctx Context) (string, UserConfig, bool) {
 		}
 		if cfg, ok := s.users[key]; ok {
 			return key, cloneConfig(cfg), true
+		}
+	}
+	if len(ctx.Logins) == 0 {
+		return "", UserConfig{}, false
+	}
+	keys := slices.Sorted(maps.Keys(s.users))
+	for _, login := range ctx.Logins {
+		for _, key := range keys {
+			if strings.EqualFold(strings.TrimSpace(key), login) {
+				return key, cloneConfig(s.users[key]), true
+			}
 		}
 	}
 	return "", UserConfig{}, false

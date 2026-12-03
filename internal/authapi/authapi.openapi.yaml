@@ -519,6 +519,13 @@ paths:
     post:
       tags: [Database Connections]
       summary: Create a database-connection user.
+      description: |
+        With `MGMT_STORE` off, answers a canned `201` profile. With it on, a
+        database connection the store holds, or `Username-Password-Authentication`,
+        creates a stored user and answers `200` with `{_id, email,
+        email_verified}`; a duplicate email or username, an empty password, or any
+        other user the store rejects answers `400` `invalid_signup` with
+        `Invalid sign up`, and a full store answers `429`.
       requestBody:
         required: true
         content:
@@ -540,6 +547,16 @@ paths:
             application/json:
               schema:
                 type: object
+        "200":
+          description: Stored user created (`MGMT_STORE` on).
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Missing field, or with the store on a taken email or username, an empty password or a user the store rejects (`invalid_signup`, `Invalid sign up`).
+        "429":
+          description: The store holds as many users as it allows (`MGMT_STORE` on).
   /dbconnections/change_password:
     post:
       tags: [Database Connections]

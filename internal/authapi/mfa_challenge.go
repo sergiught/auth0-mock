@@ -17,6 +17,9 @@ const challengeUnsupportedDesc = "User does not have an authenticator for the re
 // without consuming it, so the same token can still be redeemed afterwards.
 type MFAChallengeHandler struct {
 	MFA *mfa.Store
+	// Token refuses a stored user who is blocked or deleted before any MFA
+	// state changes. May be nil.
+	Token *TokenHandler
 }
 
 // mfaChallengeBody is the /mfa/challenge response. Oob_code and
@@ -41,9 +44,8 @@ func (h *MFAChallengeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing mfa_token")
 		return
 	}
-	ctx, ok := h.MFA.Peek(req.MFAToken)
+	ctx, ok := h.Token.peekMFAToken(w, h.MFA, req.MFAToken, http.StatusForbidden, "invalid_grant")
 	if !ok {
-		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", "Malformed or expired mfa_token")
 		return
 	}
 

@@ -101,8 +101,13 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "Invalid subject token")
 		return
 	}
+	org := h.orgFor(req.Organization)
+	// A subject that names a stored user is held to the same checks as a
+	// stored login: not blocked, member of the organization.
 	gen := h.generation(subject)
-	org := resolveOrganization(req.Organization)
+	if h.refuseRetained(w, subject, gen, org.ID, errWrongCredentials) {
+		return
+	}
 	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
 	org.addClaims(base)
 	access, err := h.mintAccess(jwks.MintOpts{
@@ -119,6 +124,9 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	}
 	idExtra := map[string]any{"azp": req.ClientID, "auth_time": authTime.Unix()}
 	for k, v := range profile {
+		if k == "updated_at" && h.Mgmt == nil {
+			continue // Only stored profiles carry updated_at; the base kept none.
+		}
 		idExtra[k] = v
 	}
 	fillProfile(idExtra, subject)

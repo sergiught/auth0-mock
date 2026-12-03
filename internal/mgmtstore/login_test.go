@@ -1,0 +1,185 @@
+package mgmtstore
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func mkUser(t *testing.T, s *Store, body string, password *string) {
+	t.Helper()
+	var o Object
+	require.NoError(t, json.Unmarshal([]byte(body), &o))
+	_, err := s.insert("/users", "user_id", o, both, false, parentRef{}, nil, password)
+	require.NoError(t, err)
+}
+
+func TestFindLoginUser(t *testing.T) {
+	const conn = "Username-Password-Authentication"
+	s := newTestStore(t)
+	pw := "secret"
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"`+conn+`","email":"Ann@Example.com","username":"annie","name":"Ann","blocked":true}`, nil)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"`+conn+`","email":"b@example.com","username":"ann@example.com"}`, &pw)
+	mkUser(t, s, `{"user_id":"auth0|c","connection":"other","email":"c@example.com"}`, nil)
+
+	u, ok := s.FindLoginUser(conn, "  ann@EXAMPLE.com ")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|a", u.UserID, "email wins over username")
+	assert.True(t, u.Blocked)
+	assert.False(t, u.HasPassword)
+	assert.Equal(t, "Ann", u.Profile["name"])
+	assert.Equal(t, "Ann@Example.com", u.Profile["email"])
+	assert.NotContains(t, u.Profile, "picture_x")
+
+	u, ok = s.FindLoginUser(conn, "ANNIE")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|a", u.UserID)
+
+	u, ok = s.FindLoginUser(conn, "b@example.com")
+	require.True(t, ok)
+	assert.True(t, u.HasPassword)
+	assert.NotContains(t, u.Profile, "password")
+
+	_, ok = s.FindLoginUser(conn, "c@example.com")
+	assert.False(t, ok, "another connection")
+	u, ok = s.FindLoginUser("other", "c@example.com")
+	require.True(t, ok)
+	assert.Equal(t, "auth0|c", u.UserID)
+	_, ok = s.FindLoginUser(conn, "")
+	assert.False(t, ok)
+
+	var nilStore *Store
+	_, ok = nilStore.FindLoginUser(conn, "ann@example.com")
+	assert.False(t, ok)
+}
+
+func TestCheckPassword(t *testing.T) {
+	s := newTestStore(t)
+	pw := "secret"
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c"}`, &pw)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"c"}`, nil)
+	assert.True(t, s.CheckPassword("auth0|a", "secret"))
+	assert.False(t, s.CheckPassword("auth0|a", "Secret"))
+	assert.False(t, s.CheckPassword("auth0|b", ""), "absent password")
+	assert.False(t, s.CheckPassword("auth0|zz", "secret"))
+	var nilStore *Store
+	assert.False(t, nilStore.CheckPassword("auth0|a", "secret"))
+}
+
+func TestRecordLogin(t *testing.T) {
+	s := newTestStore(t)
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c","logins_count":0}`, nil)
+	s.RecordLogin("auth0|a", s.gens["auth0|a"], "203.0.113.9")
+	later := fixedNow().Add(time.Hour)
+	s.now = func() time.Time { return later }
+	s.RecordLogin("auth0|a", s.gens["auth0|a"], "")
+	o, ok := s.get("/users", "auth0|a")
+	require.True(t, ok)
+	assert.Equal(t, json.Number("2"), o["logins_count"])
+	assert.Equal(t, later.UTC().Format(timeFormat), o["last_login"])
+	assert.Equal(t, "203.0.113.9", o["last_ip"], "an empty ip keeps the last one")
+	s.RecordLogin("auth0|a", s.gens["auth0|a"]+1, "9.9.9.9")
+	o, _ = s.get("/users", "auth0|a")
+	assert.Equal(t, json.Number("2"), o["logins_count"], "a login of another generation is not counted")
+	assert.Equal(t, "203.0.113.9", o["last_ip"])
+	s.RecordLogin("auth0|nobody", 1, "1.1.1.1")
+	var nilStore *Store
+	nilStore.RecordLogin("auth0|a", 1, "1.1.1.1")
+}
+
+func TestEffectivePermissionsNilStore(t *testing.T) {
+	var nilStore *Store
+	assert.Empty(t, nilStore.EffectivePermissions("auth0|a", "", ""))
+}
+
+func TestStillActive(t *testing.T) {
+	s := newTestStore(t)
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c"}`, nil)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"c","blocked":true}`, nil)
+	exists, blocked := s.StillActive("auth0|a")
+	assert.True(t, exists)
+	assert.False(t, blocked)
+	exists, blocked = s.StillActive("auth0|b")
+	assert.True(t, exists)
+	assert.True(t, blocked)
+	exists, blocked = s.StillActive("auth0|none")
+	assert.False(t, exists)
+	assert.False(t, blocked)
+	var nilStore *Store
+	exists, _ = nilStore.StillActive("auth0|a")
+	assert.False(t, exists)
+}
+
+func TestSignupUser(t *testing.T) {
+	const conn = "Username-Password-Authentication"
+	s := newTestStore(t)
+	id, err := s.SignupUser(map[string]any{"connection": conn, "email": "a@x.io", "password": "P4ss!", "username": "ann"})
+	require.NoError(t, err)
+	assert.Regexp(t, `^auth0\|[0-9a-f]{24}$`, id)
+	u, ok := s.FindLoginUser(conn, "A@x.io")
+	require.True(t, ok)
+	assert.Equal(t, id, u.UserID)
+	assert.True(t, s.CheckPassword(id, "P4ss!"))
+
+	_, err = s.SignupUser(map[string]any{"connection": conn, "email": "a@x.io", "password": "x"})
+	assert.ErrorIs(t, err, ErrUserExists)
+	_, err = s.SignupUser(map[string]any{"connection": conn, "email": "b@x.io", "username": "ann", "password": "x"})
+	assert.ErrorIs(t, err, ErrUserExists)
+
+	var nilStore *Store
+	_, err = nilStore.SignupUser(map[string]any{"connection": conn})
+	assert.Error(t, err)
+}
+
+func TestSignupUserLimit(t *testing.T) {
+	s := newTestStore(t)
+	s.max = 1
+	_, err := s.SignupUser(map[string]any{"connection": "c", "email": "a@x.io", "password": "x"})
+	require.NoError(t, err)
+	_, err = s.SignupUser(map[string]any{"connection": "c", "email": "b@x.io", "password": "x"})
+	assert.True(t, IsLimit(err))
+	assert.False(t, IsLimit(ErrUserExists))
+}
+
+func TestOwnsConnection(t *testing.T) {
+	s := newTestStore(t)
+	assert.False(t, s.OwnsConnection("db"))
+	_, err := s.create("/connections", "id", Object{"name": "db", "strategy": "auth0"}, stamp{})
+	require.NoError(t, err)
+	assert.True(t, s.OwnsConnection("db"))
+	assert.False(t, s.OwnsConnection("other"))
+	var nilStore *Store
+	assert.False(t, nilStore.OwnsConnection("db"))
+}
+
+func TestOrganizationAndIsMember(t *testing.T) {
+	h := newHarness(t)
+	o := h.mkOrg("acme")
+	u := h.mkUser("auth0|m")
+	h.mkUser("auth0|n")
+	code, _, raw := h.do("POST", "/api/v2/organizations/"+o+"/members", "", `{"members":["`+u+`"]}`)
+	require.Equal(t, 204, code, string(raw))
+
+	id, name, ok := h.s.Organization(o)
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{o, "acme"}, [2]string{id, name})
+	id, name, ok = h.s.Organization(" ACME ")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{o, "acme"}, [2]string{id, name})
+	_, _, ok = h.s.Organization("org_missing")
+	assert.False(t, ok)
+	_, _, ok = h.s.Organization("other")
+	assert.False(t, ok)
+	_, _, ok = h.s.Organization("")
+	assert.False(t, ok)
+
+	assert.True(t, h.s.IsMember(o, u))
+	assert.False(t, h.s.IsMember(o, "auth0|n"))
+	var nilStore *Store
+	_, _, ok = nilStore.Organization(o)
+	assert.False(t, ok)
+	assert.False(t, nilStore.IsMember(o, u))
+}
