@@ -144,6 +144,9 @@ func minimalObject(s *openapi3.SchemaRef, depth int) map[string]any {
 }
 
 func minimalString(v *openapi3.Schema) string {
+	if f, ok := idFormats[v.Pattern]; ok {
+		return f.minimal()
+	}
 	switch v.Format {
 	case "email":
 		return "user@example.com"

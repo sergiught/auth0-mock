@@ -35,18 +35,22 @@ var conformanceFixtures = map[string]string{
 	"/event-streams":            `{"destination":{"type":"webhook","configuration":{"webhook_endpoint":"https://example.com","webhook_authorization":{"method":"basic","username":"a"}}}}`,
 	"/log-streams":              `{"type":"http","name":"a","sink":{"httpEndpoint":"https://example.com","httpContentFormat":"JSONLINES","httpContentType":"application/json"}}`,
 	"/verifiable-credentials/verification/templates": `{"dialect":"simplified/1.0","name":"a","presentation":{"org.iso.18013.5.1.mDL":{"org.iso.18013.5.1":{"given_name":true}}},"type":"a","well_known_trusted_issuers":"aamva"}`,
-	"/rules":                   `{"name":"a","script":"a"}`,
-	"/user-attribute-profiles": `{"name":"a","user_attributes":{"email":{"label":"Email","profile_required":true,"auth0_mapping":"email","description":"a"}}}`,
+	"/rules":                         `{"name":"a","script":"a"}`,
+	"/user-attribute-profiles":       `{"name":"a","user_attributes":{"email":{"label":"Email","profile_required":true,"auth0_mapping":"email","description":"a"}}}`,
+	"/experimentation/feature-flags": `{"name":"aaa","parameters":{"p":{"type":"boolean","value":true}}}`,
+	"/experimentation/segments":      `{"name":"aaa","rules":[{"match":{"country":["RO"]}}]}`,
+	"/branding/themes":               `{"borders":{"button_border_radius":1,"button_border_weight":0,"buttons_style":"pill","input_border_radius":0,"input_border_weight":0,"inputs_style":"pill","show_widget_shadow":false,"widget_border_weight":0,"widget_corner_radius":0},"colors":{"body_text":"#000","error":"#000","header":"#000","icons":"#000","input_background":"#000","input_border":"#000","input_filled_text":"#000","input_labels_placeholders":"#000","links_focused_components":"#000","primary_button":"#000","primary_button_label":"#000","secondary_button_border":"#000","secondary_button_label":"#000","success":"#000","widget_background":"#000","widget_border":"#000"},"fonts":{"body_text":{"bold":false,"size":0},"buttons_text":{"bold":false,"size":0},"font_url":"","input_labels":{"bold":false,"size":0},"links":{"bold":false,"size":0},"links_style":"normal","reference_text_size":12,"subtitle":{"bold":false,"size":0},"title":{"bold":false,"size":75}},"page_background":{"background_color":"#000","background_image_url":"","page_layout":"center"},"widget":{"header_text_alignment":"center","logo_height":1,"logo_position":"center","logo_url":"","social_buttons_layout":"bottom"}}`,
 }
 
 // patchFixtures holds PATCH bodies for settings paths whose spec rejects {},
 // keyed by template.
 var patchFixtures = map[string]string{
-	"/branding":                     `{"colors":{"primary":"#112233"}}`,
-	"/prompts":                      `{"identifier_first":true}`,
-	"/client-grants/{id}":           `{"allow_all_scopes":true}`,
-	"/connections/{id}":             `{"display_name":"a"}`,
-	"/token-exchange-profiles/{id}": `{"name":"abc"}`,
+	"/branding":                         `{"colors":{"primary":"#112233"}}`,
+	"/prompts":                          `{"identifier_first":true}`,
+	"/client-grants/{id}":               `{"allow_all_scopes":true}`,
+	"/connections/{id}":                 `{"display_name":"a"}`,
+	"/token-exchange-profiles/{id}":     `{"name":"abc"}`,
+	"/experimentation/experiments/{id}": `{"description":"abc"}`,
 }
 
 var sharedSpec struct {
