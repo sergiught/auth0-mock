@@ -171,6 +171,8 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 
 			var rec *recorder
 
+			// Entries are ordered by completion time, not arrival: a response
+			// the client finishes reading may be added after a later request.
 			add := func() {
 				l.Add(l.build(r, tee, rec, sl, ns, path, received))
 			}

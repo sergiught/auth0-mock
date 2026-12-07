@@ -14,7 +14,10 @@ import (
 	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
-const defaultTrafficHeartbeat = 15 * time.Second
+const (
+	defaultTrafficHeartbeat = 15 * time.Second
+	defaultTrafficWriteTime = 10 * time.Second
+)
 
 func badTrafficParam(w http.ResponseWriter, name string) {
 	httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
@@ -64,10 +67,13 @@ func (h *DeleteTrafficHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request)
 
 // StreamTrafficHandler streams traffic entries as server-sent events. A
 // Last-Event-ID header (or ?since=) replays buffered entries first. Zero
-// Heartbeat means 15 s.
+// Heartbeat means 15 s. Each frame write must finish within WriteTimeout
+// (zero means 10 s), otherwise the stream ends so a stalled client cannot
+// hold the handler forever.
 type StreamTrafficHandler struct {
-	Log       *traffic.Log
-	Heartbeat time.Duration
+	Log          *traffic.Log
+	Heartbeat    time.Duration
+	WriteTimeout time.Duration
 }
 
 func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +101,7 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	hdr.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	sw := &trafficWriter{w: w, rc: rc, lastSent: since}
+	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout()}
 	if replay {
 		for _, e := range h.Log.List(since, 0) {
 			if !sw.send(e) {
@@ -128,6 +134,14 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+func (h *StreamTrafficHandler) writeTimeout() time.Duration {
+	if h.WriteTimeout <= 0 {
+		return defaultTrafficWriteTime
+	}
+
+	return h.WriteTimeout
+}
+
 func (h *StreamTrafficHandler) heartbeatInterval() time.Duration {
 	if h.Heartbeat <= 0 {
 		return defaultTrafficHeartbeat
@@ -140,6 +154,14 @@ type trafficWriter struct {
 	w        http.ResponseWriter
 	rc       *http.ResponseController
 	lastSent uint64
+	timeout  time.Duration
+}
+
+// arm bounds the next write and flush; false means the stream must end.
+func (t *trafficWriter) arm() bool {
+	err := t.rc.SetWriteDeadline(time.Now().Add(t.timeout))
+
+	return err == nil || errors.Is(err, http.ErrNotSupported)
 }
 
 // send writes and flushes one entry; false means the client is gone.
@@ -151,6 +173,10 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 	if err != nil {
 		return true // Skip an unencodable entry and carry on.
 	}
+	if !t.arm() {
+		return false
+	}
+
 	if _, err := fmt.Fprintf(t.w, "id: %d\nevent: entry\ndata: %s\n\n", e.Seq, data); err != nil {
 		return false
 	}
@@ -159,6 +185,10 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 }
 
 func (t *trafficWriter) heartbeat() bool {
+	if !t.arm() {
+		return false
+	}
+
 	if _, err := fmt.Fprint(t.w, ": ping\n\n"); err != nil {
 		return false
 	}

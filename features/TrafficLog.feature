@@ -16,11 +16,10 @@ Feature: Traffic log
       audience=https://mock/api/v2/
       """
     Then I receive a 200 response
-    When I send "GET /admin0/traffic?limit=1" without a bearer
-    Then I receive a 200 response
-    And the response JSON path "entries.0.kind" equals "auth"
-    And the response JSON path "entries.0.grantType" equals "client_credentials"
-    And the response body does not contain "s3cret"
+    Then the traffic log eventually has JSON path "entries.#(clientId==\"traffic-client\").kind" equal to "auth"
+    And the traffic log eventually has JSON path "entries.#(clientId==\"traffic-client\").grantType" equal to "client_credentials"
+    When I send "GET /admin0/traffic" without a bearer
+    Then the response body does not contain "s3cret"
 
   Scenario: An unmatched Management API call is recorded with its near misses
     Given I register the expectation "PATCH /api/v2/users/auth0|t1":
@@ -32,15 +31,12 @@ Feature: Traffic log
       {"blocked":false}
       """
     Then I receive a 404 response
-    When I send "GET /admin0/traffic?limit=1" without a bearer
-    Then the response JSON path "entries.0.outcome" equals "no_match"
-    And the response JSON path "entries.0.nearMisses.0.differences.0.field" equals "body.blocked"
+    Then the traffic log eventually has JSON path "entries.#(outcome==\"no_match\").nearMisses.0.differences.0.field" equal to "body.blocked"
 
   Scenario: A global reset is recorded but does not clear the log
     When I reset all mock state
-    And I send "GET /admin0/traffic?limit=1" without a bearer
-    Then the response JSON path "entries.0.label" equals "reset"
-    And the response JSON path "entries.0.path" equals "/admin0/reset"
+    Then the traffic log eventually has JSON path "entries.#(label==\"reset\").path" equal to "/admin0/reset"
+    And the traffic log eventually has JSON path "entries.#(path==\"/oauth/token\").kind" equal to "auth"
 
   Scenario: The log can be cleared
     When I post to "/oauth/token" with form body:
@@ -50,7 +46,8 @@ Feature: Traffic log
       client_secret=s3cret
       audience=https://mock/api/v2/
       """
-    And I DELETE "/admin0/traffic"
+    Then the traffic log eventually has JSON path "entries.#(path==\"/oauth/token\")#|#" equal to "2"
+    When I DELETE "/admin0/traffic"
     Then I receive a 204 response
     When I send "GET /admin0/traffic" without a bearer
     Then the response JSON path "entries.#" equals "0"

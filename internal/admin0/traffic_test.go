@@ -3,6 +3,7 @@ package admin0_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -230,4 +231,58 @@ func TestStreamTraffic_StaleLastEventIDReplaysAll(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "id: "+seq, lines[0])
 	}
+}
+
+// deadlineWriter is a ResponseWriter that records write deadlines and fails
+// every write after the first deadline set.
+type deadlineWriter struct {
+	hdr       http.Header
+	deadlines []time.Time
+	failWrite bool
+}
+
+func (d *deadlineWriter) Header() http.Header { return d.hdr }
+func (d *deadlineWriter) WriteHeader(int)     {}
+func (d *deadlineWriter) Flush()              {}
+func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	if len(d.deadlines) > 1 {
+		d.failWrite = true
+	}
+
+	return nil
+}
+
+func (d *deadlineWriter) Write(p []byte) (int, error) {
+	if d.failWrite {
+		return 0, errors.New("write timeout")
+	}
+
+	return len(p), nil
+}
+
+func TestStreamTraffic_BoundsWritesAndEndsOnError(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 3)
+
+	w := &deadlineWriter{hdr: http.Header{}}
+	h := &admin0.StreamTrafficHandler{Log: l, Heartbeat: time.Hour, WriteTimeout: time.Minute}
+	r := httptest.NewRequest(http.MethodGet, "/admin0/traffic/stream?since=0", nil)
+
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(w, r)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream did not end after a write error")
+	}
+
+	require.GreaterOrEqual(t, len(w.deadlines), 2)
+	assert.True(t, w.deadlines[0].IsZero()) // The first call lifts the server deadline.
+	assert.False(t, w.deadlines[1].IsZero())
+	assert.WithinDuration(t, time.Now().Add(time.Minute), w.deadlines[1], 5*time.Second)
 }
