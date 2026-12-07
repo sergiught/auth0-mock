@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/render"
@@ -29,7 +31,10 @@ func badTrafficParam(w http.ResponseWriter, name string) {
 type ListTrafficHandler struct{ Log *traffic.Log }
 
 func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+	q, ok := strictTrafficQuery(w, r)
+	if !ok {
+		return
+	}
 
 	var since uint64
 	if v := q.Get("since"); v != "" {
@@ -57,6 +62,25 @@ func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// strictTrafficQuery parses the raw query, answering 400 on a malformed pair
+// or a repeated since or limit, which URL.Query would silently drop or ignore.
+func strictTrafficQuery(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		badTrafficParam(w, "query")
+		return nil, false
+	}
+
+	for _, name := range []string{"since", "limit"} {
+		if len(q[name]) > 1 {
+			badTrafficParam(w, name)
+			return nil, false
+		}
+	}
+
+	return q, true
+}
+
 // DeleteTrafficHandler drops every recorded entry.
 type DeleteTrafficHandler struct{ Log *traffic.Log }
 
@@ -66,7 +90,8 @@ func (h *DeleteTrafficHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request)
 }
 
 // StreamTrafficHandler streams traffic entries as server-sent events. A
-// Last-Event-ID header (or ?since=) replays buffered entries first. Zero
+// Last-Event-ID header (or ?since=) replays buffered entries first. Frame ids
+// are "<boot>-<seq>"; an id from another boot (a restart) replays everything. Zero
 // Heartbeat means 15 s. Each frame write must finish within WriteTimeout
 // (zero means 10 s), otherwise the stream ends so a stalled client cannot
 // hold the handler forever.
@@ -77,7 +102,7 @@ type StreamTrafficHandler struct {
 }
 
 func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	since, replay, ok := streamCursor(w, r, h.Log.Last())
+	since, replay, ok := streamCursor(w, r, h.Log)
 	if !ok {
 		return
 	}
@@ -101,7 +126,7 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	hdr.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout()}
+	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout(), boot: h.Log.Boot()}
 	if replay {
 		for _, e := range h.Log.List(since, 0) {
 			if !sw.send(e) {
@@ -155,6 +180,7 @@ type trafficWriter struct {
 	rc       *http.ResponseController
 	lastSent uint64
 	timeout  time.Duration
+	boot     string
 }
 
 // arm bounds the next write and flush; false means the stream must end.
@@ -190,7 +216,7 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 		return false
 	}
 
-	if _, err := fmt.Fprintf(t.w, "id: %d\nevent: entry\ndata: %s\n\n", e.Seq, data); err != nil {
+	if _, err := fmt.Fprintf(t.w, "id: %s-%d\nevent: entry\ndata: %s\n\n", t.boot, e.Seq, data); err != nil {
 		return false
 	}
 	t.lastSent = e.Seq
@@ -209,22 +235,36 @@ func (t *trafficWriter) heartbeat() bool {
 }
 
 // streamCursor reads the replay cursor: Last-Event-ID wins over ?since=. It
-// writes a 400 and returns ok=false when the value is invalid.
-func streamCursor(w http.ResponseWriter, r *http.Request, last uint64) (since uint64, replay, ok bool) {
-	name, raw := "since", r.URL.Query().Get("since")
+// writes a 400 and returns ok=false when the value is invalid. Last-Event-ID
+// is "<boot>-<seq>" or a plain number; an id from another boot replays all.
+func streamCursor(w http.ResponseWriter, r *http.Request, log *traffic.Log) (since uint64, replay, ok bool) {
+	q, ok := strictTrafficQuery(w, r)
+	if !ok {
+		return 0, false, false
+	}
+
+	name, raw := "since", q.Get("since")
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		name, raw = "Last-Event-ID", v
 	}
 	if raw == "" {
 		return 0, false, true
 	}
-	n, err := strconv.ParseUint(raw, 10, 64)
-	if err != nil {
+
+	boot, num, hasBoot := strings.Cut(raw, "-")
+	if !hasBoot || name != "Last-Event-ID" {
+		boot, num = "", raw
+	}
+
+	n, err := strconv.ParseUint(num, 10, 64)
+	if err != nil || (hasBoot && name == "Last-Event-ID" && boot == "") {
 		badTrafficParam(w, name)
 		return 0, false, false
 	}
-	// A cursor ahead of the log comes from before a restart: replay all.
-	if n > last {
+
+	// An id from another boot, or a cursor ahead of the log, comes from before
+	// a restart: replay everything.
+	if (boot != "" && boot != log.Boot()) || n > log.Last() {
 		n = 0
 	}
 

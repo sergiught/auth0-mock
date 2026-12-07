@@ -3,6 +3,8 @@
 package traffic
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -74,6 +76,7 @@ type Log struct {
 	n     int
 	next  uint64
 	subs  map[*sub]struct{}
+	boot  string
 }
 
 // New returns a log keeping the newest size entries. A size <= 0 disables
@@ -83,8 +86,15 @@ func New(size int) *Log {
 		size = 0
 	}
 
-	return &Log{buf: make([]Entry, size), subs: map[*sub]struct{}{}}
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+
+	return &Log{buf: make([]Entry, size), subs: map[*sub]struct{}{}, boot: hex.EncodeToString(b[:])}
 }
+
+// Boot returns the random id of this log instance (8 hex characters). A
+// restart gets a new one, so stream ids from an old run can be told apart.
+func (l *Log) Boot() string { return l.boot }
 
 // Size reports the capacity the log was created with.
 func (l *Log) Size() int { return len(l.buf) }

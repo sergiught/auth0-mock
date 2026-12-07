@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,7 +137,7 @@ func TestStreamTraffic_ReplaysFromLastEventID(t *testing.T) {
 		lines, ok := rd.next()
 		require.True(t, ok)
 		require.Len(t, lines, 3)
-		assert.Equal(t, "id: "+seq, lines[0])
+		assert.Equal(t, "id: "+l.Boot()+"-"+seq, lines[0])
 		assert.Equal(t, "event: entry", lines[1])
 		assert.True(t, strings.HasPrefix(lines[2], "data: {"))
 		assert.Equal(t, seq, gjson.Get(strings.TrimPrefix(lines[2], "data: "), "seq").String())
@@ -150,7 +151,7 @@ func TestStreamTraffic_QuerySinceAndBadValue(t *testing.T) {
 	lines, ok := rd.next()
 	stop()
 	require.True(t, ok)
-	assert.Equal(t, "id: 2", lines[0])
+	assert.Equal(t, "id: "+l.Boot()+"-2", lines[0])
 
 	r := newTrafficRouter(l)
 	assert.Equal(t, http.StatusBadRequest, getTraffic(r, "/admin0/traffic/stream?since=x").Code)
@@ -178,7 +179,7 @@ func TestStreamTraffic_LiveEntriesAndHeartbeat(t *testing.T) {
 			break
 		}
 	}
-	assert.Equal(t, "id: 1", lines[0])
+	assert.Equal(t, "id: "+l.Boot()+"-1", lines[0])
 }
 
 func TestStreamTraffic_NoDuplicateAtReplayBoundary(t *testing.T) {
@@ -194,7 +195,11 @@ func TestStreamTraffic_NoDuplicateAtReplayBoundary(t *testing.T) {
 		require.True(t, ok)
 		seen = append(seen, lines[0])
 	}
-	assert.Equal(t, []string{"id: 1", "id: 2", "id: 3", "id: 4", "id: 5", "id: 6", "id: 7", "id: 8", "id: 9", "id: 10"}, seen)
+	var want []string
+	for i := 1; i <= 10; i++ {
+		want = append(want, "id: "+l.Boot()+"-"+strconv.Itoa(i))
+	}
+	assert.Equal(t, want, seen)
 }
 
 func TestStreamTraffic_StopsOnDisconnect(t *testing.T) {
@@ -229,7 +234,7 @@ func TestStreamTraffic_StaleLastEventIDReplaysAll(t *testing.T) {
 	for _, seq := range []string{"1", "2"} {
 		lines, ok := rd.next()
 		require.True(t, ok)
-		assert.Equal(t, "id: "+seq, lines[0])
+		assert.Equal(t, "id: "+l.Boot()+"-"+seq, lines[0])
 	}
 }
 
@@ -314,5 +319,58 @@ func TestStreamTraffic_ClearsDeadlineAfterEachFlush(t *testing.T) {
 	for i := 1; i+1 < len(w.deadlines); i += 2 {
 		assert.False(t, w.deadlines[i].IsZero(), "deadline %d should be set", i)
 		assert.True(t, w.deadlines[i+1].IsZero(), "deadline %d should be cleared", i+1)
+	}
+}
+
+func TestStreamTraffic_BootIDResume(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 3)
+
+	first := func(hdr string) string {
+		_, rd, stop := startStream(t, l, 0, map[string]string{"Last-Event-ID": hdr}, "")
+		defer stop()
+
+		lines, ok := rd.next()
+		require.True(t, ok)
+
+		return lines[0]
+	}
+
+	assert.Equal(t, "id: "+l.Boot()+"-1", first("deadbeef-2"), "different boot replays everything")
+	assert.Equal(t, "id: "+l.Boot()+"-3", first(l.Boot()+"-2"), "same boot resumes")
+	assert.Equal(t, "id: "+l.Boot()+"-3", first("2"), "plain number still works")
+
+	r := newTrafficRouter(l)
+	for _, id := range []string{"abc-", "x-y", "-3"} {
+		req := httptest.NewRequest(http.MethodGet, "/admin0/traffic/stream", nil)
+		req.Header.Set("Last-Event-ID", id)
+
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code, id)
+	}
+}
+
+func TestTraffic_StrictQueryParams(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 3)
+	r := newTrafficRouter(l)
+
+	for _, tc := range []struct {
+		query string
+		code  int
+	}{
+		{"?since=5%zz", http.StatusBadRequest},
+		{"?limit=%zz", http.StatusBadRequest},
+		{"?since=1&since=abc", http.StatusBadRequest},
+		{"?limit=1&limit=2", http.StatusBadRequest},
+		{"", http.StatusOK},
+		{"?since=1&limit=1", http.StatusOK},
+	} {
+		assert.Equal(t, tc.code, getTraffic(r, "/admin0/traffic"+tc.query).Code, "list "+tc.query)
+
+		if tc.code == http.StatusBadRequest && !strings.Contains(tc.query, "limit") {
+			assert.Equal(t, tc.code, getTraffic(r, "/admin0/traffic/stream"+tc.query).Code, "stream "+tc.query)
+		}
 	}
 }

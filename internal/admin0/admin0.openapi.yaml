@@ -327,15 +327,16 @@ paths:
       tags: [Traffic]
       summary: Stream traffic entries as server-sent events.
       description: |
-        Each frame is `id: <seq>`, `event: entry` and a one-line JSON `data:`
-        entry. A `: ping` comment is sent every 15 seconds. With a
+        Each frame is `id: <boot>-<seq>` (boot is a random id of the running
+        mock), `event: entry` and a one-line JSON `data:` entry. A `: ping` comment is sent every 15 seconds. With a
         `Last-Event-ID` header (or `?since=`) the buffered entries after
-        that seq are replayed first; without either, only new entries are
+        that seq are replayed first (an id from another boot, such as after a
+        mock restart, replays everything); without either, only new entries are
         sent. A subscriber that falls too far behind is disconnected and
         should reconnect with `Last-Event-ID`.
       parameters:
         - { name: since, in: query, required: false, description: Replay entries with a higher seq., schema: { type: integer, minimum: 0 } }
-        - { name: Last-Event-ID, in: header, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: Last-Event-ID, in: header, required: false, description: "A frame id (`<boot>-<seq>`) or a plain seq. An id from another boot (a mock restart) replays everything.", schema: { type: string } }
       responses:
         "200":
           description: Event stream.
@@ -343,7 +344,7 @@ paths:
             text/event-stream:
               schema: { $ref: "#/components/schemas/TrafficEntry" }
         "400":
-          description: since or Last-Event-ID is not a non-negative integer.
+          description: Malformed query, repeated since, or a since or Last-Event-ID that is not valid.
   /admin0/claims:
     get:
       tags: [Claims]

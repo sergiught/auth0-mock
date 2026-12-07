@@ -85842,7 +85842,7 @@
     },
     "/admin0/traffic/stream": {
       "get": {
-        "description": "Each frame is `id: \u003cseq\u003e`, `event: entry` and a one-line JSON `data:`\nentry. A `: ping` comment is sent every 15 seconds. With a\n`Last-Event-ID` header (or `?since=`) the buffered entries after\nthat seq are replayed first; without either, only new entries are\nsent. A subscriber that falls too far behind is disconnected and\nshould reconnect with `Last-Event-ID`.\n",
+        "description": "Each frame is `id: \u003cboot\u003e-\u003cseq\u003e` (boot is a random id of the running\nmock), `event: entry` and a one-line JSON `data:` entry. A `: ping` comment is sent every 15 seconds. With a\n`Last-Event-ID` header (or `?since=`) the buffered entries after\nthat seq are replayed first (an id from another boot, such as after a\nmock restart, replays everything); without either, only new entries are\nsent. A subscriber that falls too far behind is disconnected and\nshould reconnect with `Last-Event-ID`.\n",
         "parameters": [
           {
             "description": "Replay entries with a higher seq.",
@@ -85854,11 +85854,11 @@
             }
           },
           {
+            "description": "A frame id (`\u003cboot\u003e-\u003cseq\u003e`) or a plain seq. An id from another boot (a mock restart) replays everything.",
             "in": "header",
             "name": "Last-Event-ID",
             "schema": {
-              "minimum": 0,
-              "type": "integer"
+              "type": "string"
             }
           }
         ],
@@ -85874,7 +85874,7 @@
             "description": "Event stream."
           },
           "400": {
-            "description": "since or Last-Event-ID is not a non-negative integer."
+            "description": "Malformed query, repeated since, or a since or Last-Event-ID that is not valid."
           }
         },
         "summary": "Stream traffic entries as server-sent events.",
