@@ -61,29 +61,32 @@ func containsSensitiveRaw(b []byte) bool {
 	return false
 }
 
-// unreliableForm reports whether raw form or query text cannot be split
-// safely: a pair fails to parse and names a sensitive field, or a parameter name
-// only embeds one (a JSON body sent as a form). Parsing would otherwise drop
-// or split the secret and keep part of it.
+// unreliableForm reports whether raw form or query text names a sensitive
+// field anywhere other than as an exact parameter name. Parsing would
+// otherwise drop or split the secret (a JSON body sent as a form, a malformed
+// pair) and keep part of it. Exact sensitive names are redacted per field, and a value that is
+// only a field name is harmless.
 func unreliableForm(raw string) bool {
-	for _, pair := range strings.Split(raw, "&") {
-		// A malformed pair is dropped by ParseQuery, so one that names a
-		// sensitive field would leave the rest of its value behind.
-		if _, err := url.ParseQuery(pair); err != nil && containsSensitive([]byte(pair)) {
-			return true
-		}
+	var rest []string
 
-		name, _, _ := strings.Cut(pair, "=")
+	for _, pair := range strings.Split(raw, "&") {
+		name, value, _ := strings.Cut(pair, "=")
 		if n, err := url.QueryUnescape(name); err == nil {
 			name = n
 		}
 
-		if !isSensitive(name) && containsSensitive([]byte(name)) {
-			return true
+		if v, err := url.QueryUnescape(value); err == nil {
+			value = v
+		}
+
+		// A value that is just a field name (grant_type=password) holds no secret.
+		harmlessValue := isSensitive(value) && !containsSensitive([]byte(name))
+		if !isSensitive(name) && !harmlessValue {
+			rest = append(rest, pair)
 		}
 	}
 
-	return false
+	return containsSensitive([]byte(strings.Join(rest, "&")))
 }
 
 // redactRawQuery parses and redacts raw query text, or withholds it whole.

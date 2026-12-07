@@ -344,3 +344,25 @@ func TestRecord_MalformedFormsAndQueriesWithheld(t *testing.T) {
 	assert.JSONEq(t, `"client_id=x&client_secret=%5BREDACTED%5D"`, string(req))
 	assert.Equal(t, url.Values{"password": {"[REDACTED]"}}, redactRawQuery("password=x"))
 }
+
+func TestRecord_SensitiveNameOutsideParameterNameWithheld(t *testing.T) {
+	const raw = `{"note":"a=b","password":"SECRET"}`
+
+	ct := "application/x-www-form-urlencoded"
+	req, _ := encodeRequestBody(ct, []byte(raw), int64(len(raw)))
+	resp, _ := encodeResponseBody(ct, []byte(raw), int64(len(raw)))
+
+	out, err := json.Marshal(Entry{RequestBody: req, ResponseBody: resp, Query: redactRawQuery(raw)})
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+
+	// A sensitive word inside a benign value is withheld too.
+	assert.Equal(t, url.Values{withheldBody: {"[REDACTED]"}}, redactRawQuery("note=reset+your+password"))
+	assert.True(t, unreliableForm("note=reset+your+password"))
+	assert.False(t, unreliableForm("client_id=x&client_secret=y"))
+}
+
+func TestRecord_ValueThatIsOnlyAFieldNameIsKept(t *testing.T) {
+	assert.False(t, unreliableForm("grant_type=password&client_id=c"))
+	assert.True(t, unreliableForm(`{"password":"SECRET=password`))
+}
