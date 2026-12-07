@@ -42,7 +42,9 @@ func (s *Store) FindLoginUser(connection, login string) (LoginUser, bool) {
 // password against the user's stored one, all under one lock, so the snapshot
 // returned (generation included) is of the very user whose password was
 // checked. The result is true for passwordOK when the user has no password or the password
-// matches.
+// matches. A name a deleted user held on the connection is reported found with
+// a failed password and a zero snapshot, until a user with that name is stored
+// again or the store is reset.
 func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUser, found, passwordOK bool) {
 	if s == nil {
 		return LoginUser{}, false, false
@@ -51,7 +53,8 @@ func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUs
 	defer s.mu.Unlock()
 	u, found = s.findLoginUserLocked(connection, login)
 	if !found {
-		return LoginUser{}, false, false
+		_, gone := s.goneLogins[connection][strings.ToLower(strings.TrimSpace(login))]
+		return LoginUser{}, gone, false
 	}
 	stored, has := s.secrets[u.UserID]
 	return u, true, !has || subtle.ConstantTimeCompare([]byte(stored), []byte(password)) == 1

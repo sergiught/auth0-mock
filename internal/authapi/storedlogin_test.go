@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -72,4 +73,35 @@ func TestStoredLoginOutcomes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeletedStoredUserRefused(t *testing.T) {
+	const realm = "http://auth0.com/oauth/grant-type/password-realm"
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	refused := func(t *testing.T, w *httptest.ResponseRecorder) {
+		t.Helper()
+		assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "invalid_grant")
+		assert.Contains(t, w.Body.String(), "Wrong email or password.")
+	}
+	refused(t, f.grant("password", "alice@example.com", "Sup3r-secret!", ""))
+	refused(t, f.grant(realm, "alice@example.com", "Sup3r-secret!", storeConn))
+
+	page := f.pagePost(f.authorizePage(t, nil), "alice@example.com", "Sup3r-secret!")
+	assert.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Wrong email or password.")
+
+	_, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+	act := postActivate(f.r, nil, url.Values{"code": {uc}, "action": {"default"}})
+	require.Equal(t, http.StatusOK, act.Code)
+	act = postActivate(f.r, nil, url.Values{"state": {stateOf(t, act)}, "username": {"alice@example.com"}, "password": {"Sup3r-secret!"}, "action": {"default"}})
+	assert.Equal(t, http.StatusOK, act.Code)
+	assert.Contains(t, act.Body.String(), "Wrong email or password.")
+
+	// A name the store never held still logs in.
+	assert.Equal(t, http.StatusOK, f.grant("password", "stranger@example.com", "x", "").Code)
 }

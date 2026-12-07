@@ -519,6 +519,7 @@ func (s *Store) Load(data map[string]json.RawMessage) error {
 	// Fresh generations from this store's counter, never reusing one.
 	s.gens = map[string]uint64{}
 	s.goneClients = map[string]struct{}{}
+	s.goneLogins = map[string]map[string]struct{}{}
 	if c := s.colls["/users"]; c != nil {
 		for _, id := range c.order {
 			s.assignGenLocked("/users", id)

@@ -56,6 +56,9 @@ type Store struct {
 	// GoneClients holds ids of clients deleted since the last reset, so
 	// the token endpoint keeps refusing them.
 	goneClients map[string]struct{}
+	// GoneLogins holds, per connection, the lower-cased email and username
+	// of users deleted since the last reset, so their logins stay refused.
+	goneLogins map[string]map[string]struct{}
 	// LastGen is the last generation handed out. Clear and Load keep it, so
 	// no generation is ever handed out twice.
 	lastGen uint64
@@ -88,6 +91,7 @@ func (e *Engine) NewStore(now func() time.Time) *Store {
 		secrets:     map[string]string{},
 		gens:        map[string]uint64{},
 		goneClients: map[string]struct{}{},
+		goneLogins:  map[string]map[string]struct{}{},
 		links:       map[string][]link{},
 		log:         zerolog.Nop(),
 	}
@@ -107,6 +111,7 @@ func (s *Store) Clear() {
 	s.colls = map[string]*collection{}
 	s.gens = map[string]uint64{}
 	s.goneClients = map[string]struct{}{}
+	s.goneLogins = map[string]map[string]struct{}{}
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
 	s.links = map[string][]link{}
@@ -179,11 +184,46 @@ func (s *Store) assignGenLocked(coll, id string) {
 	}
 }
 
-// clearTombstonesLocked forgets that id was deleted from coll, now it is
+// loginNames returns the trimmed, lower-cased email and username of user o,
+// leaving out empty ones.
+func loginNames(o Object) []string {
+	var names []string
+	for _, field := range []string{"email", "username"} {
+		v, _ := o[field].(string)
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+			names = append(names, v)
+		}
+	}
+	return names
+}
+
+// tombstoneLocked records that o was deleted from coll, so the token endpoint
+// and logins keep refusing it. Caller must hold s.mu.
+func (s *Store) tombstoneLocked(coll, id string, o Object) {
+	switch coll {
+	case "/clients":
+		s.goneClients[id] = struct{}{}
+	case "/users":
+		conn := connectionScope(o)
+		for _, n := range loginNames(o) {
+			if s.goneLogins[conn] == nil {
+				s.goneLogins[conn] = map[string]struct{}{}
+			}
+			s.goneLogins[conn][n] = struct{}{}
+		}
+	}
+}
+
+// clearTombstonesLocked forgets that o was deleted from coll, now it is
 // stored again. Caller must hold s.mu.
-func (s *Store) clearTombstonesLocked(coll, id string) {
-	if coll == "/clients" {
+func (s *Store) clearTombstonesLocked(coll, id string, o Object) {
+	switch coll {
+	case "/clients":
 		delete(s.goneClients, id)
+	case "/users":
+		for _, n := range loginNames(o) {
+			delete(s.goneLogins[connectionScope(o)], n)
+		}
 	}
 }
 
@@ -225,7 +265,7 @@ func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepSta
 	c.objs[id] = o
 	c.order = append(c.order, id)
 	s.assignGenLocked(coll, id)
-	s.clearTombstonesLocked(coll, id)
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -472,10 +512,8 @@ func (s *Store) remove(coll, id string) bool {
 		identifier, _ := c.objs[id]["identifier"].(string)
 		s.dropPermissionsOf(identifier)
 	}
+	s.tombstoneLocked(coll, id, c.objs[id])
 	delete(c.objs, id)
-	if coll == "/clients" {
-		s.goneClients[id] = struct{}{}
-	}
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)

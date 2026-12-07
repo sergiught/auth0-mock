@@ -73,6 +73,10 @@ func TestTombstonesClearedOnReset(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, s.remove("/clients", "c1"))
 		require.False(t, s.ClientSecretOK("c1", ""))
+		mkUser(t, s, `{"user_id":"auth0|a","connection":"A","email":"a@e.com"}`, nil)
+		require.True(t, s.remove("/users", "auth0|a"))
+		_, found, _ := s.AuthenticateLogin("A", "a@e.com", "")
+		require.True(t, found)
 		return s
 	}
 	resets := map[string]func(*Store){
@@ -84,6 +88,8 @@ func TestTombstonesClearedOnReset(t *testing.T) {
 			s := deleted(t)
 			reset(s)
 			assert.True(t, s.ClientSecretOK("c1", ""))
+			_, found, _ := s.AuthenticateLogin("A", "a@e.com", "")
+			assert.False(t, found)
 		})
 	}
 }
