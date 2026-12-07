@@ -3,7 +3,7 @@ package spec
 import (
 	"time"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
