@@ -164,6 +164,19 @@ func (t *trafficWriter) arm() bool {
 	return err == nil || errors.Is(err, http.ErrNotSupported)
 }
 
+// disarm lifts the deadline once a frame is flushed, so an idle stream is
+// not reset between frames.
+func (t *trafficWriter) disarm() bool {
+	err := t.rc.SetWriteDeadline(time.Time{})
+
+	return err == nil || errors.Is(err, http.ErrNotSupported)
+}
+
+// flush flushes the frame and lifts the write deadline.
+func (t *trafficWriter) flush() bool {
+	return t.rc.Flush() == nil && t.disarm()
+}
+
 // send writes and flushes one entry; false means the client is gone.
 func (t *trafficWriter) send(e traffic.Entry) bool {
 	if e.Seq <= t.lastSent {
@@ -181,7 +194,7 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 		return false
 	}
 	t.lastSent = e.Seq
-	return t.rc.Flush() == nil
+	return t.flush()
 }
 
 func (t *trafficWriter) heartbeat() bool {
@@ -192,7 +205,7 @@ func (t *trafficWriter) heartbeat() bool {
 	if _, err := fmt.Fprint(t.w, ": ping\n\n"); err != nil {
 		return false
 	}
-	return t.rc.Flush() == nil
+	return t.flush()
 }
 
 // streamCursor reads the replay cursor: Last-Event-ID wins over ?since=. It

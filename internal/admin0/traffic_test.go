@@ -238,6 +238,7 @@ func TestStreamTraffic_StaleLastEventIDReplaysAll(t *testing.T) {
 type deadlineWriter struct {
 	hdr       http.Header
 	deadlines []time.Time
+	failAt    int // Fail writes once this many deadlines are recorded; 0 never.
 	failWrite bool
 }
 
@@ -246,7 +247,7 @@ func (d *deadlineWriter) WriteHeader(int)     {}
 func (d *deadlineWriter) Flush()              {}
 func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
 	d.deadlines = append(d.deadlines, t)
-	if len(d.deadlines) > 1 {
+	if d.failAt > 0 && len(d.deadlines) >= d.failAt {
 		d.failWrite = true
 	}
 
@@ -265,7 +266,7 @@ func TestStreamTraffic_BoundsWritesAndEndsOnError(t *testing.T) {
 	l := traffic.New(10)
 	seedTraffic(l, 3)
 
-	w := &deadlineWriter{hdr: http.Header{}}
+	w := &deadlineWriter{hdr: http.Header{}, failAt: 2}
 	h := &admin0.StreamTrafficHandler{Log: l, Heartbeat: time.Hour, WriteTimeout: time.Minute}
 	r := httptest.NewRequest(http.MethodGet, "/admin0/traffic/stream?since=0", nil)
 
@@ -285,4 +286,33 @@ func TestStreamTraffic_BoundsWritesAndEndsOnError(t *testing.T) {
 	assert.True(t, w.deadlines[0].IsZero()) // The first call lifts the server deadline.
 	assert.False(t, w.deadlines[1].IsZero())
 	assert.WithinDuration(t, time.Now().Add(time.Minute), w.deadlines[1], 5*time.Second)
+}
+
+func TestStreamTraffic_ClearsDeadlineAfterEachFlush(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 2)
+
+	w := &deadlineWriter{hdr: http.Header{}}
+	h := &admin0.StreamTrafficHandler{Log: l, Heartbeat: 5 * time.Millisecond, WriteTimeout: time.Minute}
+	ctx, cancel := context.WithCancel(t.Context())
+	r := httptest.NewRequest(http.MethodGet, "/admin0/traffic/stream?since=0", nil).WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(w, r)
+		close(done)
+	}()
+
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-done
+
+	// Lift, then (set, clear) for each frame and heartbeat.
+	require.GreaterOrEqual(t, len(w.deadlines), 5)
+	assert.True(t, w.deadlines[0].IsZero())
+
+	for i := 1; i+1 < len(w.deadlines); i += 2 {
+		assert.False(t, w.deadlines[i].IsZero(), "deadline %d should be set", i)
+		assert.True(t, w.deadlines[i+1].IsZero(), "deadline %d should be cleared", i+1)
+	}
 }
