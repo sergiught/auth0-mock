@@ -90,7 +90,7 @@ DELETE	/api/v2/clients/{id}	delete	id=client_id
 GET	/api/v2/clients/{id}	read	id=client_id
 PATCH	/api/v2/clients/{id}	merge	id=client_id
 GET	/api/v2/clients/{id}/connections	stub
-POST	/api/v2/clients/{id}/rotate-secret	stub
+POST	/api/v2/clients/{id}/rotate-secret	rotate-secret	id=client_id
 GET	/api/v2/connection-profiles	list	id=id
 POST	/api/v2/connection-profiles	create	id=id
 GET	/api/v2/connection-profiles/templates	stub

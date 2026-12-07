@@ -130,3 +130,38 @@ Feature: Logins with stored users
     Then I receive a 302 response
     And the response Location header contains "error=access_denied"
     And the response Location header contains "state=s1"
+
+  Scenario: A deleted stored user is refused until a user with that name is stored again
+    Given the mock restarts with the Management store on and seed file:
+      """
+      management:
+        users:
+          - user_id: "auth0|alice"
+            email: alice@example.com
+            connection: Username-Password-Authentication
+            password: "Sup3r-secret!"
+      """
+    And I have a valid bearer token
+    When I send "DELETE /api/v2/users/auth0|alice" with a valid bearer
+    Then I receive a 204 response
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=password
+      client_id=demo
+      username=alice@example.com
+      password=Sup3r-secret!
+      """
+    Then I receive a 403 response
+    When I send "POST /api/v2/users" with body and a valid bearer:
+      """
+      {"connection":"Username-Password-Authentication","email":"alice@example.com","password":"N3w-secret!"}
+      """
+    Then I receive a 201 response
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=password
+      client_id=demo
+      username=alice@example.com
+      password=N3w-secret!
+      """
+    Then I receive a 200 response

@@ -78,7 +78,7 @@ mint urn:api:billing  # => "urn:api:billing" — no /admin0/claims race in betwe
 Only mapped parameters are projected (the map is an allowlist); requests that
 omit the parameter, and mocks with no mapping configured, behave exactly as
 before. Works for the `private_key_jwt` client-credentials variant too — its
-JSON body is captured the same way.
+JSON body is captured the same way. With `MGMT_STORE=true`, a stored client that sends a `client_assertion` instead of a secret is refused, unless its `token_endpoint_auth_method` is `none`.
 
 ## Test token expiry without sleeps
 

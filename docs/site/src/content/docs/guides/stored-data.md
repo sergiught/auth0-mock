@@ -108,12 +108,12 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 
 - Adding a link to an object that is not stored gets that type's 404, from the table above. A request that adds several links adds all of them or none.
 - Deleting an object drops every link that points at it. Deleting an organization drops its member roles, and removing a member drops that member's roles in the organization.
-- Deleting a user also ends that user's logins and tokens in the same namespace: its sessions, codes, refresh tokens, device codes and `mfa_token`s stop working. Creating the user again with the same `user_id` does not bring them back; the user has to log in again. While the id is not stored, a login for it works like one for any other subject the mock does not hold.
+- Deleting a user also ends that user's logins and tokens in the same namespace: its sessions, codes, refresh tokens, device codes and `mfa_token`s stop working. Creating the user again with the same `user_id` does not bring them back; the user has to log in again. Once a stored user is deleted, its email and username are refused on its connection with `403` `invalid_grant` `Wrong email or password.` on the token grants, and with the same error shown on the login page and `/activate`, until a user with that name is stored again or the store is reset. Names the store never held still log in as before.
 - A login into a stored organization (`organization=` as its id or name) gets the stored `org_id` and `org_name`. A stored user who is not a member is refused with `access_denied` (`the user is not a member of the organization`; that wording is the mock's own and has not been checked against Auth0). The same holds for a token-exchange whose subject is a stored user. A refused code, device code or refresh token is left unspent, so it works again once the user is unblocked or re-added. Eligibility is read from the store by user id at the moment of the exchange, so a token or grant issued before the user existed is refused once that user is blocked. A login name that is not a stored user is not membership-checked.
 
 ## Logins
 
-With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked.
+With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked. The exception is a deleted user: its name is refused until a user with that name is stored again (see [Integrity](#integrity)).
 
 ### Finding the user
 
@@ -152,6 +152,19 @@ A stored password never appears in a token, a log, the journal or the page.
 ### Organizations
 
 See the last bullet of [Integrity](#integrity) for a login into a stored organization.
+
+## Clients
+
+Once a client is stored, `/oauth/token` needs its `client_secret` on every grant, sent in the body or as HTTP Basic credentials.
+
+- A wrong or missing secret gets `401` `access_denied` with `Unauthorized`.
+- A client with `token_endpoint_auth_method: none` (SPA, native or device-flow logins) needs no secret. New clients default to `client_secret_post`, so set `none` yourself for public clients.
+- This includes clients from a [seed file](/auth0-mock/guides/seed-file/). A seeded client without a `client_secret` gets a random one, so give it a `client_secret` you know, or set `token_endpoint_auth_method: none` for SPA, native and PKCE apps.
+- A client stored with an empty `client_secret` (for example `"client_secret": ""` in a seed file) is refused on every request, whatever secret is sent, unless its `token_endpoint_auth_method` is `none`.
+- A refresh token, `mfa_token` or authorization code belongs to the client it was issued to. Redeeming it checks that client's secret too, even when the request names another client or none, and a refused request leaves the token or code unspent.
+- A deleted client is refused until it is stored again or the store is reset.
+- `POST /api/v2/clients/{id}/rotate-secret` sets a new 64-character secret and answers `200` with the client; the old secret stops working, and an unknown client gets `404`.
+- Client ids the store never held, such as `demo`, still work with any secret.
 
 ## Ids, timestamps and paging
 

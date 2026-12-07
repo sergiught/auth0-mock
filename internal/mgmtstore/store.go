@@ -53,6 +53,12 @@ type Store struct {
 	// a new one every time it is created, so a credential recorded with an
 	// older one no longer matches once the user is deleted or recreated.
 	gens map[string]uint64
+	// GoneClients holds ids of clients deleted since the last reset, so
+	// the token endpoint keeps refusing them.
+	goneClients map[string]struct{}
+	// GoneLogins holds, per connection, the lower-cased email and username
+	// of users deleted since the last reset, so their logins stay refused.
+	goneLogins map[string]map[string]struct{}
 	// LastGen is the last generation handed out. Clear and Load keep it, so
 	// no generation is ever handed out twice.
 	lastGen uint64
@@ -77,15 +83,17 @@ type seededConns struct {
 // NewStore returns an empty store that stamps times from now.
 func (e *Engine) NewStore(now func() time.Time) *Store {
 	return &Store{
-		engine:   e,
-		now:      now,
-		max:      MaxObjects,
-		colls:    map[string]*collection{},
-		settings: map[string]Object{},
-		secrets:  map[string]string{},
-		gens:     map[string]uint64{},
-		links:    map[string][]link{},
-		log:      zerolog.Nop(),
+		engine:      e,
+		now:         now,
+		max:         MaxObjects,
+		colls:       map[string]*collection{},
+		settings:    map[string]Object{},
+		secrets:     map[string]string{},
+		gens:        map[string]uint64{},
+		goneClients: map[string]struct{}{},
+		goneLogins:  map[string]map[string]struct{}{},
+		links:       map[string][]link{},
+		log:         zerolog.Nop(),
 	}
 }
 
@@ -102,6 +110,8 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	s.colls = map[string]*collection{}
 	s.gens = map[string]uint64{}
+	s.goneClients = map[string]struct{}{}
+	s.goneLogins = map[string]map[string]struct{}{}
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
 	s.links = map[string][]link{}
@@ -174,6 +184,56 @@ func (s *Store) assignGenLocked(coll, id string) {
 	}
 }
 
+// loginNames returns the trimmed email and username of user o, leaving out
+// empty ones. Case is kept: tombstones match with strings.EqualFold, as the
+// live-user lookup does.
+func loginNames(o Object) []string {
+	var names []string
+	for _, field := range []string{"email", "username"} {
+		v, _ := o[field].(string)
+		if v = strings.TrimSpace(v); v != "" {
+			names = append(names, v)
+		}
+	}
+	return names
+}
+
+// tombstoneLocked records that o was deleted from coll, so the token endpoint
+// and logins keep refusing it. Caller must hold s.mu.
+func (s *Store) tombstoneLocked(coll, id string, o Object) {
+	switch coll {
+	case "/clients":
+		s.goneClients[id] = struct{}{}
+	case "/users":
+		conn := connectionScope(o)
+		for _, n := range loginNames(o) {
+			if s.goneLogins[conn] == nil {
+				s.goneLogins[conn] = map[string]struct{}{}
+			}
+			s.goneLogins[conn][n] = struct{}{}
+		}
+	}
+}
+
+// clearTombstonesLocked forgets that o was deleted from coll, now it is
+// stored again, or updated to carry the names. Login names match with
+// strings.EqualFold. Caller must hold s.mu.
+func (s *Store) clearTombstonesLocked(coll, id string, o Object) {
+	switch coll {
+	case "/clients":
+		delete(s.goneClients, id)
+	case "/users":
+		set := s.goneLogins[connectionScope(o)]
+		for _, n := range loginNames(o) {
+			for k := range set {
+				if strings.EqualFold(k, n) {
+					delete(set, k)
+				}
+			}
+		}
+	}
+}
+
 // insertLocked is insert for a caller already holding s.mu.
 func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	if s.parentMissing(parent) {
@@ -212,6 +272,7 @@ func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepSta
 	c.objs[id] = o
 	c.order = append(c.order, id)
 	s.assignGenLocked(coll, id)
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -383,6 +444,7 @@ func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws write
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -413,6 +475,7 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -458,6 +521,7 @@ func (s *Store) remove(coll, id string) bool {
 		identifier, _ := c.objs[id]["identifier"].(string)
 		s.dropPermissionsOf(identifier)
 	}
+	s.tombstoneLocked(coll, id, c.objs[id])
 	delete(c.objs, id)
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {

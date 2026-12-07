@@ -38,11 +38,14 @@ func (s *Store) FindLoginUser(connection, login string) (LoginUser, bool) {
 	return s.findLoginUserLocked(connection, login)
 }
 
-// AuthenticateLogin finds the login user as FindLoginUser does and checks
-// password against the user's stored one, all under one lock, so the snapshot
-// returned (generation included) is of the very user whose password was
-// checked. The result is true for passwordOK when the user has no password or the password
-// matches.
+// AuthenticateLogin finds the login user the way FindLoginUser does, except
+// that it also refuses tombstoned (deleted) names. It checks the password
+// against the user's stored one, all under one lock, so the snapshot returned
+// (generation included) is of the very user whose password was checked. The
+// result is true for passwordOK when the user has no password or the password
+// matches. A name a deleted user held on the connection is reported found with
+// a failed password and a zero snapshot, until a user with that name is stored
+// again or the store is reset.
 func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUser, found, passwordOK bool) {
 	if s == nil {
 		return LoginUser{}, false, false
@@ -51,10 +54,22 @@ func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUs
 	defer s.mu.Unlock()
 	u, found = s.findLoginUserLocked(connection, login)
 	if !found {
-		return LoginUser{}, false, false
+		return LoginUser{}, s.goneLoginLocked(connection, login), false
 	}
 	stored, has := s.secrets[u.UserID]
 	return u, true, !has || subtle.ConstantTimeCompare([]byte(stored), []byte(password)) == 1
+}
+
+// goneLoginLocked reports whether login is a tombstoned name on connection,
+// ignoring case and surrounding space as the live-user lookup does.
+func (s *Store) goneLoginLocked(connection, login string) bool {
+	login = strings.TrimSpace(login)
+	for n := range s.goneLogins[connection] {
+		if strings.EqualFold(n, login) {
+			return true
+		}
+	}
+	return false
 }
 
 // findLoginUserLocked is FindLoginUser with s.mu held.
