@@ -34,9 +34,21 @@ func isSensitive(key string) bool {
 
 // containsSensitive reports whether b names a sensitive key, either as
 // written or once lowercased and leniently percent- and \uXXXX-decoded.
+// Runs of backslashes are collapsed and decoding is repeated, so keys
+// escaped inside JSON held in strings are caught at any nesting depth.
 func containsSensitive(b []byte) bool {
-	return containsSensitiveRaw(b) || containsSensitiveRaw(normalise(b))
+	for range 4 {
+		if containsSensitiveRaw(b) {
+			return true
+		}
+
+		b = normalise(backslashRun.ReplaceAll(b, []byte(`\`)))
+	}
+
+	return containsSensitiveRaw(b)
 }
+
+var backslashRun = regexp.MustCompile(`\\+`)
 
 func containsSensitiveRaw(b []byte) bool {
 	lower := bytes.ToLower(b)

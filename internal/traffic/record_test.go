@@ -260,3 +260,24 @@ func TestRecord_SummariesAndMalformedJSON(t *testing.T) {
 		assert.Equal(t, "client+id", e.ClientID)
 	})
 }
+
+func TestRecord_NestedEscapedKeysInFallbackScan(t *testing.T) {
+	bodies := []string{
+		`{"payload":"{\"client\\u005fsecret\":\"SECRET\"}"`,
+		`{"a":"{\"b\":\"{\\\"client\\\\\\u005fsecret\\\":\\\"SECRET\\\"}\"}"`,
+	}
+
+	for _, b := range bodies {
+		raw, _ := encodeRequestBody("application/json", []byte(b), int64(len(b))+100)
+
+		out, err := json.Marshal(Entry{RequestBody: raw})
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET", b)
+
+		raw, _ = encodeResponseBody("application/json", []byte(b), int64(len(b))+100)
+
+		out, err = json.Marshal(Entry{ResponseBody: raw})
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET", b)
+	}
+}
