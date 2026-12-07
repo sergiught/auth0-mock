@@ -302,3 +302,17 @@ func TestRecord_FormNamesAndPrefixedJSON(t *testing.T) {
 
 	assert.Equal(t, "Wrong email or password.", redactJSONValue("Wrong email or password."))
 }
+
+func TestRecord_FormWithEmbeddedNameWithheldWhole(t *testing.T) {
+	b := `{"password":"prefix&TAILSECRET"}`
+	ct := "application/x-www-form-urlencoded"
+
+	req, _ := encodeRequestBody(ct, []byte(b), int64(len(b)))
+	resp, _ := encodeResponseBody(ct, []byte(b), int64(len(b)))
+
+	out, err := json.Marshal(Entry{RequestBody: req, ResponseBody: resp})
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+	assert.JSONEq(t, `"`+withheldBody+`"`, string(req))
+	assert.JSONEq(t, `"`+withheldBody+`"`, string(resp))
+}

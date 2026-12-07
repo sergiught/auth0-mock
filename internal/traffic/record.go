@@ -61,16 +61,28 @@ func containsSensitiveRaw(b []byte) bool {
 	return false
 }
 
+// embedsSensitiveName reports whether any parameter name only embeds a
+// sensitive field (a JSON body sent as a form), so splitting is unreliable.
+func embedsSensitiveName(q url.Values) bool {
+	for k := range q {
+		if !isSensitive(k) && containsSensitive([]byte(k)) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func redactQuery(q url.Values) url.Values {
+	if embedsSensitiveName(q) {
+		return url.Values{withheldBody: {matches.RedactedValue}}
+	}
+
 	out := make(url.Values, len(q))
 	for k, v := range q {
-		switch {
-		case isSensitive(k):
+		if isSensitive(k) {
 			out[k] = []string{matches.RedactedValue}
-		case containsSensitive([]byte(k)):
-			// A name that embeds a field (a JSON body sent as a form) is withheld.
-			out[withheldBody] = []string{matches.RedactedValue}
-		default:
+		} else {
 			vs := make([]string, len(v))
 			for i, s := range v {
 				vs[i], _ = redactJSONValue(s).(string)
@@ -279,6 +291,10 @@ func encodeRequestBody(contentType string, body []byte, total int64) (json.RawMe
 		// ParseQuery returns the pairs it could parse alongside any error,
 		// which is what a handler's FormValue sees; the bad pairs drop.
 		if vals, _ := url.ParseQuery(string(body)); len(vals) > 0 {
+			if embedsSensitiveName(vals) {
+				return jsonString(withheldBody), false
+			}
+
 			return jsonString(redactQuery(vals).Encode()), false
 		}
 	}
@@ -316,6 +332,10 @@ func encodeResponseBody(contentType string, body []byte, total int64) (json.RawM
 
 	if isForm(mt) {
 		if vals, _ := url.ParseQuery(string(body)); len(vals) > 0 && !truncated {
+			if embedsSensitiveName(vals) {
+				return jsonString(withheldBody), false
+			}
+
 			return jsonString(redactQuery(vals).Encode()), false
 		}
 	}
