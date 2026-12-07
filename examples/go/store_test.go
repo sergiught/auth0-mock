@@ -356,6 +356,11 @@ func TestSDKStoreClientSecret(t *testing.T) {
 		t.Fatalf("create client: %v", err)
 	}
 	id, oldSecret := *created.ClientID, *created.ClientSecret
+	t.Cleanup(func() {
+		if err := mgmt.Clients.Delete(ctx, id); err != nil {
+			t.Errorf("delete client: %v", err)
+		}
+	})
 	rotated, err := mgmt.Clients.RotateSecret(ctx, id)
 	if err != nil {
 		t.Fatalf("rotate secret: %v", err)

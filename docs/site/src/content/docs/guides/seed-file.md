@@ -122,6 +122,7 @@ management:
 ```
 
 - Links between objects go under `management.relations`. Each key is the owning path with the ids filled in, and the value is what that path's POST takes: `users/<id>/roles` a list of role ids, `roles/<id>/permissions` and `users/<id>/permissions` a list of `{resource_server_identifier, permission_name}`, `organizations/<id>/members` a list of user ids, `organizations/<id>/members/<user_id>/roles` a list of role ids, and `organizations/<id>/enabled_connections` and `organizations/<id>/clients` a list of objects holding `connection_id` or `client_id`. Write `%` and `/` inside an id as `%25` and `%2F`. Both ends of a link must be in the seed. The API of a permission need not be. The one older key, `organizations/<id>/connections` at the top level of `management`, still loads, but the connection it names must now be seeded too, or the load fails. Any other relation key at the top level is an error.
+- A seeded client is a stored client, so `/oauth/token` checks its secret. Without a `client_secret` it gets a random one: give it a `client_secret` you know, or set `token_endpoint_auth_method: none` for SPA, native and PKCE apps. See [Clients](/auth0-mock/guides/stored-data/#clients).
 - Loading is all-or-nothing. One bad entry and nothing from `management` is loaded.
 - Seeded objects keep the `id`, `created_at` and `updated_at` you give them.
 - A key Auth0 does not declare for that object is an error, as is a path that is not stored. A nested collection needs its parent in the same seed.

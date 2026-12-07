@@ -209,6 +209,14 @@ The role must be stored first. Linking a user, organization member or permission
 
 With `MGMT_STORE=true`, a login whose email or username matches a stored user gets that user's stored `user_id` as `sub`, such as `auth0|65f0c1d2e3a4b5c6d7e8f901`. Before, `sub` was the name you typed. Read the `user_id` from the Management API (or the seed file) instead of hard-coding the email. A name that matches no stored user still gives the typed name. See [Logins](/auth0-mock/guides/stored-data/#logins).
 
+## /oauth/token suddenly returns 401 access_denied "Unauthorized"
+
+With `MGMT_STORE=true`, the secret of a stored client is checked on every grant. A wrong or missing `client_secret` gets `401` `access_denied` `Unauthorized`. A client from a seed file is stored too, and it gets a random secret when you gave none. Send the `client_secret` the client was stored with, give seeded clients a `client_secret` you know, or set `token_endpoint_auth_method: none` for SPA, native and PKCE apps. See [Clients](/auth0-mock/guides/stored-data/#clients).
+
+## A login returns "Wrong email or password." after I deleted the user
+
+With `MGMT_STORE=true`, once a stored user is deleted through the Management API, its email and username are refused until a user with that name is stored again. The login page and `/activate` show `Wrong email or password.`, and the token grants answer `403` `invalid_grant`. Create the user again, or reset the store. See [Integrity](/auth0-mock/guides/stored-data/#integrity).
+
 ## A login returns "Wrong email or password."
 
 A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other logins. A user on another connection is not found, so the login goes on as for an unknown name.

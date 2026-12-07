@@ -38,10 +38,11 @@ func (s *Store) FindLoginUser(connection, login string) (LoginUser, bool) {
 	return s.findLoginUserLocked(connection, login)
 }
 
-// AuthenticateLogin finds the login user as FindLoginUser does and checks
-// password against the user's stored one, all under one lock, so the snapshot
-// returned (generation included) is of the very user whose password was
-// checked. The result is true for passwordOK when the user has no password or the password
+// AuthenticateLogin finds the login user the way FindLoginUser does, except
+// that it also refuses tombstoned (deleted) names. It checks the password
+// against the user's stored one, all under one lock, so the snapshot returned
+// (generation included) is of the very user whose password was checked. The
+// result is true for passwordOK when the user has no password or the password
 // matches. A name a deleted user held on the connection is reported found with
 // a failed password and a zero snapshot, until a user with that name is stored
 // again or the store is reset.
