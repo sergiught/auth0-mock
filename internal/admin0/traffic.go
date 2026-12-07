@@ -149,9 +149,9 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 	}
 	data, err := json.Marshal(e)
 	if err != nil {
-		return true
+		return true // Skip an unencodable entry and carry on.
 	}
-	if _, err := fmt.Fprintf(t.w, "id: %d\ndata: %s\n\n", e.Seq, data); err != nil {
+	if _, err := fmt.Fprintf(t.w, "id: %d\nevent: entry\ndata: %s\n\n", e.Seq, data); err != nil {
 		return false
 	}
 	t.lastSent = e.Seq
@@ -159,7 +159,7 @@ func (t *trafficWriter) send(e traffic.Entry) bool {
 }
 
 func (t *trafficWriter) heartbeat() bool {
-	if _, err := fmt.Fprint(t.w, ": heartbeat\n\n"); err != nil {
+	if _, err := fmt.Fprint(t.w, ": ping\n\n"); err != nil {
 		return false
 	}
 	return t.rc.Flush() == nil

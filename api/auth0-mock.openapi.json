@@ -85842,7 +85842,7 @@
     },
     "/admin0/traffic/stream": {
       "get": {
-        "description": "Each event is `id: \u003cseq\u003e` plus a one-line JSON `data:` entry. A\n`: heartbeat` comment is sent every 15 seconds. With a\n`Last-Event-ID` header (or `?since=`) the buffered entries after\nthat seq are replayed first; without either, only new entries are\nsent. A subscriber that falls too far behind is disconnected and\nshould reconnect with `Last-Event-ID`.\n",
+        "description": "Each frame is `id: \u003cseq\u003e`, `event: entry` and a one-line JSON `data:`\nentry. A `: ping` comment is sent every 15 seconds. With a\n`Last-Event-ID` header (or `?since=`) the buffered entries after\nthat seq are replayed first; without either, only new entries are\nsent. A subscriber that falls too far behind is disconnected and\nshould reconnect with `Last-Event-ID`.\n",
         "parameters": [
           {
             "description": "Replay entries with a higher seq.",

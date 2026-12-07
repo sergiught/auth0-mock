@@ -134,10 +134,11 @@ func TestStreamTraffic_ReplaysFromLastEventID(t *testing.T) {
 	for _, seq := range []string{"2", "3"} {
 		lines, ok := rd.next()
 		require.True(t, ok)
-		require.Len(t, lines, 2)
+		require.Len(t, lines, 3)
 		assert.Equal(t, "id: "+seq, lines[0])
-		assert.True(t, strings.HasPrefix(lines[1], "data: {"))
-		assert.Equal(t, seq, gjson.Get(strings.TrimPrefix(lines[1], "data: "), "seq").String())
+		assert.Equal(t, "event: entry", lines[1])
+		assert.True(t, strings.HasPrefix(lines[2], "data: {"))
+		assert.Equal(t, seq, gjson.Get(strings.TrimPrefix(lines[2], "data: "), "seq").String())
 	}
 }
 
@@ -166,13 +167,13 @@ func TestStreamTraffic_LiveEntriesAndHeartbeat(t *testing.T) {
 
 	lines, ok := rd.next()
 	require.True(t, ok)
-	assert.Equal(t, []string{": heartbeat"}, lines)
+	assert.Equal(t, []string{": ping"}, lines)
 
 	seedTraffic(l, 1)
 	for {
 		lines, ok = rd.next()
 		require.True(t, ok)
-		if lines[0] != ": heartbeat" {
+		if lines[0] != ": ping" {
 			break
 		}
 	}

@@ -327,8 +327,8 @@ paths:
       tags: [Traffic]
       summary: Stream traffic entries as server-sent events.
       description: |
-        Each event is `id: <seq>` plus a one-line JSON `data:` entry. A
-        `: heartbeat` comment is sent every 15 seconds. With a
+        Each frame is `id: <seq>`, `event: entry` and a one-line JSON `data:`
+        entry. A `: ping` comment is sent every 15 seconds. With a
         `Last-Event-ID` header (or `?since=`) the buffered entries after
         that seq are replayed first; without either, only new entries are
         sent. A subscriber that falls too far behind is disconnected and
