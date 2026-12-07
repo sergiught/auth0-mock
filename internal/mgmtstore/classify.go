@@ -37,12 +37,13 @@ const (
 	KindLinkUpdate
 	KindLinkDelete
 	KindLookup
+	KindRotateSecret
 )
 
 var kindNames = [...]string{
 	"stub", "list", "create", "read", "merge", "replace", "delete",
 	"settings-read", "settings-merge", "settings-replace", "settings-reset",
-	"link-list", "link-add", "link-remove", "link-read", "link-update", "link-delete", "lookup",
+	"link-list", "link-add", "link-remove", "link-read", "link-update", "link-delete", "lookup", "rotate-secret",
 }
 
 // String returns the kind's name as used in Describe.
@@ -143,6 +144,7 @@ func NewEngine(s *spec.Spec, v *spec.Validator) *Engine {
 	e.classifyRelations(paths)
 	e.classifyCollections(paths)
 	e.classifyLookups(paths)
+	e.classifyRotateSecret(paths)
 	e.classifySettings(paths, v)
 	e.cacheSchemas()
 	return e
@@ -260,6 +262,14 @@ func (e *Engine) classifyLookups(paths map[string]map[string]spec.Operation) {
 		if paths[tmpl]["GET"].Op != nil {
 			e.set("GET", tmpl, Route{Kind: KindLookup, Collection: l.Collection, Lookup: &l})
 		}
+	}
+}
+
+// classifyRotateSecret routes the client secret rotation, when the spec has it.
+func (e *Engine) classifyRotateSecret(paths map[string]map[string]spec.Operation) {
+	const tmpl = "/clients/{id}/rotate-secret"
+	if paths[tmpl]["POST"].Op != nil {
+		e.set("POST", tmpl, Route{Kind: KindRotateSecret, Collection: "/clients", IDParam: "id", IDField: "client_id"})
 	}
 }
 

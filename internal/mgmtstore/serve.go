@@ -457,7 +457,7 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, op spec.Operation,
 			out = sel(out)
 		}
 		writeJSON(w, status, schema, out)
-	case KindMerge, KindReplace:
+	case KindMerge, KindReplace, KindRotateSecret:
 		s.serveWrite(w, route, mt, coll, params[route.IDParam], status, schema, req, obj, secret, updateStamp(read, resp))
 	case KindDelete:
 		id := params[route.IDParam]
@@ -676,7 +676,10 @@ func (s *Store) serveWrite(w http.ResponseWriter, route Route, mt *mainType, col
 		out Object
 		err error
 	)
-	if route.Kind == KindMerge {
+	if route.Kind == KindRotateSecret {
+		obj = Object{"client_secret": randAlnum(64)}
+	}
+	if route.Kind == KindMerge || route.Kind == KindRotateSecret {
 		out, err = s.merge(coll, id, route.IDField, obj, st, s.engine.writeSchemas(route.Collection), mt.rules(), mt.mergeKeysOf(), secret)
 	} else {
 		out, err = s.replace(coll, id, route.IDField, obj, st, mt.rules(), secret)

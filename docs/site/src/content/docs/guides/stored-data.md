@@ -160,6 +160,7 @@ Once a client is stored, `/oauth/token` needs its `client_secret` on every grant
 - A wrong or missing secret gets `401` `access_denied` with `Unauthorized`.
 - A client with `token_endpoint_auth_method: none` (SPA, native or device-flow logins) needs no secret. New clients default to `client_secret_post`, so set `none` yourself for public clients.
 - A deleted client is refused until it is stored again or the store is reset.
+- `POST /api/v2/clients/{id}/rotate-secret` sets a new 64-character secret and answers `200` with the client; the old secret stops working, and an unknown client gets `404`.
 - Client ids the store never held, such as `demo`, still work with any secret.
 
 ## Ids, timestamps and paging

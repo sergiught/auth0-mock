@@ -333,6 +333,60 @@ func TestSDKStoreLogin(t *testing.T) {
 	}
 }
 
+// TestSDKStoreClientSecret creates a client and rotates its secret through the
+// SDK, then checks /oauth/token honours the stored secret. It needs a mock
+// started with MGMT_STORE=true.
+func TestSDKStoreClientSecret(t *testing.T) {
+	storeURL := os.Getenv("AUTH0_MOCK_STORE_URL")
+	if storeURL == "" {
+		t.Skip("AUTH0_MOCK_STORE_URL is not set; start a mock with MGMT_STORE=true to run this test")
+	}
+	mock, err := url.Parse(storeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mgmt, err := client.New(mock.Host, option.WithClientCredentials(ctx, "demo", "x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := mgmt.Clients.Create(ctx, &management.CreateClientRequestContent{Name: "store-secret-client"})
+	if err != nil {
+		t.Fatalf("create client: %v", err)
+	}
+	id, oldSecret := *created.ClientID, *created.ClientSecret
+	rotated, err := mgmt.Clients.RotateSecret(ctx, id)
+	if err != nil {
+		t.Fatalf("rotate secret: %v", err)
+	}
+	newSecret := *rotated.ClientSecret
+	if newSecret == oldSecret || len(newSecret) != 64 {
+		t.Fatalf("rotated secret = %q, want a new 64-character secret different from %q", newSecret, oldSecret)
+	}
+
+	token := func(secret string) int {
+		t.Helper()
+		res, err := http.PostForm(mock.JoinPath("oauth/token").String(), url.Values{
+			"grant_type":    {"client_credentials"},
+			"client_id":     {id},
+			"client_secret": {secret},
+			"audience":      {"https://store-secret.example.com/api"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		return res.StatusCode
+	}
+	if got := token(oldSecret); got != http.StatusUnauthorized {
+		t.Fatalf("old secret status = %d, want 401", got)
+	}
+	if got := token(newSecret); got != http.StatusOK {
+		t.Fatalf("new secret status = %d, want 200", got)
+	}
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func assertNotFound(t *testing.T, what string, err error) {
