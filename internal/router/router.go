@@ -31,6 +31,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 // Deps is the parameter object for New.
@@ -117,6 +118,10 @@ type Deps struct {
 	// defaulted to a disabled journal (size 0).
 	Journal *journal.Journal
 
+	// Traffic records every request for GET /admin0/traffic. One log is
+	// shared by all namespaces. Nil or size <= 0 turns recording off.
+	Traffic *traffic.Log
+
 	// Seed is the loaded SEED_FILE; nil means none.
 	Seed *seed.Manager
 	// SeedTemplate is the shared seed that /admin0/reset restores when Seed
@@ -132,6 +137,17 @@ type Deps struct {
 // mounts. When d.NamespaceMax > 0 the handler also serves isolated
 // namespaces, each a private copy of the state built from d.
 func New(d Deps) (http.Handler, error) {
+	h, err := newHandler(d)
+	if err != nil {
+		return nil, err
+	}
+	if d.Traffic != nil && d.Traffic.Size() > 0 {
+		h = d.Traffic.Middleware(d.NamespaceMax > 0)(h)
+	}
+	return h, nil
+}
+
+func newHandler(d Deps) (http.Handler, error) {
 	def, _, err := build(d)
 	if err != nil {
 		return nil, err
@@ -281,6 +297,7 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		Clock:           d.Clock,
 		Events:          hub,
 		Journal:         d.Journal,
+		Traffic:         d.Traffic,
 		Seed:            d.Seed,
 		SeedTemplate:    d.SeedTemplate,
 	})

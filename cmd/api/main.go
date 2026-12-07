@@ -30,6 +30,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/server"
 	"github.com/sergiught/auth0-mock/internal/spec"
 	"github.com/sergiught/auth0-mock/internal/tlscert"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 	"github.com/sergiught/auth0-mock/internal/version"
 )
 
@@ -139,6 +140,7 @@ func run() error {
 		Debug:                        cfg.Debug,
 		EventsReplayBuffer:           cfg.EventsReplayBuffer,
 		Journal:                      journal.New(cfg.RequestJournalSize),
+		Traffic:                      traffic.New(cfg.TrafficLogSize),
 		EventsReconnectHint:          cfg.EventsReconnectHint,
 		Seed:                         seedMgr,
 	})

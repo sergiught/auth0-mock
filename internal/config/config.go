@@ -57,6 +57,11 @@ type Specification struct {
 	// return an empty list; the no_match 404 hint is unaffected).
 	RequestJournalSize int `env:"REQUEST_JOURNAL_SIZE" envDefault:"1000"`
 
+	// TrafficLogSize caps the in-memory log of every request the mock
+	// serves, read at GET /admin0/traffic. <= 0 disables recording and
+	// installs no middleware.
+	TrafficLogSize int `env:"TRAFFIC_LOG_SIZE" envDefault:"1000"`
+
 	// SeedFile is the path of a YAML or JSON file of expectations, claims,
 	// claim mappings, permissions and the MFA flag. It is loaded at startup,
 	// re-applied by POST /admin0/reset and reloaded when it changes. Empty
