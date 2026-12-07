@@ -27,6 +27,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 // Deps groups the in-memory stores admin0 controls.
@@ -60,6 +61,10 @@ type Deps struct {
 	// Journal backs /admin0/journal*. Nil is defaulted to a disabled
 	// journal (size 0) by Mount.
 	Journal *journal.Journal
+
+	// Traffic backs /admin0/traffic*. Nil is defaulted to a disabled log
+	// (size 0) by Mount.
+	Traffic *traffic.Log
 }
 
 // Mount registers every /admin0/* route on r.
@@ -74,6 +79,9 @@ func Mount(r chi.Router, d Deps) {
 	if d.Journal == nil {
 		d.Journal = journal.New(0)
 	}
+	if d.Traffic == nil {
+		d.Traffic = traffic.New(0)
+	}
 	if d.ClaimMappings == nil {
 		d.ClaimMappings = claims.NewMappingStore()
 	}
@@ -87,6 +95,9 @@ func Mount(r chi.Router, d Deps) {
 	r.Method(http.MethodGet, "/admin0/journal", &ListJournalHandler{Journal: d.Journal})
 	r.Method(http.MethodGet, "/admin0/journal/unmatched", &ListUnmatchedJournalHandler{Journal: d.Journal})
 	r.Method(http.MethodDelete, "/admin0/journal", &DeleteJournalHandler{Journal: d.Journal})
+	r.Method(http.MethodGet, "/admin0/traffic", &ListTrafficHandler{Log: d.Traffic})
+	r.Method(http.MethodGet, "/admin0/traffic/stream", &StreamTrafficHandler{Log: d.Traffic})
+	r.Method(http.MethodDelete, "/admin0/traffic", &DeleteTrafficHandler{Log: d.Traffic})
 	r.Method(http.MethodPost, "/admin0/reset", &ResetHandler{Deps: d})
 	r.Method(http.MethodGet, "/admin0/export", &ExportHandler{Deps: d})
 	r.Method(http.MethodPost, "/admin0/expectations", &PostExpectationHandler{Store: d.Matches, Validator: d.Validator})

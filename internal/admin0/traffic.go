@@ -1,0 +1,184 @@
+package admin0
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/render"
+
+	"github.com/sergiught/auth0-mock/internal/httperr"
+	"github.com/sergiught/auth0-mock/internal/traffic"
+)
+
+const defaultTrafficHeartbeat = 15 * time.Second
+
+func badTrafficParam(w http.ResponseWriter, name string) {
+	httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
+		name+" must be a non-negative integer", "invalid_query")
+}
+
+// ListTrafficHandler returns the recorded traffic, oldest first, optionally
+// narrowed by ?since= (entries with a higher seq) and ?limit= (newest N).
+type ListTrafficHandler struct{ Log *traffic.Log }
+
+func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	var since uint64
+	if v := q.Get("since"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			badTrafficParam(w, "since")
+			return
+		}
+		since = n
+	}
+
+	var limit int
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			badTrafficParam(w, "limit")
+			return
+		}
+		limit = n
+	}
+
+	render.JSON(w, r, map[string]any{
+		"size":    h.Log.Size(),
+		"entries": h.Log.List(since, limit),
+	})
+}
+
+// DeleteTrafficHandler drops every recorded entry.
+type DeleteTrafficHandler struct{ Log *traffic.Log }
+
+func (h *DeleteTrafficHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	h.Log.Clear()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// StreamTrafficHandler streams traffic entries as server-sent events. A
+// Last-Event-ID header (or ?since=) replays buffered entries first. Zero
+// Heartbeat means 15 s.
+type StreamTrafficHandler struct {
+	Log       *traffic.Log
+	Heartbeat time.Duration
+}
+
+func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	since, replay, ok := streamCursor(w, r)
+	if !ok {
+		return
+	}
+
+	// The stream is long-lived: lift the server's write deadline.
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		httperr.WriteMgmt(w, http.StatusInternalServerError, "Internal Server Error",
+			"could not clear write deadline: "+err.Error(), "internal_error")
+		return
+	}
+
+	// Subscribe before replaying so nothing added in between is missed;
+	// lastSent de-duplicates the overlap.
+	ch, cancel := h.Log.Subscribe()
+	defer cancel()
+
+	hdr := w.Header()
+	hdr.Set("Content-Type", "text/event-stream")
+	hdr.Set("Cache-Control", "no-cache")
+	hdr.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	sw := &trafficWriter{w: w, rc: rc, lastSent: since}
+	if replay {
+		for _, e := range h.Log.List(since, 0) {
+			if !sw.send(e) {
+				return
+			}
+		}
+	}
+	if rc.Flush() != nil {
+		return
+	}
+
+	tick := time.NewTicker(h.heartbeatInterval())
+	defer tick.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case e, open := <-ch:
+			// A closed channel means the log dropped this subscriber for
+			// being too slow; the client reconnects with Last-Event-ID.
+			if !open || !sw.send(e) {
+				return
+			}
+		case <-tick.C:
+			if !sw.heartbeat() {
+				return
+			}
+		}
+	}
+}
+
+func (h *StreamTrafficHandler) heartbeatInterval() time.Duration {
+	if h.Heartbeat <= 0 {
+		return defaultTrafficHeartbeat
+	}
+	return h.Heartbeat
+}
+
+// trafficWriter writes SSE frames, skipping entries at or below lastSent.
+type trafficWriter struct {
+	w        http.ResponseWriter
+	rc       *http.ResponseController
+	lastSent uint64
+}
+
+// send writes and flushes one entry; false means the client is gone.
+func (t *trafficWriter) send(e traffic.Entry) bool {
+	if e.Seq <= t.lastSent {
+		return true
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return true
+	}
+	if _, err := fmt.Fprintf(t.w, "id: %d\ndata: %s\n\n", e.Seq, data); err != nil {
+		return false
+	}
+	t.lastSent = e.Seq
+	return t.rc.Flush() == nil
+}
+
+func (t *trafficWriter) heartbeat() bool {
+	if _, err := fmt.Fprint(t.w, ": heartbeat\n\n"); err != nil {
+		return false
+	}
+	return t.rc.Flush() == nil
+}
+
+// streamCursor reads the replay cursor: Last-Event-ID wins over ?since=. It
+// writes a 400 and returns ok=false when the value is invalid.
+func streamCursor(w http.ResponseWriter, r *http.Request) (since uint64, replay, ok bool) {
+	name, raw := "since", r.URL.Query().Get("since")
+	if v := r.Header.Get("Last-Event-ID"); v != "" {
+		name, raw = "Last-Event-ID", v
+	}
+	if raw == "" {
+		return 0, false, true
+	}
+	n, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		badTrafficParam(w, name)
+		return 0, false, false
+	}
+	return n, true, true
+}

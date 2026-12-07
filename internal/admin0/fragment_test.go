@@ -36,6 +36,9 @@ func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
 		{"PUT", "/admin0/mfa/users/{user}", "MFA"},
 		{"DELETE", "/admin0/mfa/users/{user}", "MFA"},
 		{"POST", "/admin0/events/expire", "Event Producer"},
+		{"GET", "/admin0/traffic", "Traffic"},
+		{"GET", "/admin0/traffic/stream", "Traffic"},
+		{"DELETE", "/admin0/traffic", "Traffic"},
 	}
 	for _, mp := range want {
 		method, path, tag := mp[0], mp[1], mp[2]
