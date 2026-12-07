@@ -169,3 +169,54 @@ func TestStoredClientSecretOfBoundClient(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	})
 }
+
+// TestBoundClientAuthenticatedBeforeStateChanges checks that a request failing
+// client authentication neither revokes a refresh chain nor spends a code.
+func TestBoundClientAuthenticatedBeforeStateChanges(t *testing.T) {
+	setup := func(t *testing.T) *storeFixture {
+		t.Helper()
+		f := newStoreFixtureStrict(t, true)
+		w := f.serve(http.MethodPost, "/api/v2/clients", `{"name":"app","client_id":"c1","client_secret":"s3"}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		return f
+	}
+	authed := func(form url.Values) url.Values {
+		form.Set("client_id", "c1")
+		form.Set("client_secret", "s3")
+		return form
+	}
+
+	t.Run("secretless replay of a used refresh token", func(t *testing.T) {
+		f := setup(t)
+		f.sessions.RememberRefresh("rt1", session.Grant{Subject: "alice", ClientID: "c1", Audience: "https://api/", Scope: "openid"})
+		w := postTokenForm(f.r, authed(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt1"}}))
+		rt2 := decodeToken(t, w).RefreshToken
+		require.NotEmpty(t, rt2)
+
+		w = postTokenForm(f.r, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt1"}})
+		require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+
+		// The chain survived, so the current token still works.
+		w = postTokenForm(f.r, authed(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt2}}))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
+
+	for _, tc := range []struct{ name, verifier string }{
+		{"strict code as another client", ""},
+		{"strict code as another client with a wrong verifier", "wrong-verifier"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t)
+			f.pkce.Put("code-c1", pkce.Entry{ClientID: "c1"})
+			form := url.Values{"grant_type": {"authorization_code"}, "code": {"code-c1"}, "client_id": {"demo"}}
+			if tc.verifier != "" {
+				form.Set("code_verifier", tc.verifier)
+			}
+			w := postTokenForm(f.r, form)
+			require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+
+			w = postTokenForm(f.r, authed(url.Values{"grant_type": {"authorization_code"}, "code": {"code-c1"}}))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+}

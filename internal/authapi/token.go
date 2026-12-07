@@ -799,16 +799,19 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 	var grant session.Grant
 	result := session.RedeemUnknown
 	if h.Sessions != nil {
+		// The bound client is authenticated first, through a lookup that
+		// changes nothing, because the checks below can revoke the chain of a
+		// reused token and an unauthenticated request must not do that.
+		if known, ok := h.Sessions.Refresh(req.RefreshToken); ok && !h.boundClientOK(known.ClientID, req) {
+			writeUnauthorizedClient(w)
+			return
+		}
 		// The token's own checks (client binding, reuse and its chain
-		// revocation) run first, so a refused user learns nothing they skip.
+		// revocation) run next, so a refused user learns nothing they skip.
 		// Only then is a refused user refused, before the token is redeemed,
 		// so the refusal does not burn it.
 		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
 		if result == session.RedeemOK {
-			if !h.boundClientOK(grant.ClientID, req) {
-				writeUnauthorizedClient(w)
-				return
-			}
 			if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 				return
 			}
@@ -982,7 +985,8 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 }
 
 // redeemCode checks and redeems the authorization code of req, writing the
-// refusal and reporting ok false when it must not be honoured. Check, refuse,
+// refusal and reporting ok false when it must not be honoured. The code's
+// client is authenticated first, leaving the code unspent. Check, refuse,
 // consume: every check of the code runs first (a failed one still spends the
 // code), then a refused user is refused with the code left unspent, and only
 // then is the code redeemed.
@@ -995,6 +999,11 @@ func (h *TokenHandler) redeemCode(w http.ResponseWriter, req *tokenRequest) (ent
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
 		return entry, false, false
 	}
+	// Authenticate the code's client before any check that spends the code.
+	if hasEntry && !h.boundClientOK(entry.ClientID, req) {
+		writeUnauthorizedClient(w)
+		return entry, false, false
+	}
 	if h.Strict && strictCodeError(entry, hasEntry, req) {
 		h.PKCE.Consume(req.Code)
 		httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errInvalidAuthCode)
@@ -1003,10 +1012,6 @@ func (h *TokenHandler) redeemCode(w http.ResponseWriter, req *tokenRequest) (ent
 	if msg := pkceFailure(entry, hasEntry, req.CodeVerifier); msg != "" {
 		h.PKCE.Consume(req.Code)
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_grant", msg)
-		return entry, false, false
-	}
-	if hasEntry && !h.boundClientOK(entry.ClientID, req) {
-		writeUnauthorizedClient(w)
 		return entry, false, false
 	}
 	if h.refuseRetained(w, entryOrDefaultSubject(entry), entry.Gen, entry.OrgID, errWrongCredentials) {
