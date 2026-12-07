@@ -1,6 +1,7 @@
 package mgmtstore
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,12 @@ func TestRotateSecret(t *testing.T) {
 	assert.False(t, h.s.ClientSecretOK("c1", "s3"))
 	assert.True(t, h.s.ClientSecretOK("c1", secret))
 
+	exported, err := json.Marshal(h.s.Export())
+	require.NoError(t, err)
+	assert.Contains(t, string(exported), secret)
+
 	code, errBody, _ := h.do("POST", "/api/v2/clients/nope/rotate-secret", "", "")
 	assert.Equal(t, 404, code)
 	assert.Equal(t, "inexistent_client", errBody["errorCode"])
+	assert.Equal(t, "The client does not exist", errBody["message"])
 }
