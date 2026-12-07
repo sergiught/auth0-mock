@@ -15,6 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/pkce"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
 
 func TestStoredClientSecretAtTokenEndpoint(t *testing.T) {
@@ -72,5 +75,97 @@ func TestStoredClientSecretAtTokenEndpoint(t *testing.T) {
 		Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/", Log: zerolog.Nop()})
 		rec := post(r, "", cc("client_id", "c1", "client_secret", "nope"))
 		assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+}
+
+// TestStoredClientSecretOfBoundClient checks that a grant redeeming an
+// artifact bound to a stored client authenticates that client, even when the
+// request names another client or none.
+func TestStoredClientSecretOfBoundClient(t *testing.T) {
+	denied := `{"error":"access_denied","error_description":"Unauthorized"}`
+	for _, strict := range []bool{false, true} {
+		name := "non-strict"
+		if strict {
+			name = "strict"
+		}
+		setup := func(t *testing.T) *storeFixture {
+			t.Helper()
+			f := newStoreFixtureStrict(t, strict)
+			w := f.serve(http.MethodPost, "/api/v2/clients", `{"name":"app","client_id":"c1","client_secret":"s3"}`)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			return f
+		}
+		t.Run(name+" refresh without client", func(t *testing.T) {
+			f := setup(t)
+			f.sessions.RememberRefresh("rt-c1", session.Grant{Subject: "alice", ClientID: "c1", Audience: "https://api/", Scope: "openid"})
+			form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt-c1"}}
+			w := postTokenForm(f.r, form)
+			require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+			assert.JSONEq(t, denied, w.Body.String())
+
+			// The refusal left the single-use token alone.
+			form.Set("client_id", "c1")
+			form.Set("client_secret", "s3")
+			w = postTokenForm(f.r, form)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+		t.Run(name+" refresh of a never-stored client", func(t *testing.T) {
+			f := setup(t)
+			f.sessions.RememberRefresh("rt-demo", session.Grant{Subject: "alice", ClientID: "demo", Audience: "https://api/", Scope: "openid"})
+			w := postTokenForm(f.r, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt-demo"}})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+
+	t.Run("refresh of a deleted client", func(t *testing.T) {
+		f := newStoreFixtureStrict(t, true)
+		w := f.serve(http.MethodPost, "/api/v2/clients", `{"name":"app","client_id":"c1","client_secret":"s3"}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		f.sessions.RememberRefresh("rt-c1", session.Grant{Subject: "alice", ClientID: "c1", Audience: "https://api/"})
+		w = f.serve(http.MethodDelete, "/api/v2/clients/c1", "")
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		w = postTokenForm(f.r, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"rt-c1"}})
+		assert.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+	})
+
+	t.Run("mfa token bound to a stored client", func(t *testing.T) {
+		f := newStoreFixture(t)
+		w := f.serve(http.MethodPost, "/api/v2/clients", `{"name":"app","client_id":"c1","client_secret":"s3"}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		tok := f.mfa.Issue(mfa.Context{ClientID: "c1", Audience: "https://api/", Scope: "openid", Subject: "alice"})
+		// The form names client_id demo, not c1.
+		form := mfaGrantForm(grantMFAOTP, tok, url.Values{"otp": {mfa.AcceptedOTP}})
+		w = postTokenForm(f.r, form)
+		require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+		assert.JSONEq(t, denied, w.Body.String())
+
+		// The refusal left the mfa_token alone.
+		form.Set("client_id", "c1")
+		form.Set("client_secret", "s3")
+		w = postTokenForm(f.r, form)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
+
+	t.Run("mfa token bound to a never-stored client", func(t *testing.T) {
+		f := newStoreFixture(t)
+		tok := f.mfa.Issue(mfa.Context{ClientID: "demo", Audience: "https://api/", Scope: "openid", Subject: "alice"})
+		w := postTokenForm(f.r, mfaGrantForm(grantMFAOTP, tok, url.Values{"otp": {mfa.AcceptedOTP}}))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
+
+	t.Run("code bound to a stored client", func(t *testing.T) {
+		f := newStoreFixture(t)
+		w := f.serve(http.MethodPost, "/api/v2/clients", `{"name":"app","client_id":"c1","client_secret":"s3"}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		f.pkce.Put("code-c1", pkce.Entry{ClientID: "c1"})
+		form := url.Values{"grant_type": {"authorization_code"}, "code": {"code-c1"}, "client_id": {"demo"}}
+		w = postTokenForm(f.r, form)
+		require.Equal(t, http.StatusUnauthorized, w.Code, w.Body.String())
+
+		// The refusal left the code alone.
+		form.Set("client_id", "c1")
+		form.Set("client_secret", "s3")
+		w = postTokenForm(f.r, form)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	})
 }

@@ -287,6 +287,19 @@ func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audi
 	return extra
 }
 
+// writeUnauthorizedClient answers a client that failed authentication.
+func writeUnauthorizedClient(w http.ResponseWriter) {
+	httperr.WriteAuth(w, http.StatusUnauthorized, "access_denied", "Unauthorized")
+}
+
+// boundClientOK reports whether req may redeem an artifact bound to the client
+// bound. The main check authenticated req.ClientID only, so when the artifact
+// belongs to another client (or req names none) that one is authenticated
+// with req.ClientSecret too. An artifact bound to no client passes.
+func (h *TokenHandler) boundClientOK(bound string, req *tokenRequest) bool {
+	return bound == "" || bound == req.ClientID || h.Mgmt.ClientSecretOK(bound, req.ClientSecret)
+}
+
 func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req, err := parseTokenRequest(r)
 	if err != nil {
@@ -299,7 +312,7 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !h.Mgmt.ClientSecretOK(req.ClientID, req.ClientSecret) {
-		httperr.WriteAuth(w, http.StatusUnauthorized, "access_denied", "Unauthorized")
+		writeUnauthorizedClient(w)
 		return
 	}
 
@@ -765,6 +778,10 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 		h.respondUnknownRefreshToken(w, r, req, aud)
 		return
 	}
+	if !h.boundClientOK(grant.ClientID, req) {
+		writeUnauthorizedClient(w)
+		return
+	}
 	if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 		return
 	}
@@ -788,6 +805,10 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 		// so the refusal does not burn it.
 		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
 		if result == session.RedeemOK {
+			if !h.boundClientOK(grant.ClientID, req) {
+				writeUnauthorizedClient(w)
+				return
+			}
 			if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 				return
 			}
@@ -982,6 +1003,10 @@ func (h *TokenHandler) redeemCode(w http.ResponseWriter, req *tokenRequest) (ent
 	if msg := pkceFailure(entry, hasEntry, req.CodeVerifier); msg != "" {
 		h.PKCE.Consume(req.Code)
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_grant", msg)
+		return entry, false, false
+	}
+	if hasEntry && !h.boundClientOK(entry.ClientID, req) {
+		writeUnauthorizedClient(w)
 		return entry, false, false
 	}
 	if h.refuseRetained(w, entryOrDefaultSubject(entry), entry.Gen, entry.OrgID, errWrongCredentials) {

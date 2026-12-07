@@ -160,6 +160,8 @@ Once a client is stored, `/oauth/token` needs its `client_secret` on every grant
 - A wrong or missing secret gets `401` `access_denied` with `Unauthorized`.
 - A client with `token_endpoint_auth_method: none` (SPA, native or device-flow logins) needs no secret. New clients default to `client_secret_post`, so set `none` yourself for public clients.
 - This includes clients from a [seed file](/auth0-mock/guides/seed-file/). A seeded client without a `client_secret` gets a random one, so give it a `client_secret` you know, or set `token_endpoint_auth_method: none` for SPA, native and PKCE apps.
+- A client stored with an empty `client_secret` (for example `"client_secret": ""` in a seed file) is refused on every request, whatever secret is sent, unless its `token_endpoint_auth_method` is `none`.
+- A refresh token, `mfa_token` or authorization code belongs to the client it was issued to. Redeeming it checks that client's secret too, even when the request names another client or none, and a refused request leaves the token or code unspent.
 - A deleted client is refused until it is stored again or the store is reset.
 - `POST /api/v2/clients/{id}/rotate-secret` sets a new 64-character secret and answers `200` with the client; the old secret stops working, and an unknown client gets `404`.
 - Client ids the store never held, such as `demo`, still work with any secret.

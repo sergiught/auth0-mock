@@ -42,9 +42,18 @@ func TestClientSecretOK(t *testing.T) {
 		{"auth method none", func(t *testing.T) *Store {
 			return newStore(t, Object{"client_id": "c1", "client_secret": "s3", "token_endpoint_auth_method": "none"})
 		}, "c1", "", true},
-		{"no stored secret", func(t *testing.T) *Store {
+		{"empty stored secret", func(t *testing.T) *Store {
 			return newStore(t, Object{"client_id": "c1", "client_secret": ""})
-		}, "c1", "anything", true},
+		}, "c1", "anything", false},
+		{"empty stored secret, no secret sent", func(t *testing.T) *Store {
+			return newStore(t, Object{"client_id": "c1", "client_secret": ""})
+		}, "c1", "", false},
+		{"missing stored secret", func(t *testing.T) *Store {
+			return newStore(t, Object{"client_id": "c1"})
+		}, "c1", "", false},
+		{"empty stored secret, auth method none", func(t *testing.T) *Store {
+			return newStore(t, Object{"client_id": "c1", "client_secret": "", "token_endpoint_auth_method": "none"})
+		}, "c1", "", true},
 		{"deleted client", func(t *testing.T) *Store {
 			s := newStore(t, Object{"client_id": "c1", "client_secret": "s3"})
 			require.True(t, s.remove("/clients", "c1"))

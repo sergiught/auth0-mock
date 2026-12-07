@@ -31,7 +31,7 @@ func activeAuthenticator(cfg mfa.UserConfig, match func(mfa.AuthenticatorConfig)
 // Trades a previously-issued mfa_token + TOTP/HOTP code for an access_token.
 func (h *TokenHandler) respondMFAOTP(w http.ResponseWriter, r *http.Request, req *tokenRequest) {
 	var key, pendingID string
-	ctx, ok := h.redeemMFAToken(w, req.MFAToken, func(c mfa.Context) *mfaRejection {
+	ctx, ok := h.redeemMFAToken(w, req, func(c mfa.Context) *mfaRejection {
 		if req.OTP != mfa.AcceptedOTP {
 			return &mfaRejection{http.StatusForbidden, "invalid_grant", "Wrong otp"}
 		}
@@ -65,7 +65,7 @@ func (h *TokenHandler) respondMFAOTP(w http.ResponseWriter, r *http.Request, req
 // (out-of-band challenge — push notification or SMS confirmation).
 func (h *TokenHandler) respondMFAOOB(w http.ResponseWriter, r *http.Request, req *tokenRequest) {
 	var key, pendingID string
-	ctx, ok := h.redeemMFAToken(w, req.MFAToken, func(c mfa.Context) *mfaRejection {
+	ctx, ok := h.redeemMFAToken(w, req, func(c mfa.Context) *mfaRejection {
 		if req.OOBCode == "" {
 			return &mfaRejection{http.StatusBadRequest, "invalid_request", "missing oob_code"}
 		}
@@ -108,7 +108,7 @@ func (h *TokenHandler) respondMFAOOB(w http.ResponseWriter, r *http.Request, req
 // respondMFARecoveryCode handles
 // grant_type=http://auth0.com/oauth/grant-type/mfa-recovery-code.
 func (h *TokenHandler) respondMFARecoveryCode(w http.ResponseWriter, r *http.Request, req *tokenRequest) {
-	ctx, ok := h.redeemMFAToken(w, req.MFAToken, func(c mfa.Context) *mfaRejection {
+	ctx, ok := h.redeemMFAToken(w, req, func(c mfa.Context) *mfaRejection {
 		if req.RecoveryCode != mfa.AcceptedRecoveryCode {
 			return &mfaRejection{http.StatusForbidden, "invalid_grant", "Wrong recovery code"}
 		}
@@ -149,17 +149,22 @@ func (h *TokenHandler) peekMFAToken(w http.ResponseWriter, m *mfa.Store, token s
 // several concurrent correct submissions only one wins; the others get the
 // same error as a reused token. On failure, writes the 4xx response and
 // returns ok=false.
-func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, token string, check func(mfa.Context) *mfaRejection) (mfa.Context, bool) {
+func (h *TokenHandler) redeemMFAToken(w http.ResponseWriter, req *tokenRequest, check func(mfa.Context) *mfaRejection) (mfa.Context, bool) {
 	if h.MFA == nil {
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "mfa not configured on this server")
 		return mfa.Context{}, false
 	}
+	token := req.MFAToken
 	if token == "" {
 		httperr.WriteAuth(w, http.StatusBadRequest, "invalid_request", "missing mfa_token")
 		return mfa.Context{}, false
 	}
 	ctx, ok := h.peekMFAToken(w, h.MFA, token, http.StatusForbidden, "invalid_grant")
 	if !ok {
+		return mfa.Context{}, false
+	}
+	if !h.boundClientOK(ctx.ClientID, req) {
+		writeUnauthorizedClient(w)
 		return mfa.Context{}, false
 	}
 	if reject := check(ctx); reject != nil {

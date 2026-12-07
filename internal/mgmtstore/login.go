@@ -54,11 +54,22 @@ func (s *Store) AuthenticateLogin(connection, login, password string) (u LoginUs
 	defer s.mu.Unlock()
 	u, found = s.findLoginUserLocked(connection, login)
 	if !found {
-		_, gone := s.goneLogins[connection][strings.ToLower(strings.TrimSpace(login))]
-		return LoginUser{}, gone, false
+		return LoginUser{}, s.goneLoginLocked(connection, login), false
 	}
 	stored, has := s.secrets[u.UserID]
 	return u, true, !has || subtle.ConstantTimeCompare([]byte(stored), []byte(password)) == 1
+}
+
+// goneLoginLocked reports whether login is a tombstoned name on connection,
+// ignoring case and surrounding space as the live-user lookup does.
+func (s *Store) goneLoginLocked(connection, login string) bool {
+	login = strings.TrimSpace(login)
+	for n := range s.goneLogins[connection] {
+		if strings.EqualFold(n, login) {
+			return true
+		}
+	}
+	return false
 }
 
 // findLoginUserLocked is FindLoginUser with s.mu held.

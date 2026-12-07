@@ -252,3 +252,67 @@ func TestLoginNeverStoredNotFound(t *testing.T) {
 	_, found, _ = s.AuthenticateLogin("other", "a@e.com", "p")
 	assert.False(t, found)
 }
+
+func TestLoginTombstoneFoldsLikeLookup(t *testing.T) {
+	const conn = "A"
+	s := newTestStore(t)
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"A","email":"sally@e.com","username":"sally"}`, nil)
+	require.True(t, s.remove("/users", "auth0|a"))
+	// U+017F (long s) folds to s under strings.EqualFold, not under ToLower.
+	for _, name := range []string{"ſally", " SALLY ", "ſally@e.com"} {
+		_, found, ok := s.AuthenticateLogin(conn, name, "anything")
+		assert.True(t, found, name)
+		assert.False(t, ok, name)
+	}
+	// A user stored again under a folding name clears the tombstone.
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"A","username":"ſally"}`, nil)
+	u, found, ok := s.AuthenticateLogin(conn, "sally", "")
+	assert.True(t, found)
+	assert.True(t, ok)
+	assert.Equal(t, "auth0|b", u.UserID)
+	s.remove("/users", "auth0|b")
+	_, found, _ = s.AuthenticateLogin(conn, "sally@e.com", "")
+	assert.True(t, found, "email tombstone stays")
+	mkUser(t, s, `{"user_id":"auth0|c","connection":"A","email":"SALLY@e.com"}`, nil)
+	_, found, ok = s.AuthenticateLogin(conn, "sally@e.com", "")
+	assert.True(t, found)
+	assert.True(t, ok)
+}
+
+func TestLoginTombstoneClearedByUpdate(t *testing.T) {
+	const conn = "A"
+	setup := func(t *testing.T) *Store {
+		t.Helper()
+		s := newTestStore(t)
+		mkUser(t, s, `{"user_id":"auth0|a","connection":"A","email":"alice@e.com"}`, nil)
+		mkUser(t, s, `{"user_id":"auth0|b","connection":"A","email":"bob@e.com"}`, nil)
+		require.True(t, s.remove("/users", "auth0|a"))
+		_, found, ok := s.AuthenticateLogin(conn, "alice@e.com", "")
+		require.True(t, found)
+		require.False(t, ok)
+		return s
+	}
+	patch := func(s *Store, email string) {
+		_, err := s.merge("/users", "auth0|b", "user_id", Object{"email": email}, both, writeSchemas{}, nil, nil, nil)
+		require.NoError(t, err)
+	}
+	t.Run("merge", func(t *testing.T) {
+		s := setup(t)
+		patch(s, "alice@e.com")
+		u, found, _ := s.AuthenticateLogin(conn, "alice@e.com", "")
+		require.True(t, found)
+		assert.Equal(t, "auth0|b", u.UserID)
+		patch(s, "bob@e.com")
+		_, found, _ = s.AuthenticateLogin(conn, "alice@e.com", "")
+		assert.False(t, found, "never stored, not refused")
+	})
+	t.Run("replace", func(t *testing.T) {
+		s := setup(t)
+		_, err := s.replace("/users", "auth0|b", "user_id", Object{"connection": "A", "email": "alice@e.com"}, both, nil, nil)
+		require.NoError(t, err)
+		_, err = s.replace("/users", "auth0|b", "user_id", Object{"connection": "A", "email": "bob@e.com"}, both, nil, nil)
+		require.NoError(t, err)
+		_, found, _ := s.AuthenticateLogin(conn, "alice@e.com", "")
+		assert.False(t, found, "never stored, not refused")
+	})
+}

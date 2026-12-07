@@ -184,13 +184,14 @@ func (s *Store) assignGenLocked(coll, id string) {
 	}
 }
 
-// loginNames returns the trimmed, lower-cased email and username of user o,
-// leaving out empty ones.
+// loginNames returns the trimmed email and username of user o, leaving out
+// empty ones. Case is kept: tombstones match with strings.EqualFold, as the
+// live-user lookup does.
 func loginNames(o Object) []string {
 	var names []string
 	for _, field := range []string{"email", "username"} {
 		v, _ := o[field].(string)
-		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+		if v = strings.TrimSpace(v); v != "" {
 			names = append(names, v)
 		}
 	}
@@ -215,14 +216,20 @@ func (s *Store) tombstoneLocked(coll, id string, o Object) {
 }
 
 // clearTombstonesLocked forgets that o was deleted from coll, now it is
-// stored again. Caller must hold s.mu.
+// stored again, or updated to carry the names. Login names match with
+// strings.EqualFold. Caller must hold s.mu.
 func (s *Store) clearTombstonesLocked(coll, id string, o Object) {
 	switch coll {
 	case "/clients":
 		delete(s.goneClients, id)
 	case "/users":
+		set := s.goneLogins[connectionScope(o)]
 		for _, n := range loginNames(o) {
-			delete(s.goneLogins[connectionScope(o)], n)
+			for k := range set {
+				if strings.EqualFold(k, n) {
+					delete(set, k)
+				}
+			}
 		}
 	}
 }
@@ -437,6 +444,7 @@ func (s *Store) merge(coll, id, idField string, patch Object, st stamp, ws write
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -467,6 +475,7 @@ func (s *Store) replace(coll, id, idField string, obj Object, st stamp, unique [
 		return nil, &uniqueErr{rule: r}
 	}
 	c.objs[id] = o
+	s.clearTombstonesLocked(coll, id, o)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
