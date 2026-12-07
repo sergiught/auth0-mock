@@ -67,13 +67,15 @@ func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func strictTrafficQuery(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		badTrafficParam(w, "query")
+		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
+			"query string is malformed", "invalid_query")
 		return nil, false
 	}
 
 	for _, name := range []string{"since", "limit"} {
 		if len(q[name]) > 1 {
-			badTrafficParam(w, name)
+			httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
+				name+" must be given at most once", "invalid_query")
 			return nil, false
 		}
 	}
