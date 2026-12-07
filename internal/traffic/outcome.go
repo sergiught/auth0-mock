@@ -67,8 +67,10 @@ func redactRaw(field string, raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 
-	if last := field[strings.LastIndex(field, ".")+1:]; isSensitive(last) {
-		return jsonString(matches.RedactedValue)
+	for _, seg := range strings.Split(field, ".") {
+		if isSensitive(seg) {
+			return jsonString(matches.RedactedValue)
+		}
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -86,6 +88,8 @@ func redactRaw(field string, raw json.RawMessage) json.RawMessage {
 			if json.Unmarshal([]byte(s), &inner) != nil {
 				return jsonString(withheldBody)
 			}
+
+			return jsonString(string(marshalNoEscape(redactJSONValue(inner))))
 		}
 
 		return raw

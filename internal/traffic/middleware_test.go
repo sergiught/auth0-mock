@@ -288,3 +288,21 @@ func TestMiddleware_NearMissesRedacted(t *testing.T) {
 	assert.Equal(t, `"RealSecret1"`, string(nm[0].Differences[0].Got), "original must not be mutated")
 	assert.Contains(t, string(nm[0].Differences[1].Got), "RealSecret2")
 }
+
+func TestMiddleware_NearMissesRedactedNested(t *testing.T) {
+	l := traffic.New(10)
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "body", Reason: "mismatch", Got: json.RawMessage(`"{\"client_secret\":\"InnerSecret1\",\"x\":1}"`)},
+		{Field: "body.password.x", Reason: "mismatch", Got: json.RawMessage(`"PathSecret2"`)},
+	}}}
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}, "POST", "/api/v2/x", nil, nil)
+
+	out, err := json.Marshal(l.List(0, 0)[0].NearMisses)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "InnerSecret")
+	assert.NotContains(t, string(out), "PathSecret")
+	assert.Contains(t, string(out), "REDACTED")
+}
