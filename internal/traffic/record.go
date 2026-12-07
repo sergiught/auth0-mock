@@ -20,7 +20,7 @@ import (
 // parsed to mask it.
 const withheldBody = "[unparseable body withheld]"
 
-var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code"}
+var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code", "authorization", "cookie", "set-cookie"}
 
 func isSensitive(key string) bool {
 	for _, k := range sensitiveKeys {
@@ -55,7 +55,12 @@ func redactQuery(q url.Values) url.Values {
 		if isSensitive(k) {
 			out[k] = []string{matches.RedactedValue}
 		} else {
-			out[k] = append([]string(nil), v...)
+			vs := make([]string, len(v))
+			for i, s := range v {
+				vs[i], _ = redactJSONValue(s).(string)
+			}
+
+			out[k] = vs
 		}
 	}
 
@@ -182,8 +187,25 @@ func marshalNoEscape(v any) json.RawMessage {
 	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
+// redactJSONValue masks sensitive fields in v in place, recursing into
+// containers and into strings that hold a JSON object or array.
 func redactJSONValue(v any) any {
 	switch t := v.(type) {
+	case string:
+		trimmed := strings.TrimSpace(t)
+		if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
+			return t
+		}
+
+		dec := json.NewDecoder(strings.NewReader(trimmed))
+		dec.UseNumber()
+
+		var inner any
+		if dec.Decode(&inner) != nil || dec.More() {
+			return t
+		}
+
+		return string(marshalNoEscape(redactJSONValue(inner)))
 	case map[string]any:
 		for k, val := range t {
 			if isSensitive(k) {
@@ -243,8 +265,8 @@ func encodeRequestBody(contentType string, body []byte, total int64) (json.RawMe
 	return jsonString(string(body)), false
 }
 
-// encodeResponseBody records a response body as is. The body holds at most
-// MaxBody bytes of total.
+// encodeResponseBody records a response body with sensitive fields masked.
+// The body holds at most MaxBody bytes of total.
 func encodeResponseBody(contentType string, body []byte, total int64) (json.RawMessage, bool) {
 	if total == 0 {
 		return nil, false
@@ -257,8 +279,24 @@ func encodeResponseBody(contentType string, body []byte, total int64) (json.RawM
 		return placeholder(total, mt), false
 	}
 
+	if isForm(mt) {
+		if vals, _ := url.ParseQuery(string(body)); len(vals) > 0 && !truncated {
+			return jsonString(redactQuery(vals).Encode()), false
+		}
+	}
+
 	if !truncated && json.Valid(body) {
-		return json.RawMessage(bytes.Clone(body)), false
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
+
+		var v any
+		if dec.Decode(&v) == nil {
+			return marshalNoEscape(redactJSONValue(v)), false
+		}
+	}
+
+	if containsSensitive(body) {
+		return jsonString(withheldBody), truncated
 	}
 
 	return jsonString(string(body)), truncated
@@ -348,13 +386,13 @@ func summarize(e *Entry, r *http.Request, reqBody []byte, reqComplete bool, resp
 
 	if scheme, tok, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
 		if c := jwtClaims(strings.TrimSpace(tok)); c != nil {
-			claims["request"] = c
+			claims["request"] = redactJSONValue(c).(map[string]any)
 		}
 	}
 
 	for key, name := range map[string]string{"access_token": "accessToken", "id_token": "idToken"} {
 		if c := jwtClaims(str(obj, key)); c != nil {
-			claims[name] = c
+			claims[name] = redactJSONValue(c).(map[string]any)
 		}
 	}
 

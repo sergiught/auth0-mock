@@ -137,3 +137,80 @@ func TestRecord_SensitiveNames(t *testing.T) {
 		assert.JSONEq(t, `{"`+k+`":"[REDACTED]"}`, string(raw), k)
 	}
 }
+
+func TestRecord_NoSecretLeaks(t *testing.T) {
+	marshalled := func(t *testing.T, e Entry) string {
+		t.Helper()
+
+		out, err := json.Marshal(e)
+		require.NoError(t, err)
+
+		return string(out)
+	}
+
+	t.Run("JSON in query value", func(t *testing.T) {
+		q := url.Values{"payload": {`{"password":"SECRET"}`}}
+		out, err := json.Marshal(Entry{Query: redactQuery(q)})
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET")
+	})
+
+	t.Run("JSON in form value", func(t *testing.T) {
+		body := "payload=" + url.QueryEscape(`{"password":"SECRET"}`)
+		raw, _ := encodeRequestBody("application/x-www-form-urlencoded", []byte(body), int64(len(body)))
+		assert.NotContains(t, string(raw), "SECRET")
+	})
+
+	t.Run("header names in admin bodies", func(t *testing.T) {
+		body := `{"request":{"headers":{"Authorization":"SECRET","Cookie":"SECRET"}},"response":{"headers":{"Set-Cookie":"SECRET"}}}`
+		raw, _ := encodeRequestBody("application/json", []byte(body), int64(len(body)))
+		assert.NotContains(t, string(raw), "SECRET")
+	})
+
+	t.Run("JSON inside strings in containers", func(t *testing.T) {
+		body := `{"items":["{\"password\":\"SECRET\"}"]}`
+		raw, _ := encodeRequestBody("application/json", []byte(body), int64(len(body)))
+		assert.NotContains(t, string(raw), "SECRET")
+
+		got := redactRaw("body", json.RawMessage(body))
+		assert.NotContains(t, string(got), "SECRET")
+	})
+
+	t.Run("response body", func(t *testing.T) {
+		body := `{"client_id":"c","client_secret":"SECRET"}`
+		raw, _ := encodeResponseBody("application/json", []byte(body), int64(len(body)))
+		assert.NotContains(t, string(raw), "SECRET")
+		assert.Contains(t, string(raw), `"client_id":"c"`)
+
+		form := "client_secret=SECRET&x=1"
+		raw, _ = encodeResponseBody("application/x-www-form-urlencoded", []byte(form), int64(len(form)))
+		assert.NotContains(t, string(raw), "SECRET")
+
+		trunc := `{"client_secret":"SECRET","x":"aaaa`
+		raw, truncated := encodeResponseBody("application/json", []byte(trunc), int64(len(trunc))+10)
+		assert.NotContains(t, string(raw), "SECRET")
+		assert.True(t, truncated)
+	})
+
+	t.Run("response tokens are kept", func(t *testing.T) {
+		body := `{"access_token":"tok","id_token":"idt","refresh_token":"rt"}`
+		raw, _ := encodeResponseBody("application/json", []byte(body), int64(len(body)))
+		assert.JSONEq(t, body, string(raw))
+	})
+
+	t.Run("token claims", func(t *testing.T) {
+		tok := jwt(`{"sub":"u1","nested":{"password":"SECRET"}}`)
+
+		r := httptest.NewRequest(http.MethodGet, "/userinfo", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+
+		e := Entry{Path: "/userinfo", Status: 200}
+		summarize(&e, r, nil, true, nil, true)
+		assert.NotContains(t, marshalled(t, e), "SECRET")
+		assert.Equal(t, "u1", e.TokenClaims["request"]["sub"])
+
+		e = Entry{Path: "/oauth/token", Status: 200}
+		summarize(&e, httptest.NewRequest(http.MethodPost, "/oauth/token", nil), nil, true, []byte(`{"access_token":"`+tok+`"}`), true)
+		assert.NotContains(t, marshalled(t, e), "SECRET")
+	})
+}
