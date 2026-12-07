@@ -1,0 +1,265 @@
+package traffic_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/traffic"
+)
+
+func ok(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+
+func serve(l *traffic.Log, namespaces bool, h http.HandlerFunc, method, target string, body io.Reader, hdr map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, body)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+
+	rec := httptest.NewRecorder()
+	l.Middleware(namespaces)(h).ServeHTTP(rec, req)
+
+	return rec
+}
+
+func TestMiddleware_SkipsExcludedPaths(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		ns           bool
+	}{
+		{"GET", "/admin0/journal", false},
+		{"HEAD", "/admin0/claims", false},
+		{"GET", "/admin0/traffic", false},
+		{"POST", "/admin0/traffic", false},
+		{"DELETE", "/admin0/traffic", false},
+		{"GET", "/admin0/traffic/stream", false},
+		{"GET", "/ui", false},
+		{"GET", "/ui/app.js", false},
+		{"GET", "/docs", false},
+		{"GET", "/docs/x", false},
+		{"GET", "/healthz", false},
+		{"GET", "/readyz", false},
+		{"GET", "/openapi.json", false},
+		{"GET", "/openapi.yaml", false},
+		{"GET", "/favicon.ico", false},
+		{"GET", "/ns/a/healthz", true},
+	} {
+		l := traffic.New(10)
+		serve(l, tc.ns, ok, tc.method, tc.path, nil, nil)
+		assert.Empty(t, l.List(0, 0), "%s %s", tc.method, tc.path)
+	}
+}
+
+func TestMiddleware_RecordsAdminWrites(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, ok, "POST", "/admin0/claims", nil, nil)
+	serve(l, false, ok, "POST", "/admin0/reset", nil, nil)
+
+	es := l.List(0, 0)
+	require.Len(t, es, 2)
+	assert.Equal(t, traffic.KindAdmin, es[1].Kind)
+	assert.Equal(t, "reset", es[1].Label)
+	assert.Empty(t, es[0].Label)
+}
+
+func TestMiddleware_Kind(t *testing.T) {
+	for path, want := range map[string]traffic.Kind{
+		"/api/v2/users":                     traffic.KindMgmt,
+		"/oauth/token":                      traffic.KindAuth,
+		"/authorize":                        traffic.KindAuth,
+		"/userinfo":                         traffic.KindAuth,
+		"/u/login":                          traffic.KindAuth,
+		"/activate":                         traffic.KindAuth,
+		"/mfa/challenge":                    traffic.KindAuth,
+		"/passwordless/start":               traffic.KindAuth,
+		"/v2/logout":                        traffic.KindAuth,
+		"/oidc/logout":                      traffic.KindAuth,
+		"/dbconnections/signup":             traffic.KindAuth,
+		"/.well-known/openid-configuration": traffic.KindAuth,
+		"/.well-known/jwks.json":            traffic.KindAuth,
+		"/nope":                             traffic.KindOther,
+	} {
+		l := traffic.New(10)
+		serve(l, false, ok, "GET", path, nil, nil)
+
+		es := l.List(0, 0)
+		require.Len(t, es, 1, path)
+		assert.Equal(t, want, es[0].Kind, path)
+	}
+
+	l := traffic.New(10)
+	serve(l, false, ok, "PUT", "/admin0/claims", nil, nil)
+	assert.Equal(t, traffic.KindAdmin, l.List(0, 0)[0].Kind)
+}
+
+func TestMiddleware_Namespace(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, true, ok, "GET", "/x", nil, map[string]string{"X-Auth0-Mock-Namespace": "a"})
+	serve(l, true, ok, "POST", "/ns/b/oauth/token", nil, nil)
+	serve(l, false, ok, "GET", "/x", nil, map[string]string{"X-Auth0-Mock-Namespace": "a"})
+	serve(l, true, ok, "GET", "/ns/bad!/x", nil, nil)
+
+	es := l.List(0, 0)
+	require.Len(t, es, 4)
+	assert.Equal(t, "a", es[0].Namespace)
+	assert.Equal(t, "b", es[1].Namespace)
+	assert.Equal(t, "/oauth/token", es[1].Path)
+	assert.Empty(t, es[2].Namespace)
+	assert.Empty(t, es[3].Namespace)
+	assert.Equal(t, "/ns/bad!/x", es[3].Path)
+}
+
+func TestMiddleware_ResponseUnchanged(t *testing.T) {
+	body := strings.Repeat("a", 40<<10)
+	h := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Custom", "v")
+		w.Header().Set("Set-Cookie", "sid=secret")
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = w.Write([]byte(body))
+	}
+
+	l := traffic.New(10)
+	rec := serve(l, false, h, "GET", "/x", nil, nil)
+	assert.Equal(t, http.StatusTeapot, rec.Code)
+	assert.Equal(t, body, rec.Body.String())
+	assert.Equal(t, "v", rec.Header().Get("X-Custom"))
+	assert.Equal(t, "sid=secret", rec.Header().Get("Set-Cookie"))
+
+	e := l.List(0, 0)[0]
+	assert.True(t, e.ResponseBodyTruncated)
+	assert.JSONEq(t, `"`+body[:traffic.MaxBody]+`"`, string(e.ResponseBody))
+	assert.Equal(t, []string{"[REDACTED]"}, e.ResponseHeaders["Set-Cookie"])
+	assert.Equal(t, http.StatusTeapot, e.Status)
+}
+
+func TestMiddleware_RequestBodyIdenticalToHandler(t *testing.T) {
+	var got []byte
+
+	h := func(_ http.ResponseWriter, r *http.Request) { got, _ = io.ReadAll(r.Body) }
+
+	l := traffic.New(10)
+	serve(l, false, h, "POST", "/x", strings.NewReader(`{"a":1}`), map[string]string{"Content-Type": "application/json"})
+	assert.Equal(t, `{"a":1}`, string(got))
+	assert.JSONEq(t, `{"a":1}`, string(l.List(0, 0)[0].RequestBody))
+
+	var rerr error
+
+	limited := func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 10)
+		_, rerr = io.ReadAll(r.Body)
+	}
+
+	serve(l, false, limited, "POST", "/x", strings.NewReader(strings.Repeat("z", 100)), nil)
+
+	var mbe *http.MaxBytesError
+
+	assert.True(t, errors.As(rerr, &mbe))
+}
+
+type countingReader struct{ n int }
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	c.n += len(p)
+	return 0, io.EOF
+}
+
+func TestMiddleware_DoesNotReadAhead(t *testing.T) {
+	cr := &countingReader{}
+	req := httptest.NewRequest("POST", "/x", io.NopCloser(cr))
+	l := traffic.New(10)
+	l.Middleware(false)(http.HandlerFunc(ok)).ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Zero(t, cr.n)
+	assert.Nil(t, l.List(0, 0)[0].RequestBody)
+}
+
+func TestMiddleware_SSECommittedAtStart(t *testing.T) {
+	l := traffic.New(10)
+	release := make(chan struct{})
+
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		assert.NoError(t, http.NewResponseController(w).SetWriteDeadline(time.Time{}))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: 1\n\n"))
+		w.(http.Flusher).Flush()
+		<-release
+	})
+	srv := httptest.NewServer(l.Middleware(false)(h))
+
+	defer srv.Close()
+	defer close(release)
+
+	resp, err := http.Get(srv.URL + "/api/v2/events") //nolint:noctx // Test.
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	buf := make([]byte, 9)
+	_, err = io.ReadFull(resp.Body, buf)
+	require.NoError(t, err)
+	assert.Equal(t, "data: 1\n\n", string(buf))
+
+	es := l.List(0, 0)
+	require.Len(t, es, 1)
+	assert.True(t, es[0].Streaming)
+	assert.Equal(t, 200, es[0].Status)
+	assert.Nil(t, es[0].ResponseBody)
+}
+
+func TestMiddleware_RedactsQueryAndHeaders(t *testing.T) {
+	l := traffic.New(10)
+	req := httptest.NewRequest("GET", "/authorize?client_secret=s&x=1", nil)
+	req.Header.Set("Authorization", "Bearer abc")
+	req.Header.Set("Cookie", "a=b")
+	l.Middleware(false)(http.HandlerFunc(ok)).ServeHTTP(httptest.NewRecorder(), req)
+
+	e := l.List(0, 0)[0]
+	assert.Equal(t, "[REDACTED]", e.Query.Get("client_secret"))
+	assert.Equal(t, "1", e.Query.Get("x"))
+	assert.Equal(t, []string{"[REDACTED]"}, e.RequestHeaders["Authorization"])
+	assert.Equal(t, []string{"[REDACTED]"}, e.RequestHeaders["Cookie"])
+	assert.Equal(t, "Bearer abc", req.Header.Get("Authorization"))
+}
+
+func TestMiddleware_MgmtOutcome(t *testing.T) {
+	l := traffic.New(10)
+	nm := []matches.NearMiss{{ExpectationID: "e", Method: "GET", Path: "/api/v2/x"}}
+
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}, "GET", "/api/v2/x", nil, nil)
+	serve(l, false, ok, "GET", "/api/v2/y", nil, nil)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		traffic.MarkOutcome(r.Context(), "matched", "e1", nil)
+	}, "GET", "/oauth/token", nil, nil)
+
+	es := l.List(0, 0)
+	require.Len(t, es, 3)
+	assert.Equal(t, "no_match", es[0].Outcome)
+	assert.Equal(t, nm, es[0].NearMisses)
+	assert.Equal(t, "rejected", es[1].Outcome)
+	assert.Empty(t, es[2].Outcome)
+
+	traffic.MarkOutcome(context.Background(), "x", "", nil) // No slot: no-op.
+}
+
+func TestMiddleware_Duration(t *testing.T) {
+	l := traffic.New(10)
+	before := time.Now()
+	serve(l, false, func(w http.ResponseWriter, _ *http.Request) { time.Sleep(5 * time.Millisecond) }, "GET", "/x", nil, nil)
+
+	e := l.List(0, 0)[0]
+	assert.Greater(t, e.DurationMs, 0.0)
+	assert.False(t, e.Time.Before(before))
+}

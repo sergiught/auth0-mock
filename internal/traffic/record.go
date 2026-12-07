@@ -1,0 +1,327 @@
+package traffic
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/sergiught/auth0-mock/internal/matches"
+)
+
+// withheldBody replaces a request body that may hold a secret but cannot be
+// parsed to mask it.
+const withheldBody = "[unparseable body withheld]"
+
+var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code"}
+
+func isSensitive(key string) bool {
+	for _, k := range sensitiveKeys {
+		if strings.EqualFold(key, k) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func containsSensitive(b []byte) bool {
+	lower := bytes.ToLower(b)
+	for _, k := range sensitiveKeys {
+		if bytes.Contains(lower, []byte(k)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func redactQuery(q url.Values) url.Values {
+	out := make(url.Values, len(q))
+	for k, v := range q {
+		if isSensitive(k) {
+			out[k] = []string{matches.RedactedValue}
+		} else {
+			out[k] = append([]string(nil), v...)
+		}
+	}
+
+	return out
+}
+
+func redactRequestHeaders(h http.Header) http.Header {
+	out := h.Clone()
+	for name := range out {
+		if matches.IsRedactedHeader(name) {
+			out[name] = []string{matches.RedactedValue}
+		}
+	}
+
+	return out
+}
+
+func redactResponseHeaders(h http.Header) http.Header {
+	out := h.Clone()
+	if out == nil {
+		out = http.Header{}
+	}
+
+	if _, ok := out["Set-Cookie"]; ok {
+		out["Set-Cookie"] = []string{matches.RedactedValue}
+	}
+
+	return out
+}
+
+func mediaType(ct string) string {
+	mt, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		mt, _, _ = strings.Cut(ct, ";")
+		mt = strings.TrimSpace(mt)
+	}
+
+	return strings.ToLower(mt)
+}
+
+func isForm(mt string) bool { return mt == "application/x-www-form-urlencoded" }
+
+// validUTF8 reports whether b is valid UTF-8, ignoring a rune cut off at the
+// end when the body was truncated.
+func validUTF8(b []byte, truncated bool) bool {
+	if utf8.Valid(b) {
+		return true
+	}
+
+	if truncated {
+		for i := 1; i <= 3 && i < len(b); i++ {
+			if utf8.Valid(b[:len(b)-i]) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// isText reports whether a body with this media type is recorded as text.
+func isText(mt string, body []byte, truncated bool) bool {
+	switch {
+	case mt == "":
+		return validUTF8(body, truncated)
+	case mt == "application/json", strings.HasSuffix(mt, "+json"),
+		strings.HasPrefix(mt, "text/"), isForm(mt),
+		mt == "application/xml", strings.HasSuffix(mt, "+xml"),
+		mt == "application/javascript":
+		return true
+	}
+
+	return false
+}
+
+func placeholder(total int64, mt string) json.RawMessage {
+	if mt == "" {
+		return jsonString(fmt.Sprintf("[%d bytes]", total))
+	}
+
+	return jsonString(fmt.Sprintf("[%d bytes, %s]", total, mt))
+}
+
+func jsonString(s string) json.RawMessage {
+	raw, _ := json.Marshal(s)
+
+	return raw
+}
+
+func marshalNoEscape(v any) json.RawMessage {
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+
+	return bytes.TrimRight(buf.Bytes(), "\n")
+}
+
+func redactJSONValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if isSensitive(k) {
+				t[k] = matches.RedactedValue
+			} else {
+				t[k] = redactJSONValue(val)
+			}
+		}
+	case []any:
+		for i := range t {
+			t[i] = redactJSONValue(t[i])
+		}
+	}
+
+	return v
+}
+
+// encodeRequestBody turns the captured request body (at most MaxBody+1
+// bytes of total) into the JSON recorded in an Entry. Secret values never
+// survive: a body that cannot be masked is withheld.
+func encodeRequestBody(contentType string, body []byte, total int64) (json.RawMessage, bool) {
+	if total == 0 {
+		return nil, false
+	}
+
+	mt := mediaType(contentType)
+	if total > MaxBody {
+		return jsonString(fmt.Sprintf("[%d bytes, %s, too large to record]", total, mt)), true
+	}
+
+	if !isText(mt, body, false) {
+		return placeholder(total, mt), false
+	}
+
+	if isForm(mt) {
+		if vals, err := url.ParseQuery(string(body)); err == nil {
+			return jsonString(redactQuery(vals).Encode()), false
+		}
+	}
+
+	if json.Valid(body) {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.UseNumber()
+
+		var v any
+		if dec.Decode(&v) == nil {
+			return marshalNoEscape(redactJSONValue(v)), false
+		}
+	}
+
+	if containsSensitive(body) {
+		return jsonString(withheldBody), false
+	}
+
+	return jsonString(string(body)), false
+}
+
+// encodeResponseBody records a response body as is. The body holds at most
+// MaxBody bytes of total.
+func encodeResponseBody(contentType string, body []byte, total int64) (json.RawMessage, bool) {
+	if total == 0 {
+		return nil, false
+	}
+
+	mt := mediaType(contentType)
+	truncated := total > int64(len(body))
+
+	if !isText(mt, body, truncated) {
+		return placeholder(total, mt), false
+	}
+
+	if !truncated && json.Valid(body) {
+		return json.RawMessage(bytes.Clone(body)), false
+	}
+
+	return jsonString(string(body)), truncated
+}
+
+// parseParams reads form or JSON request parameters.
+func parseParams(body []byte) map[string]string {
+	out := map[string]string{}
+
+	var obj map[string]any
+	if json.Unmarshal(body, &obj) == nil {
+		for k, v := range obj {
+			if s, ok := v.(string); ok {
+				out[k] = s
+			}
+		}
+
+		return out
+	}
+
+	if vals, err := url.ParseQuery(string(body)); err == nil {
+		for k := range vals {
+			out[k] = vals.Get(k)
+		}
+	}
+
+	return out
+}
+
+func jsonObject(body []byte) map[string]any {
+	var obj map[string]any
+	if json.Unmarshal(body, &obj) != nil {
+		return nil
+	}
+
+	return obj
+}
+
+func str(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+
+	return s
+}
+
+// jwtClaims decodes the payload of a JWT without checking the signature.
+func jwtClaims(token string) map[string]any {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil {
+		return nil
+	}
+
+	return jsonObject(payload)
+}
+
+// summarize fills the summary fields and token claims of e from the raw
+// (unredacted) request and response.
+func summarize(e *Entry, r *http.Request, reqBody []byte, reqComplete bool, respBody []byte, respComplete bool) {
+	if strings.HasPrefix(e.Path, "/oauth/") {
+		if reqComplete {
+			p := parseParams(reqBody)
+			e.GrantType, e.ClientID = p["grant_type"], p["client_id"]
+		}
+
+		if user, _, ok := r.BasicAuth(); ok && e.ClientID == "" {
+			e.ClientID = user
+		}
+	}
+
+	var obj map[string]any
+	if respComplete {
+		obj = jsonObject(respBody)
+	}
+
+	if e.Status >= http.StatusBadRequest {
+		e.Error = str(obj, "error")
+		if e.ErrorDescription = str(obj, "error_description"); e.ErrorDescription == "" {
+			e.ErrorDescription = str(obj, "message")
+		}
+	}
+
+	claims := map[string]map[string]any{}
+
+	if scheme, tok, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+		if c := jwtClaims(strings.TrimSpace(tok)); c != nil {
+			claims["request"] = c
+		}
+	}
+
+	for key, name := range map[string]string{"access_token": "accessToken", "id_token": "idToken"} {
+		if c := jwtClaims(str(obj, key)); c != nil {
+			claims[name] = c
+		}
+	}
+
+	if len(claims) > 0 {
+		e.TokenClaims = claims
+	}
+}
