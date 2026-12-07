@@ -298,6 +298,11 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.Mgmt.ClientSecretOK(req.ClientID, req.ClientSecret) {
+		httperr.WriteAuth(w, http.StatusUnauthorized, "access_denied", "Unauthorized")
+		return
+	}
+
 	aud := h.resolveAudience(req.Audience)
 
 	switch req.GrantType {

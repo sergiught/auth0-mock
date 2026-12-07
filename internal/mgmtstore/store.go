@@ -53,6 +53,9 @@ type Store struct {
 	// a new one every time it is created, so a credential recorded with an
 	// older one no longer matches once the user is deleted or recreated.
 	gens map[string]uint64
+	// GoneClients holds ids of clients deleted since the last reset, so
+	// the token endpoint keeps refusing them.
+	goneClients map[string]struct{}
 	// LastGen is the last generation handed out. Clear and Load keep it, so
 	// no generation is ever handed out twice.
 	lastGen uint64
@@ -77,15 +80,16 @@ type seededConns struct {
 // NewStore returns an empty store that stamps times from now.
 func (e *Engine) NewStore(now func() time.Time) *Store {
 	return &Store{
-		engine:   e,
-		now:      now,
-		max:      MaxObjects,
-		colls:    map[string]*collection{},
-		settings: map[string]Object{},
-		secrets:  map[string]string{},
-		gens:     map[string]uint64{},
-		links:    map[string][]link{},
-		log:      zerolog.Nop(),
+		engine:      e,
+		now:         now,
+		max:         MaxObjects,
+		colls:       map[string]*collection{},
+		settings:    map[string]Object{},
+		secrets:     map[string]string{},
+		gens:        map[string]uint64{},
+		goneClients: map[string]struct{}{},
+		links:       map[string][]link{},
+		log:         zerolog.Nop(),
 	}
 }
 
@@ -102,6 +106,7 @@ func (s *Store) Clear() {
 	defer s.mu.Unlock()
 	s.colls = map[string]*collection{}
 	s.gens = map[string]uint64{}
+	s.goneClients = map[string]struct{}{}
 	s.settings = map[string]Object{}
 	s.secrets = map[string]string{}
 	s.links = map[string][]link{}
@@ -174,6 +179,14 @@ func (s *Store) assignGenLocked(coll, id string) {
 	}
 }
 
+// clearTombstonesLocked forgets that id was deleted from coll, now it is
+// stored again. Caller must hold s.mu.
+func (s *Store) clearTombstonesLocked(coll, id string) {
+	if coll == "/clients" {
+		delete(s.goneClients, id)
+	}
+}
+
 // insertLocked is insert for a caller already holding s.mu.
 func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepStamps bool, parent parentRef, unique []uniqueRule, secret *string) (Object, error) {
 	if s.parentMissing(parent) {
@@ -212,6 +225,7 @@ func (s *Store) insertLocked(coll, idField string, obj Object, st stamp, keepSta
 	c.objs[id] = o
 	c.order = append(c.order, id)
 	s.assignGenLocked(coll, id)
+	s.clearTombstonesLocked(coll, id)
 	if secret != nil {
 		s.secrets[id] = *secret
 	}
@@ -459,6 +473,9 @@ func (s *Store) remove(coll, id string) bool {
 		s.dropPermissionsOf(identifier)
 	}
 	delete(c.objs, id)
+	if coll == "/clients" {
+		s.goneClients[id] = struct{}{}
+	}
 	s.dropLinksTo(coll, id)
 	if coll == "/users" {
 		delete(s.secrets, id)

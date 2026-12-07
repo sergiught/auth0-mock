@@ -153,6 +153,15 @@ A stored password never appears in a token, a log, the journal or the page.
 
 See the last bullet of [Integrity](#integrity) for a login into a stored organization.
 
+## Clients
+
+Once a client is stored, `/oauth/token` needs its `client_secret` on every grant, sent in the body or as HTTP Basic credentials.
+
+- A wrong or missing secret gets `401` `access_denied` with `Unauthorized`.
+- A client with `token_endpoint_auth_method: none` (SPA, native or device-flow logins) needs no secret. New clients default to `client_secret_post`, so set `none` yourself for public clients.
+- A deleted client is refused until it is stored again or the store is reset.
+- Client ids the store never held, such as `demo`, still work with any secret.
+
 ## Ids, timestamps and paging
 
 - A new object gets a random 24-character hexadecimal id, padded with zeros if the schema needs a longer one.
