@@ -281,3 +281,24 @@ func TestRecord_NestedEscapedKeysInFallbackScan(t *testing.T) {
 		assert.NotContains(t, string(out), "SECRET", b)
 	}
 }
+
+func TestRecord_FormNamesAndPrefixedJSON(t *testing.T) {
+	for _, b := range []string{`{"client_secret":"SECRET"}`, `{"client_secret":"SECRET"`} {
+		raw, _ := encodeRequestBody("application/x-www-form-urlencoded", []byte(b), int64(len(b)))
+		assert.NotContains(t, string(raw), "SECRET", b)
+
+		raw, _ = encodeResponseBody("application/x-www-form-urlencoded", []byte(b), int64(len(b)))
+		assert.NotContains(t, string(raw), "SECRET", b)
+	}
+
+	resp := `{"error":"unsupported_grant_type","error_description":"grant_type {\\"password\\":\\"SECRET\\"} is not supported"}`
+	e := Entry{Path: "/oauth/token", Status: 400}
+	e.ResponseBody, _ = encodeResponseBody("application/json", []byte(resp), int64(len(resp)))
+	summarize(&e, httptest.NewRequest(http.MethodPost, "/oauth/token", nil), nil, true, []byte(resp), true)
+
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+
+	assert.Equal(t, "Wrong email or password.", redactJSONValue("Wrong email or password."))
+}

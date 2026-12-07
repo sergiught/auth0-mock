@@ -64,9 +64,13 @@ func containsSensitiveRaw(b []byte) bool {
 func redactQuery(q url.Values) url.Values {
 	out := make(url.Values, len(q))
 	for k, v := range q {
-		if isSensitive(k) {
+		switch {
+		case isSensitive(k):
 			out[k] = []string{matches.RedactedValue}
-		} else {
+		case containsSensitive([]byte(k)):
+			// A name that embeds a field (a JSON body sent as a form) is withheld.
+			out[withheldBody] = []string{matches.RedactedValue}
+		default:
 			vs := make([]string, len(v))
 			for i, s := range v {
 				vs[i], _ = redactJSONValue(s).(string)
@@ -205,7 +209,15 @@ func redactJSONValue(v any) any {
 	switch t := v.(type) {
 	case string:
 		trimmed := strings.TrimSpace(t)
-		if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
+		if !strings.ContainsAny(t, "{[") {
+			return t
+		}
+
+		if trimmed[0] != '{' && trimmed[0] != '[' {
+			if containsSensitive([]byte(t)) {
+				return withheldBody
+			}
+
 			return t
 		}
 
