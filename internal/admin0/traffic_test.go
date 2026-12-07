@@ -218,3 +218,16 @@ func TestStreamTraffic_StopsOnDisconnect(t *testing.T) {
 		t.Fatal("Add blocked after stream disconnect")
 	}
 }
+
+func TestStreamTraffic_StaleLastEventIDReplaysAll(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 2)
+	_, rd, stop := startStream(t, l, 0, map[string]string{"Last-Event-ID": "500"}, "")
+	defer stop()
+
+	for _, seq := range []string{"1", "2"} {
+		lines, ok := rd.next()
+		require.True(t, ok)
+		assert.Equal(t, "id: "+seq, lines[0])
+	}
+}

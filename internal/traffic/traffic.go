@@ -123,6 +123,14 @@ func (l *Log) Add(e Entry) Entry {
 	return e
 }
 
+// Last returns the highest sequence number assigned so far, 0 if none.
+func (l *Log) Last() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.next
+}
+
 // List returns stored entries with Seq > since, oldest first. A limit > 0
 // keeps only the newest limit of them. It never returns nil.
 func (l *Log) List(since uint64, limit int) []Entry {

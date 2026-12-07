@@ -1,7 +1,10 @@
 package traffic
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"strings"
 	"sync"
 
 	"github.com/sergiught/auth0-mock/internal/matches"
@@ -32,6 +35,63 @@ func MarkOutcome(ctx context.Context, outcome, expectationID string, nearMisses 
 		s.outcome, s.expectationID, s.nearMisses = outcome, expectationID, nearMisses
 		s.mu.Unlock()
 	}
+}
+
+// redactNearMisses returns a deep copy of nm with request-derived Got and
+// Want values masked. The journal shares the original slice, so it is
+// never modified.
+func redactNearMisses(nm []matches.NearMiss) []matches.NearMiss {
+	if nm == nil {
+		return nil
+	}
+
+	out := make([]matches.NearMiss, len(nm))
+	for i, n := range nm {
+		out[i] = n
+		if n.Differences == nil {
+			continue
+		}
+
+		out[i].Differences = make([]matches.Difference, len(n.Differences))
+		for j, d := range n.Differences {
+			d.Want, d.Got = redactRaw(d.Field, d.Want), redactRaw(d.Field, d.Got)
+			out[i].Differences[j] = d
+		}
+	}
+
+	return out
+}
+
+func redactRaw(field string, raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+
+	if last := field[strings.LastIndex(field, ".")+1:]; isSensitive(last) {
+		return jsonString(matches.RedactedValue)
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	var v any
+	if dec.Decode(&v) != nil {
+		return jsonString(withheldBody)
+	}
+
+	if s, isString := v.(string); isString {
+		// A string may be truncated JSON or form text; mask it like a body.
+		if containsSensitive([]byte(s)) {
+			var inner any
+			if json.Unmarshal([]byte(s), &inner) != nil {
+				return jsonString(withheldBody)
+			}
+		}
+
+		return raw
+	}
+
+	return marshalNoEscape(redactJSONValue(v))
 }
 
 func (s *slot) get() (outcome, expectationID string, nearMisses []matches.NearMiss) {

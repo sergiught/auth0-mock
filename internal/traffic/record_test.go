@@ -39,6 +39,16 @@ func TestRecord_RequestBody(t *testing.T) {
 	raw, _ = enc("application/json", `{"client_secret":"s"`)
 	assert.JSONEq(t, `"[unparseable body withheld]"`, string(raw))
 
+	raw, _ = enc("application/x-www-form-urlencoded", "client%5Fsecret=SECRET1&x=%zz&client_id=c")
+	assert.NotContains(t, string(raw), "SECRET1")
+	assert.Contains(t, string(raw), "client_secret=%5BREDACTED%5D")
+
+	raw, _ = enc("application/json", `{"client\u005fsecret":"SECRET2",}`)
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(raw))
+
+	raw, _ = enc("text/plain", "client%5Fsecret=SECRET3")
+	assert.JSONEq(t, `"[unparseable body withheld]"`, string(raw))
+
 	raw, _ = enc("application/json", `{"a":1`)
 	assert.JSONEq(t, `"{\"a\":1"`, string(raw))
 
@@ -119,4 +129,11 @@ func TestRecord_TokenClaims(t *testing.T) {
 	e = Entry{Path: "/oauth/token", Status: 200}
 	summarize(&e, r, nil, true, []byte(resp), false)
 	assert.Nil(t, e.TokenClaims)
+}
+
+func TestRecord_SensitiveNames(t *testing.T) {
+	for _, k := range []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code"} {
+		raw, _ := encodeRequestBody("application/json", []byte(`{"`+k+`":"SECRET"}`), int64(len(k)+13))
+		assert.JSONEq(t, `{"`+k+`":"[REDACTED]"}`, string(raw), k)
+	}
 }

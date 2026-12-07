@@ -8,6 +8,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -18,7 +20,7 @@ import (
 // parsed to mask it.
 const withheldBody = "[unparseable body withheld]"
 
-var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code"}
+var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code"}
 
 func isSensitive(key string) bool {
 	for _, k := range sensitiveKeys {
@@ -30,7 +32,13 @@ func isSensitive(key string) bool {
 	return false
 }
 
+// containsSensitive reports whether b names a sensitive key, either as
+// written or once lowercased and leniently percent- and \uXXXX-decoded.
 func containsSensitive(b []byte) bool {
+	return containsSensitiveRaw(b) || containsSensitiveRaw(normalise(b))
+}
+
+func containsSensitiveRaw(b []byte) bool {
 	lower := bytes.ToLower(b)
 	for _, k := range sensitiveKeys {
 		if bytes.Contains(lower, []byte(k)) {
@@ -52,6 +60,33 @@ func redactQuery(q url.Values) url.Values {
 	}
 
 	return out
+}
+
+var unicodeEscape = regexp.MustCompile(`\\u([0-9a-fA-F]{4})`)
+
+// normalise lowercases b and decodes percent and \uXXXX escapes, skipping
+// malformed ones.
+func normalise(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] == '%' && i+2 < len(b) {
+			if v, err := strconv.ParseUint(string(b[i+1:i+3]), 16, 8); err == nil {
+				out = append(out, byte(v))
+				i += 2
+				continue
+			}
+		}
+		out = append(out, b[i])
+	}
+	out = unicodeEscape.ReplaceAllFunc(out, func(m []byte) []byte {
+		if r, err := strconv.Unquote(`"` + string(m) + `"`); err == nil {
+			return []byte(r)
+		}
+
+		return m
+	})
+
+	return bytes.ToLower(out)
 }
 
 func redactRequestHeaders(h http.Header) http.Header {
@@ -184,7 +219,9 @@ func encodeRequestBody(contentType string, body []byte, total int64) (json.RawMe
 	}
 
 	if isForm(mt) {
-		if vals, err := url.ParseQuery(string(body)); err == nil {
+		// ParseQuery returns the pairs it could parse alongside any error,
+		// which is what a handler's FormValue sees; the bad pairs drop.
+		if vals, _ := url.ParseQuery(string(body)); len(vals) > 0 {
 			return jsonString(redactQuery(vals).Encode()), false
 		}
 	}

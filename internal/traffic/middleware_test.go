@@ -2,6 +2,7 @@ package traffic_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -262,4 +263,28 @@ func TestMiddleware_Duration(t *testing.T) {
 	e := l.List(0, 0)[0]
 	assert.Greater(t, e.DurationMs, 0.0)
 	assert.False(t, e.Time.Before(before))
+}
+
+func TestMiddleware_NearMissesRedacted(t *testing.T) {
+	l := traffic.New(10)
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "body.password", Reason: "mismatch", Want: json.RawMessage(`"Want1"`), Got: json.RawMessage(`"RealSecret1"`)},
+		{Field: "body.user", Reason: "mismatch", Got: json.RawMessage(`{"a":{"client_secret":"RealSecret2"},"b":1}`)},
+		{Field: "body", Reason: "mismatch", Got: json.RawMessage(`"{\"client_secret\":\"RealSecret3\",\"x\":"`)},
+		{Field: "body.name", Reason: "mismatch", Got: json.RawMessage(`"bob"`)},
+	}}}
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}, "POST", "/api/v2/x", nil, nil)
+
+	got := l.List(0, 0)[0].NearMisses
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "RealSecret")
+	assert.NotContains(t, string(out), "Want1")
+	assert.Contains(t, string(out), `"bob"`)
+	assert.Equal(t, `"[REDACTED]"`, string(got[0].Differences[0].Got))
+	assert.Equal(t, `"RealSecret1"`, string(nm[0].Differences[0].Got), "original must not be mutated")
+	assert.Contains(t, string(nm[0].Differences[1].Got), "RealSecret2")
 }

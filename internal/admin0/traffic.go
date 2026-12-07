@@ -71,7 +71,7 @@ type StreamTrafficHandler struct {
 }
 
 func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	since, replay, ok := streamCursor(w, r)
+	since, replay, ok := streamCursor(w, r, h.Log.Last())
 	if !ok {
 		return
 	}
@@ -167,7 +167,7 @@ func (t *trafficWriter) heartbeat() bool {
 
 // streamCursor reads the replay cursor: Last-Event-ID wins over ?since=. It
 // writes a 400 and returns ok=false when the value is invalid.
-func streamCursor(w http.ResponseWriter, r *http.Request) (since uint64, replay, ok bool) {
+func streamCursor(w http.ResponseWriter, r *http.Request, last uint64) (since uint64, replay, ok bool) {
 	name, raw := "since", r.URL.Query().Get("since")
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		name, raw = "Last-Event-ID", v
@@ -180,5 +180,10 @@ func streamCursor(w http.ResponseWriter, r *http.Request) (since uint64, replay,
 		badTrafficParam(w, name)
 		return 0, false, false
 	}
+	// A cursor ahead of the log comes from before a restart: replay all.
+	if n > last {
+		n = 0
+	}
+
 	return n, true, true
 }

@@ -225,6 +225,7 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 
 	if e.Kind == KindMgmt {
 		e.Outcome, e.ExpectationID, e.NearMisses = sl.get()
+		e.NearMisses = redactNearMisses(e.NearMisses)
 		if e.Outcome == "" {
 			e.Outcome = "rejected"
 		}
