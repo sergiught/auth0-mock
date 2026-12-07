@@ -316,3 +316,31 @@ func TestRecord_FormWithEmbeddedNameWithheldWhole(t *testing.T) {
 	assert.JSONEq(t, `"`+withheldBody+`"`, string(req))
 	assert.JSONEq(t, `"`+withheldBody+`"`, string(resp))
 }
+
+func TestRecord_MalformedFormsAndQueriesWithheld(t *testing.T) {
+	const raw = `{"password":"prefix%ZZ&TAILSECRET"}`
+
+	check := func(t *testing.T, e Entry) {
+		t.Helper()
+
+		out, err := json.Marshal(e)
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "TAILSECRET")
+		assert.NotContains(t, string(out), "prefix")
+	}
+
+	ct := "application/x-www-form-urlencoded"
+	req, _ := encodeRequestBody(ct, []byte(raw), int64(len(raw)))
+	check(t, Entry{RequestBody: req})
+
+	resp, _ := encodeResponseBody(ct, []byte(raw), int64(len(raw)))
+	check(t, Entry{ResponseBody: resp})
+
+	check(t, Entry{Query: redactRawQuery(raw)})
+
+	// Well-formed input keeps the per-field behaviour.
+	body := "client_id=x&client_secret=y"
+	req, _ = encodeRequestBody(ct, []byte(body), int64(len(body)))
+	assert.JSONEq(t, `"client_id=x&client_secret=%5BREDACTED%5D"`, string(req))
+	assert.Equal(t, url.Values{"password": {"[REDACTED]"}}, redactRawQuery("password=x"))
+}
