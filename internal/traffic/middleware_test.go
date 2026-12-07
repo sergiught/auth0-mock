@@ -306,3 +306,21 @@ func TestMiddleware_NearMissesRedactedNested(t *testing.T) {
 	assert.NotContains(t, string(out), "PathSecret")
 	assert.Contains(t, string(out), "REDACTED")
 }
+
+func TestMiddleware_RedactsHeaderValuesNamingASecret(t *testing.T) {
+	l := traffic.New(10)
+	rec := serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/bye?password=SECRET")
+		w.Header().Set("Content-Location", "https://app/cb?code=abc&state=s1")
+		w.WriteHeader(http.StatusFound)
+	}, "GET", "/v2/logout?returnTo=%2Fbye%3Fpassword%3DSECRET", nil, map[string]string{"Referer": "https://x/?client_secret=SECRET"})
+
+	assert.Equal(t, "/bye?password=SECRET", rec.Header().Get("Location"), "delivered header is unchanged")
+
+	e := l.List(0, 0)[0]
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+	assert.Equal(t, []string{"[REDACTED]"}, e.ResponseHeaders["Location"])
+	assert.Equal(t, []string{"https://app/cb?code=abc&state=s1"}, e.ResponseHeaders["Content-Location"])
+}

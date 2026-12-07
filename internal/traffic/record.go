@@ -153,7 +153,24 @@ func redactRequestHeaders(h http.Header) http.Header {
 		}
 	}
 
-	return out
+	return redactHeaderValues(out)
+}
+
+// redactHeaderValues masks any header value that names a sensitive field
+// (a redirect Location carrying ?password=..., for example). It edits the
+// given recorded copy only.
+func redactHeaderValues(h http.Header) http.Header {
+	for name, vals := range h {
+		for _, v := range vals {
+			if containsSensitive([]byte(v)) {
+				h[name] = []string{matches.RedactedValue}
+
+				break
+			}
+		}
+	}
+
+	return h
 }
 
 func redactResponseHeaders(h http.Header) http.Header {
@@ -166,7 +183,7 @@ func redactResponseHeaders(h http.Header) http.Header {
 		out["Set-Cookie"] = []string{matches.RedactedValue}
 	}
 
-	return out
+	return redactHeaderValues(out)
 }
 
 func mediaType(ct string) string {
