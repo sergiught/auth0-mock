@@ -202,6 +202,10 @@ func redactJSONValue(v any) any {
 
 		var inner any
 		if dec.Decode(&inner) != nil || dec.More() {
+			if containsSensitive([]byte(t)) {
+				return withheldBody
+			}
+
 			return t
 		}
 
@@ -221,6 +225,13 @@ func redactJSONValue(v any) any {
 	}
 
 	return v
+}
+
+// cleanString masks secrets embedded in a summary string.
+func cleanString(s string) string {
+	out, _ := redactJSONValue(s).(string)
+
+	return out
 }
 
 // encodeRequestBody turns the captured request body (at most MaxBody+1
@@ -362,11 +373,15 @@ func summarize(e *Entry, r *http.Request, reqBody []byte, reqComplete bool, resp
 	if strings.HasPrefix(e.Path, "/oauth/") {
 		if reqComplete {
 			p := parseParams(reqBody)
-			e.GrantType, e.ClientID = p["grant_type"], p["client_id"]
+			e.GrantType, e.ClientID = cleanString(p["grant_type"]), cleanString(p["client_id"])
 		}
 
 		if user, _, ok := r.BasicAuth(); ok && e.ClientID == "" {
-			e.ClientID = user
+			if u, err := url.QueryUnescape(user); err == nil {
+				user = u
+			}
+
+			e.ClientID = cleanString(user)
 		}
 	}
 
@@ -376,10 +391,12 @@ func summarize(e *Entry, r *http.Request, reqBody []byte, reqComplete bool, resp
 	}
 
 	if e.Status >= http.StatusBadRequest {
-		e.Error = str(obj, "error")
+		e.Error = cleanString(str(obj, "error"))
 		if e.ErrorDescription = str(obj, "error_description"); e.ErrorDescription == "" {
 			e.ErrorDescription = str(obj, "message")
 		}
+
+		e.ErrorDescription = cleanString(e.ErrorDescription)
 	}
 
 	claims := map[string]map[string]any{}

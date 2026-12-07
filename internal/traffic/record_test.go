@@ -214,3 +214,49 @@ func TestRecord_NoSecretLeaks(t *testing.T) {
 		assert.NotContains(t, marshalled(t, e), "SECRET")
 	})
 }
+
+func TestRecord_SummariesAndMalformedJSON(t *testing.T) {
+	t.Run("malformed JSON in a string", func(t *testing.T) {
+		body := `{"payload":"{\"password\":\"SECRET\""}`
+		raw, _ := encodeRequestBody("application/json", []byte(body), int64(len(body)))
+		assert.NotContains(t, string(raw), "SECRET")
+	})
+
+	t.Run("client id and grant type", func(t *testing.T) {
+		body := "client_id=" + url.QueryEscape(`{"password":"SECRET"}`) + "&grant_type=" + url.QueryEscape(`{"password":"SECRET"}`)
+		r := httptest.NewRequest(http.MethodPost, "/oauth/token", nil)
+		e := Entry{Path: "/oauth/token", Status: 200}
+		summarize(&e, r, []byte(body), true, nil, true)
+
+		out, err := json.Marshal(e)
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET")
+	})
+
+	t.Run("error fields", func(t *testing.T) {
+		resp := `{"error":"{\"password\":\"SECRET\"}","message":"{\"client_secret\":\"SECRET\""}`
+		e := Entry{Path: "/api/v2/x", Status: 400}
+		summarize(&e, httptest.NewRequest(http.MethodGet, "/api/v2/x", nil), nil, true, []byte(resp), true)
+
+		out, err := json.Marshal(e)
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET")
+
+		resp = `{"error_description":"{\"password\":\"SECRET\"}"}`
+		e = Entry{Path: "/api/v2/x", Status: 400}
+		summarize(&e, httptest.NewRequest(http.MethodGet, "/api/v2/x", nil), nil, true, []byte(resp), true)
+
+		out, err = json.Marshal(e)
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET")
+	})
+
+	t.Run("basic auth username is unescaped", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodPost, "/oauth/token", nil)
+		r.SetBasicAuth("client%2Bid", "pw")
+
+		e := Entry{Path: "/oauth/token", Status: 200}
+		summarize(&e, r, nil, true, nil, true)
+		assert.Equal(t, "client+id", e.ClientID)
+	})
+}

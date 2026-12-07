@@ -16,7 +16,7 @@ Feature: Traffic log
       audience=https://mock/api/v2/
       """
     Then I receive a 200 response
-    When I GET "/admin0/traffic?limit=1"
+    When I send "GET /admin0/traffic?limit=1" without a bearer
     Then I receive a 200 response
     And the response JSON path "entries.0.kind" equals "auth"
     And the response JSON path "entries.0.grantType" equals "client_credentials"
@@ -32,13 +32,13 @@ Feature: Traffic log
       {"blocked":false}
       """
     Then I receive a 404 response
-    When I GET "/admin0/traffic?limit=1"
+    When I send "GET /admin0/traffic?limit=1" without a bearer
     Then the response JSON path "entries.0.outcome" equals "no_match"
     And the response JSON path "entries.0.nearMisses.0.differences.0.field" equals "body.blocked"
 
   Scenario: A global reset is recorded but does not clear the log
     When I reset all mock state
-    And I GET "/admin0/traffic?limit=1"
+    And I send "GET /admin0/traffic?limit=1" without a bearer
     Then the response JSON path "entries.0.label" equals "reset"
     And the response JSON path "entries.0.path" equals "/admin0/reset"
 
@@ -52,5 +52,5 @@ Feature: Traffic log
       """
     And I DELETE "/admin0/traffic"
     Then I receive a 204 response
-    When I GET "/admin0/traffic"
+    When I send "GET /admin0/traffic" without a bearer
     Then the response JSON path "entries.#" equals "0"
