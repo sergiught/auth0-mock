@@ -122,10 +122,20 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	ch, cancel := h.Log.Subscribe()
 	defer cancel()
 
+	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout(), boot: h.Log.Boot()}
+
+	// The first flush sends the headers; bound it like every other frame.
+	if !sw.arm() {
+		return
+	}
+
 	writeStreamHeaders(w)
 
-	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout(), boot: h.Log.Boot()}
-	if !h.replay(sw, rc, since, replay) {
+	if !sw.flush() {
+		return
+	}
+
+	if !h.replay(sw, since, replay) {
 		return
 	}
 
@@ -152,9 +162,9 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// replay sends the entries after since when asked to, then flushes. It
-// reports whether the stream is still writable.
-func (h *StreamTrafficHandler) replay(sw *trafficWriter, rc *http.ResponseController, since uint64, replay bool) bool {
+// replay sends the entries after since when asked to. It reports whether the
+// stream is still writable.
+func (h *StreamTrafficHandler) replay(sw *trafficWriter, since uint64, replay bool) bool {
 	if replay {
 		for _, e := range h.Log.List(since, 0) {
 			if !sw.send(e) {
@@ -163,7 +173,7 @@ func (h *StreamTrafficHandler) replay(sw *trafficWriter, rc *http.ResponseContro
 		}
 	}
 
-	return rc.Flush() == nil
+	return true
 }
 
 func writeStreamHeaders(w http.ResponseWriter) {

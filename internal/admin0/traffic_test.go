@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -396,5 +397,59 @@ func TestStreamTraffic_EndsWhenLogCloses(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("stream stayed open after Close")
+	}
+}
+
+// blockedFlushWriter blocks on Flush until its write deadline passes, or
+// forever when none is set.
+type blockedFlushWriter struct {
+	hdr      http.Header
+	mu       sync.Mutex
+	deadline time.Time
+}
+
+func (b *blockedFlushWriter) Header() http.Header         { return b.hdr }
+func (b *blockedFlushWriter) WriteHeader(int)             {}
+func (b *blockedFlushWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func (b *blockedFlushWriter) SetWriteDeadline(t time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.deadline = t
+
+	return nil
+}
+
+func (b *blockedFlushWriter) FlushError() error {
+	b.mu.Lock()
+	d := b.deadline
+	b.mu.Unlock()
+
+	if d.IsZero() {
+		select {}
+	}
+
+	time.Sleep(time.Until(d))
+
+	return errors.New("write timeout")
+}
+
+func TestStreamTraffic_InitialFlushIsBoundedByWriteDeadline(t *testing.T) {
+	l := traffic.New(10)
+	w := &blockedFlushWriter{hdr: http.Header{}}
+	h := &admin0.StreamTrafficHandler{Log: l, Heartbeat: time.Hour, WriteTimeout: 50 * time.Millisecond}
+	r := httptest.NewRequest(http.MethodGet, "/admin0/traffic/stream", nil)
+
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(w, r)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler stayed blocked on the initial flush")
 	}
 }
