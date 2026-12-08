@@ -8,8 +8,8 @@ test('global claims win', () => {
 
 test('permissions overlay by aud string or array', () => {
   const ctx = { overlayAudiences: ['https://a/'] };
-  assert.equal(claimNote('permissions', [], { ...ctx, aud: ['https://a/', 'x'] }), 'from the permissions overlay');
-  assert.equal(claimNote('permissions', [], { ...ctx, aud: 'https://a/' }), 'from the permissions overlay');
+  assert.equal(claimNote('permissions', [], { ...ctx, aud: ['https://a/', 'x'] }), 'from the permissions overlay (or the stored user\'s roles when MGMT_STORE is on)');
+  assert.equal(claimNote('permissions', [], { ...ctx, aud: 'https://a/' }), 'from the permissions overlay (or the stored user\'s roles when MGMT_STORE is on)');
   assert.match(claimNote('permissions', [], { ...ctx, aud: 'other' }), /permissions/i);
 });
 
@@ -34,4 +34,11 @@ test('a mapped parameter that was sent beats global claims and the overlay', () 
 test('a mapping whose parameter was not sent falls back to the other sources', () => {
   const ctx = { globalClaims: { res: 'g' }, mappings: { resource: 'res' }, params: {} };
   assert.equal(claimNote('res', 'g', ctx), 'from global claims');
+});
+
+test('two sent parameters mapping to one claim report the last in sorted order', () => {
+  const m = { a: 'custom', z: 'custom' };
+  assert.equal(claimNote('custom', 'v', { mappings: m, params: { a: '1', z: '2' } }), 'from claim mappings (z)');
+  assert.equal(claimNote('custom', 'v', { mappings: m, params: { a: '1' } }), 'from claim mappings (a)');
+  assert.equal(claimNote('custom', 'v', { mappings: m }), 'from claim mappings (z)');
 });

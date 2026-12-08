@@ -5,7 +5,7 @@ export function MfaCard({ ns }) {
   const flag = useCard(ns, '/admin0/mfa-required');
   const users = useCard(ns, '/admin0/mfa/users', { empty: [] });
   const [user, setUser] = useState('');
-  const [required, setRequired] = useState(true);
+  const [required, setRequired] = useState('inherit'); // 'inherit' | 'on' | 'off'
   const [otp, setOtp] = useState(true);
   const [ask, setAsk] = useState(null);
   const [formError, setFormError] = useState('');
@@ -24,11 +24,11 @@ export function MfaCard({ ns }) {
     const kept = (existing ? existing.authenticators || [] : []).filter((a) => a.type !== 'otp');
     const had = (existing ? existing.authenticators || [] : []).filter((a) => a.type === 'otp');
     const authenticators = [...kept, ...(otp ? (had.length ? had : [{ type: 'otp' }]) : [])];
-    if (await users.send('/admin0/mfa/users/' + encodeURIComponent(name), 'PUT', { required, authenticators })) setUser('');
+    if (await users.send('/admin0/mfa/users/' + encodeURIComponent(name), 'PUT', { ...(required === 'inherit' ? {} : { required: required === 'on' }), authenticators })) setUser('');
   };
   const edit = (u) => {
     setUser(u.user);
-    setRequired(u.required !== false);
+    setRequired(u.required === undefined ? 'inherit' : u.required ? 'on' : 'off');
     setOtp((u.authenticators || []).some((a) => a.type === 'otp'));
     setFormError('');
   };
@@ -46,7 +46,7 @@ export function MfaCard({ ns }) {
     <ul class="set-list">
       ${list.map((u) => html`<li class="set-item" key=${u.user}>
         <span class="grow">${u.user}</span>
-        <span class="muted">${u.required === undefined ? 'global flag' : u.required ? 'required' : 'not required'}</span>
+        <span class="muted">${u.required === undefined ? 'inherits global' : u.required ? 'required' : 'not required'}</span>
         <span class="chips">${(u.authenticators || []).map((a, i) => html`<span class="chip" key=${a.id || i}>${a.type}</span>`)}</span>
         <button type="button" class="btn2" aria-label=${'Edit MFA for ' + u.user} onClick=${() => edit(u)}>Edit</button>
         <button type="button" class="btn2 danger" aria-label=${'Delete MFA for ' + u.user} disabled=${users.busy} onClick=${() => remove(u)}>Delete</button>
@@ -54,7 +54,13 @@ export function MfaCard({ ns }) {
     </ul>
     <form class="set-form" onSubmit=${save}>
       <label class="fld">User<input type="text" value=${user} onInput=${(e) => setUser(e.target.value)} placeholder="user@example.com" /></label>
-      <label class="set-check"><input type="checkbox" checked=${required} onChange=${(e) => setRequired(e.target.checked)} />Require MFA for this user (overrides the global flag)</label>
+      <label class="fld">MFA for this user
+        <select value=${required} onChange=${(e) => setRequired(e.target.value)}>
+          <option value="inherit">Inherit global</option>
+          <option value="on">Required</option>
+          <option value="off">Not required</option>
+        </select>
+      </label>
       <label class="set-check"><input type="checkbox" checked=${otp} onChange=${(e) => setOtp(e.target.checked)} />Enrolled with an OTP authenticator</label>
       <div class="set-row"><button type="submit" class="btn" disabled=${users.busy}>Save user</button></div>
     </form>

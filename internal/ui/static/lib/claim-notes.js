@@ -20,18 +20,23 @@ const KNOWN = {
   jti: 'A unique ID for this token.',
 };
 
+// The token handler applies parameters in sorted order and the last write wins.
+function lastParam(mappings, name, sent) {
+  return Object.keys(mappings || {}).filter((p) => mappings[p] === name && sent(p)).sort().pop();
+}
+
 export function claimNote(name, _value, { globalClaims = {}, overlayAudiences = [], mappings = {}, aud, params } = {}) {
   // Mappings are applied last by the token handler, so they win, but only for
   // request parameters that were actually sent.
-  const sent = params ? Object.keys(mappings || {}).find((p) => mappings[p] === name && Object.hasOwn(params, p)) : undefined;
+  const sent = params ? lastParam(mappings, name, (p) => Object.hasOwn(params, p)) : undefined;
   if (sent !== undefined) return `from claim mappings (${sent})`;
   if (Object.hasOwn(globalClaims || {}, name)) return 'from global claims';
   if (name === 'permissions') {
     const auds = Array.isArray(aud) ? aud : [aud];
-    if (auds.some((a) => overlayAudiences.includes(a))) return 'from the permissions overlay';
+    if (auds.some((a) => overlayAudiences.includes(a))) return 'from the permissions overlay (or the stored user\'s roles when MGMT_STORE is on)';
   }
   if (!params) {
-    const param = Object.keys(mappings || {}).find((p) => mappings[p] === name);
+    const param = lastParam(mappings, name, () => true);
     if (param !== undefined) return `from claim mappings (${param})`;
   }
   return Object.hasOwn(KNOWN, name) ? KNOWN[name] : '';

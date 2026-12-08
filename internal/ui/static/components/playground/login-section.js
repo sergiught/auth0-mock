@@ -103,9 +103,10 @@ export function LoginSection({ ns, data, onToken }) {
       const r = acceptCallback(ev, location.origin, state);
       if (!r) return;
       stop.current();
-      reach(2);
       if (!r.ok) { fail(2, loginStepError('state')); return; }
+      // An error callback carries no code: /authorize (or the login page) failed, not the code step.
       if (ev.data.error) { fail(reached, ev.data.error_description || ev.data.error); return; }
+      reach(2);
       exchange(id, r.code, verifier, redirect);
     };
     window.addEventListener('message', onMsg);

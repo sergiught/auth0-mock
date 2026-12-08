@@ -83,6 +83,13 @@ function useMockNow(ns) {
       .catch(() => {});
     return () => { gone = true; };
   }, [ns, n]);
+  const [, setTick] = useState(0);
+  const ticking = clock !== null && clock.pinned === null;
+  useEffect(() => {
+    if (!ticking) return undefined;
+    const t = setInterval(() => setTick((v) => v + 1), 1000);
+    return () => clearInterval(t);
+  }, [ticking]);
   return [clock === null ? null : (clock.pinned ?? Date.now() + clock.offset), () => setN((v) => v + 1)];
 }
 
