@@ -18,7 +18,7 @@ const SECTIONS = [
 export function SideRail({ tick, confirm }) {
   const { namespace } = useContext(App);
   const ns = railNamespace(namespace);
-  const [state, setState] = useState(() => loadOpen(localStorage));
+  const [state, setState] = useState(() => loadOpen(localStorage, window.matchMedia('(max-width: 1100px)').matches));
   const update = (next) => { saveOpen(localStorage, next); setState(next); };
   const toggle = (id) => update({ ...state, sections: state.sections.includes(id) ? state.sections.filter((s) => s !== id) : [...state.sections, id] });
 

@@ -58,6 +58,13 @@ test('debounce collapses calls and can cancel', () => {
   assert.equal(pending.size, 0);
 });
 
+test('narrow screens start with the rail collapsed unless saved', () => {
+  const empty = { getItem: () => null };
+  assert.equal(loadOpen(empty, true).rail, false);
+  assert.equal(loadOpen(empty, false).rail, true);
+  assert.equal(loadOpen({ getItem: () => JSON.stringify({ rail: true }) }, true).rail, true);
+});
+
 test('open state round-trips and survives bad storage', () => {
   const m = new Map();
   const s = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v) };

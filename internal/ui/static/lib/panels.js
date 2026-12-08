@@ -66,15 +66,16 @@ export function debounce(fn, ms, timers = globalThis) {
   return run;
 }
 
-// loadOpen reads the saved open sections; never throws. Default: stubs and stored open.
-export function loadOpen(storage) {
+// loadOpen reads the saved open state; never throws. Default: the rail is open with Stubs
+// expanded, or collapsed when `narrow` (the rail then sits below the feed).
+export function loadOpen(storage, narrow = false) {
   try {
     const raw = JSON.parse(storage.getItem(RAIL_KEY));
     if (raw && typeof raw === 'object') {
-      return { rail: raw.rail !== false, sections: Array.isArray(raw.sections) ? raw.sections.filter((s) => typeof s === 'string') : ['stubs'] };
+      return { rail: typeof raw.rail === 'boolean' ? raw.rail : !narrow, sections: Array.isArray(raw.sections) ? raw.sections.filter((s) => typeof s === 'string') : ['stubs'] };
     }
   } catch (e) { /* fall through */ }
-  return { rail: true, sections: ['stubs'] };
+  return { rail: !narrow, sections: ['stubs'] };
 }
 
 export function saveOpen(storage, state) {
