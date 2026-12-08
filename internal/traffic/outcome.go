@@ -40,7 +40,10 @@ func MarkOutcome(ctx context.Context, outcome, expectationID string, nearMisses 
 // redactNearMisses returns a deep copy of nm with request-derived Got and
 // Want values masked. The journal shares the original slice, so it is
 // never modified.
-func redactNearMisses(nm []matches.NearMiss) []matches.NearMiss {
+// Differences under query. (when queryWithheld) or body. (when bodyWithheld)
+// are withheld whole, since their decoded fragments can hold secret text that
+// names no sensitive key.
+func redactNearMisses(nm []matches.NearMiss, queryWithheld, bodyWithheld bool) []matches.NearMiss {
 	if nm == nil {
 		return nil
 	}
@@ -54,7 +57,18 @@ func redactNearMisses(nm []matches.NearMiss) []matches.NearMiss {
 
 		out[i].Differences = make([]matches.Difference, len(n.Differences))
 		for j, d := range n.Differences {
-			d.Want, d.Got = redactRaw(d.Field, d.Want), redactRaw(d.Field, d.Got)
+			if (queryWithheld && strings.HasPrefix(d.Field, "query.")) ||
+				(bodyWithheld && strings.HasPrefix(d.Field, "body.")) {
+				if len(d.Want) > 0 {
+					d.Want = jsonString(withheldBody)
+				}
+
+				if len(d.Got) > 0 {
+					d.Got = jsonString(withheldBody)
+				}
+			} else {
+				d.Want, d.Got = redactRaw(d.Field, d.Want), redactRaw(d.Field, d.Got)
+			}
 			out[i].Differences[j] = d
 		}
 	}

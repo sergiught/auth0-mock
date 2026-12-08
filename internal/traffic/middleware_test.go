@@ -324,3 +324,46 @@ func TestMiddleware_RedactsHeaderValuesNamingASecret(t *testing.T) {
 	assert.Equal(t, []string{"[REDACTED]"}, e.ResponseHeaders["Location"])
 	assert.Equal(t, []string{"https://app/cb?code=abc&state=s1"}, e.ResponseHeaders["Content-Location"])
 }
+
+func TestMiddleware_NearMissesForWithheldQueryAndBody(t *testing.T) {
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "query.q", Reason: "mismatch", Want: json.RawMessage(`"want"`), Got: json.RawMessage(`"TAILSECRET\"}"`)},
+		{Field: "path", Reason: "mismatch", Want: json.RawMessage(`"/a"`), Got: json.RawMessage(`"/b"`)},
+	}}}
+	h := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}
+
+	l := traffic.New(10)
+	serve(l, false, h, "GET", "/api/v2/x?%7B%22password%22%3A%22prefix%26TAILSECRET%22%7D", nil, nil)
+
+	e := l.List(0, 0)[0]
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "TAILSECRET")
+	assert.NotContains(t, string(out), "prefix")
+	assert.Equal(t, "query.q", e.NearMisses[0].Differences[0].Field)
+	assert.Equal(t, `"/b"`, string(e.NearMisses[0].Differences[1].Got), "path stays")
+
+	// A withheld (non-text) request body withholds body.* differences.
+	nm = []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "body.user", Reason: "mismatch", Got: json.RawMessage(`"BodyLeak"`)},
+	}}}
+	l = traffic.New(10)
+	serve(l, false, h, "POST", "/api/v2/x", strings.NewReader("\x00\x01binary"), map[string]string{"Content-Type": "application/octet-stream"})
+
+	out, err = json.Marshal(l.List(0, 0)[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "BodyLeak")
+
+	// A normal query near miss stays verbatim.
+	nm = []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "query.q", Reason: "mismatch", Want: json.RawMessage(`"a"`), Got: json.RawMessage(`"b"`)},
+	}}}
+	l = traffic.New(10)
+	serve(l, false, h, "GET", "/api/v2/x?q=b", nil, nil)
+	assert.Equal(t, `"b"`, string(l.List(0, 0)[0].NearMisses[0].Differences[0].Got))
+}

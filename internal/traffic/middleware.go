@@ -1,6 +1,8 @@
 package traffic
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -227,7 +229,7 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 
 	if e.Kind == KindMgmt {
 		e.Outcome, e.ExpectationID, e.NearMisses = sl.get()
-		e.NearMisses = redactNearMisses(e.NearMisses)
+		e.NearMisses = redactNearMisses(e.NearMisses, unreliableForm(r.URL.RawQuery), bodyWithheld(e.RequestBody))
 		if e.Outcome == "" {
 			e.Outcome = "rejected"
 		}
@@ -236,4 +238,10 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 	summarize(&e, r, reqBody, reqTotal <= MaxBody, rec.body, rec.total <= MaxBody)
 
 	return e
+}
+
+// bodyWithheld reports whether the recorded request body is a placeholder
+// (withheld or a size marker) rather than content.
+func bodyWithheld(raw json.RawMessage) bool {
+	return bytes.HasPrefix(raw, []byte(`"[`))
 }
