@@ -6,7 +6,8 @@ import { ClientFields, AudienceField, ScopeChips } from './fields.js';
 import { ResultPanel } from './result-panel.js';
 import { StepTracker } from './step-tracker.js';
 
-const LABELS = ['Open the login window', 'Sign in in the window', 'Exchange the code for tokens'];
+const LABELS = ['/authorize', 'login page', 'code', 'token'];
+const LOGIN_NOTE = 'shown when LOGIN_PAGE=true, skipped otherwise';
 
 // /authorize answers a bad request with JSON in the popup itself (same origin, so readable).
 function popupError(popup) {
@@ -27,31 +28,42 @@ export function LoginSection({ ns, data, onToken }) {
   const [result, setResult] = useState(null);
   const alive = useRef(true);
   const stop = useRef(() => {});
+  const run = useRef(0); // bumps on every start so a stale flow can never act
   useEffect(() => () => { alive.current = false; stop.current(); }, []);
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
   const fail = (step, note) => { if (alive.current) { setAt(-1); setErr({ step, note }); } };
+  const mine = (id) => alive.current && id === run.current;
 
-  const exchange = async (code, verifier, redirect) => {
-    setAt(2);
+  const exchange = async (id, code, verifier, redirect) => {
+    setAt(3);
     const form = { grant_type: 'authorization_code', client_id: f.clientId, client_secret: f.secret, code, code_verifier: verifier, redirect_uri: redirect };
     // The popup used the path prefix, so the exchange does too; no namespace header.
     const req = buildRequest({ method: 'POST', path: nsPath(ns, '/oauth/token'), form }, '', location.origin);
     try {
       const res = await sendRequest(req);
-      if (!alive.current) return;
+      if (!mine(id)) return;
       setResult(res);
       setAt(-1);
-      if (res.ok) { if (typeof res.body?.access_token === 'string') onToken(res.body.access_token); } else setErr({ step: 2, note: res.body?.error_description || res.body?.error || 'Token exchange failed' });
+      if (res.ok) { if (typeof res.body?.access_token === 'string') onToken(res.body.access_token); } else setErr({ step: 3, note: res.body?.error_description || res.body?.error || 'Token exchange failed' });
     } catch (e) {
-      fail(2, e.message);
+      if (mine(id)) fail(3, e.message);
     }
   };
 
-  const start = async (e) => {
+  const start = (e) => {
     e.preventDefault();
     stop.current();
+    const id = ++run.current;
     setErr(null);
     setResult(null);
+    setAt(0); // busy right away, so a second click cannot start another flow
+    // Open synchronously inside the click so browsers keep the user activation.
+    const popup = window.open('about:blank', 'auth0-mock-login', 'width=480,height=640');
+    if (!popup) { fail(0, loginStepError('blocked')); return; }
+    go(id, popup);
+  };
+
+  const go = async (id, popup) => {
     const verifier = randomString();
     const state = randomString(16);
     const redirect = location.origin + '/ui/callback.html';
@@ -59,19 +71,18 @@ export function LoginSection({ ns, data, onToken }) {
       response_type: 'code', client_id: f.clientId, redirect_uri: redirect, scope: scopes.join(' '),
       state, code_challenge: await challengeS256(verifier), code_challenge_method: 'S256',
     });
+    if (!mine(id)) { popup.close(); return; }
     if (f.audience) params.set('audience', f.audience);
-    const popup = window.open(nsPath(ns, '/authorize?' + params), 'auth0-mock-login', 'width=480,height=640');
-    if (!popup) { fail(0, loginStepError('blocked')); return; }
-    setAt(1);
+    popup.location.href = nsPath(ns, '/authorize?' + params);
     let timer = 0;
     let grace = 0;
     const onMsg = (ev) => {
       const r = acceptCallback(ev, location.origin, state);
       if (!r) return;
       stop.current();
-      if (!r.ok) { fail(1, loginStepError('state')); return; }
-      if (ev.data.error) { fail(1, ev.data.error_description || ev.data.error); return; }
-      exchange(r.code, verifier, redirect);
+      if (!r.ok) { fail(2, loginStepError('state')); return; }
+      if (ev.data.error) { fail(0, ev.data.error_description || ev.data.error); return; }
+      exchange(id, r.code, verifier, redirect);
     };
     window.addEventListener('message', onMsg);
     stop.current = () => {
@@ -83,19 +94,20 @@ export function LoginSection({ ns, data, onToken }) {
     timer = setInterval(() => {
       if (!popup.closed) {
         const msg = popupError(popup);
-        if (msg) { stop.current(); popup.close(); fail(1, msg); }
+        if (msg) { stop.current(); popup.close(); fail(0, msg); }
         return;
       }
       clearInterval(timer);
       // The callback posts just before it closes; give that message a moment to land.
-      grace = setTimeout(() => { stop.current(); fail(1, loginStepError('closed')); }, 400);
+      grace = setTimeout(() => { stop.current(); fail(0, loginStepError('closed')); }, 400);
     }, 500);
   };
 
   const steps = LABELS.map((label, i) => {
+    const note = i === 1 ? LOGIN_NOTE : '';
     if (err && err.step === i) return { label, state: 'error', note: err.note };
-    if (err ? i < err.step : (at > i || (at === -1 && result))) return { label, state: 'done' };
-    return { label, state: at === i ? 'now' : 'todo' };
+    if (err ? i < err.step : (at > i || (at === -1 && result))) return { label, state: 'done', note };
+    return { label, state: at === i ? 'now' : 'todo', note };
   });
   const busy = at >= 0;
 

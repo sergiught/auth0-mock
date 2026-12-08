@@ -32,7 +32,7 @@ export function MfaSection({ ns, data, onToken }) {
       const b = res.body;
       const next = onOk(res);
       if (next === false) setErr({ step, note: b?.error_description || b?.error || 'Request failed (' + res.status + ')' });
-      else setDone(Math.max(step + 1, 0));
+      else setDone((d) => Math.max(d, step + 1));
     } catch (e) {
       if (!alive.current) return;
       setResult({ request: req, status: 0, ok: false, body: { error: 'network_error', error_description: e.message } });
