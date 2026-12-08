@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { toCurl } from '../static/lib/curl.js';
+
+const base = {
+  method: 'POST', path: '/oauth/token', namespace: '',
+  requestHeaders: { 'Content-Type': ['application/json'], Host: ['x'], 'Content-Length': ['9'], 'Accept-Encoding': ['gzip'], Connection: ['close'], 'User-Agent': ['go'] },
+  requestBody: { a: 1 },
+};
+
+test('basic command', () => {
+  const c = toCurl(base, 'http://localhost:3000');
+  assert.match(c, /^curl -X POST 'http:\/\/localhost:3000\/oauth\/token'/);
+  assert.ok(c.includes("-H 'Content-Type: application/json'"));
+  assert.ok(c.includes(`-d '{"a":1}'`));
+  assert.ok(c.includes('\n'));
+  for (const h of ['Host', 'Content-Length', 'Accept-Encoding', 'Connection', 'User-Agent']) {
+    assert.ok(!c.includes(h + ':'), h);
+  }
+});
+
+test('redacted Authorization becomes a token variable; Cookie is dropped', () => {
+  const c = toCurl({ ...base, requestHeaders: { Authorization: ['[REDACTED]'], Cookie: ['[REDACTED]'] } }, 'http://h');
+  assert.ok(c.includes("-H 'Authorization: Bearer $TOKEN'"));
+  assert.ok(!c.includes('Cookie'));
+});
+
+test('namespace header only when set', () => {
+  assert.ok(!toCurl(base, 'http://h').includes('X-Auth0-Mock-Namespace'));
+  assert.ok(toCurl({ ...base, namespace: 'team a' }, 'http://h').includes("-H 'X-Auth0-Mock-Namespace: team a'"));
+});
+
+test('single quotes in body are escaped', () => {
+  const c = toCurl({ ...base, requestBody: { n: "it's" } }, 'http://h');
+  assert.ok(c.includes(`'\\''`));
+  assert.ok(c.includes(`it'\\''s`));
+});
+
+test('query string is included and no body means no -d', () => {
+  const c = toCurl({ method: 'GET', path: '/api/v2/users', query: { q: ['a b'], page: ['1'] }, requestHeaders: {} }, 'http://h');
+  assert.ok(c.includes("'http://h/api/v2/users?q=a+b&page=1'"));
+  assert.ok(!c.includes('-d '));
+});
+
+test('string request body is sent as is', () => {
+  const c = toCurl({ ...base, requestBody: 'a=1&b=2' }, 'http://h');
+  assert.ok(c.includes("-d 'a=1&b=2'"));
+});

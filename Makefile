@@ -131,6 +131,10 @@ build-with-cover: ## Build a coverage-instrumented binary that emits covdata to 
 test: ## Run unit tests with the race detector
 	@go test -race -count=1 ./...
 
+.PHONY: test-ui
+test-ui: ## Run the web UI's JS unit tests
+	@node --test internal/ui/test/*.test.js
+
 .PHONY: test-features
 test-features: ## Run the godog acceptance suite
 	@go test -tags=features -count=1 ./cmd/api/...
