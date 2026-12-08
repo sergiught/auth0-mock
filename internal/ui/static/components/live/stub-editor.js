@@ -34,7 +34,7 @@ export function StubEditor({ entry, onClose }) {
     }
   };
 
-  return html`<${Dialog} title="Create stub for call" onClose=${onClose}
+  return html`<${Dialog} title="Create stub for this call" onClose=${onClose}
     actions=${html`<button type="button" class="btn2" onClick=${onClose}>Cancel</button><button type="button" class="btn" disabled=${busy} onClick=${save}>Save</button>`}>
     <textarea class="stub-text" spellcheck="false" aria-label="Stub JSON" value=${text} onInput=${(e) => setText(e.target.value)}></textarea>
     ${error ? html`<p class="stub-error" role="alert">${error}</p>` : null}

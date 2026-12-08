@@ -245,9 +245,11 @@ select option { color: #18181b; background: #fff; }
 .subtab { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 0 0 5px; cursor: pointer; }
 .subtab.on { color: var(--text); border-bottom-color: var(--accent); }
 .pane h3, .token-card h3 { margin: 10px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.kv { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--font-mono); }
-.kv th { width: 1%; text-align: left; font-weight: 500; color: var(--muted); padding: 2px 10px 2px 0; vertical-align: top; white-space: nowrap; }
-.kv td { padding: 2px 0; word-break: break-all; }
 .token-card { border: 1px solid var(--panel-border); border-radius: 8px; padding: 4px 10px 8px; margin-bottom: 10px; }
 .stub-text { width: 480px; max-width: 100%; height: 220px; box-sizing: border-box; font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; padding: 8px; resize: vertical; }
 .stub-error { color: var(--err); margin: 8px 0 0; font-size: 12px; }
+.kv { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--font-mono); table-layout: auto; }
+.kv th { text-align: left; font-weight: 500; color: var(--muted); padding: 2px 12px 2px 0; vertical-align: top; width: 1%; max-width: 14rem; overflow-wrap: break-word; word-break: normal; }
+.kv td { padding: 2px 0; overflow-wrap: anywhere; word-break: break-all; }
+.clamp3 { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.link-btn { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }

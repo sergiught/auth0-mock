@@ -29,3 +29,10 @@ test('claimTime and claimRows', () => {
   assert.equal(rows[0].time, null);
   assert.equal(rows[1].time.relative, 'in 1 min');
 });
+
+test('isLongValue', async () => {
+  const { isLongValue, COLLAPSE_AT } = await import('../static/lib/claims.js');
+  assert.equal(isLongValue('a'.repeat(COLLAPSE_AT + 1)), true);
+  assert.equal(isLongValue('a'.repeat(COLLAPSE_AT)), false);
+  assert.equal(isLongValue(12345), false);
+});

@@ -41,3 +41,10 @@ export function claimRows(claims, nowMs) {
     time: TIME_CLAIMS.includes(name) ? claimTime(value, nowMs) : null,
   }));
 }
+
+export const COLLAPSE_AT = 160;
+
+// isLongValue reports whether a claim value should start collapsed.
+export function isLongValue(value) {
+  return typeof value === 'string' && value.length > COLLAPSE_AT;
+}

@@ -16,7 +16,7 @@ export function WhyBox({ entry, onCreateStub }) {
       ${why.lines.map((l) => html`<div class="why-line">${l}</div>`)}` : null}
     <div class="why-actions">
       <button type="button" class="btn2" onClick=${copy}>Copy curl</button>
-      ${why && why.canStub ? html`<button type="button" class="btn" onClick=${onCreateStub}>Create stub for call</button>` : null}
+      ${why && why.canStub ? html`<button type="button" class="btn" onClick=${onCreateStub}>Create stub for this call</button>` : null}
     </div>
   </div>`;
 }

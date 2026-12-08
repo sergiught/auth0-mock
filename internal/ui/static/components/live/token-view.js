@@ -1,10 +1,16 @@
-import { html } from '/ui/vendor/preact-htm.js';
-import { tokenCards, claimRows } from '/ui/lib/claims.js';
+import { html, useState } from '/ui/vendor/preact-htm.js';
+import { tokenCards, claimRows, isLongValue } from '/ui/lib/claims.js';
 import { JsonView } from '/ui/components/json-view.js';
+
+function LongText({ text }) {
+  const [open, setOpen] = useState(false);
+  return html`<span><span class=${open ? '' : 'clamp3'}>${text}</span> <button type="button" class="link-btn" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Show less' : 'Show all'}</button></span>`;
+}
 
 function Value({ row }) {
   if (row.time) return html`<span>${row.time.local} <span class="muted">(${row.time.relative})</span></span>`;
   if (row.value !== null && typeof row.value === 'object') return html`<${JsonView} value=${row.value} />`;
+  if (isLongValue(row.value)) return html`<${LongText} text=${row.value} />`;
   return html`<span>${typeof row.value === 'string' ? row.value : JSON.stringify(row.value)}</span>`;
 }
 
