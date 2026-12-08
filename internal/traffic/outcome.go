@@ -111,7 +111,7 @@ func redactRaw(field string, raw json.RawMessage) json.RawMessage {
 				return jsonString(withheldBody)
 			}
 
-			return jsonString(string(marshalNoEscape(redactJSONValue(inner))))
+			return jsonString(string(marshalNoEscape(withholdSensitiveText(inner))))
 		}
 
 		return raw
@@ -138,8 +138,19 @@ func withholdSensitiveText(v any) any {
 			t[i] = withholdSensitiveText(t[i])
 		}
 	case string:
-		if r, _ := redactJSONValue(t).(string); r != t || !containsSensitive([]byte(t)) {
-			return r
+		if !containsSensitive([]byte(t)) {
+			return t
+		}
+
+		// JSON held in a string gets the same treatment, however deep.
+		if trimmed := strings.TrimSpace(t); trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') {
+			dec := json.NewDecoder(strings.NewReader(trimmed))
+			dec.UseNumber()
+
+			var inner any
+			if dec.Decode(&inner) == nil && !dec.More() {
+				return string(marshalNoEscape(withholdSensitiveText(inner)))
+			}
 		}
 
 		return withheldBody

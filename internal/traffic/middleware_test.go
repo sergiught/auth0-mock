@@ -471,3 +471,30 @@ func TestMiddleware_NearMissInnerJSONKeepsExactNumbers(t *testing.T) {
 	assert.Contains(t, string(out), "9007199254740993")
 	assert.NotContains(t, string(out), `\"x\"`)
 }
+
+func TestMiddleware_NearMissJSONStringsWithholdNestedURLs(t *testing.T) {
+	const url = `https://app/cb?password=SECRET`
+
+	for name, value := range map[string]string{
+		"JSON string":   `{"redirect":"` + url + `"}`,
+		"doubly nested": `{"a":"{\"redirect\":\"` + url + `\"}"}`,
+	} {
+		raw, err := json.Marshal(value)
+		require.NoError(t, err)
+
+		nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+			{Field: "headers.X-Debug", Reason: "mismatch", Want: raw, Got: raw},
+		}}}
+
+		l := traffic.New(10)
+		serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+			traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+			w.WriteHeader(404)
+		}, "GET", "/api/v2/x", nil, map[string]string{"X-Debug": value})
+
+		out, err := json.Marshal(l.List(0, 0)[0])
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "SECRET", name)
+		assert.Contains(t, string(out), `"field":"headers.X-Debug"`, name)
+	}
+}
