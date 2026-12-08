@@ -71,6 +71,7 @@ export function MfaSection({ ns, data, onToken }) {
     if (!res.ok) return false;
     setEnrolled(false);
     setAssoc(res.body);
+    setDone(3); // a new enrolment stays inactive until the code confirms it, so there is no challenge step
     return true;
   });
   const challenge = () => call(2, { path: '/mfa/challenge', json: { client_id: f.clientId, mfa_token: mfaToken, challenge_type: 'otp' } }, (res) => res.ok);
@@ -82,6 +83,7 @@ export function MfaSection({ ns, data, onToken }) {
 
   const steps = LABELS.map((label, i) => {
     if (err && err.step === i) return { label, state: 'error', note: err.note };
+    if (i === 2 && assoc && !enrolled) return { label, state: 'skip', note: 'Not needed: the code confirms a new enrolment' };
     if (i < done && !(notRequired && i > 0)) return { label, state: 'done', note: i === 1 && enrolled ? 'Already enrolled — continue with Challenge' : '' };
     return { label, state: i === done && !notRequired ? 'now' : 'todo' };
   });
@@ -97,7 +99,7 @@ export function MfaSection({ ns, data, onToken }) {
       <${AudienceField} idPrefix="mfa" audiences=${data.audiences} value=${f.audience} onInput=${(v) => set({ audience: v })} />
       <button type="submit" class="btn" disabled=${busy}>1. Password login</button>
       <button type="button" class="btn" disabled=${busy || !has} onClick=${associate}>2. Enrol (associate)</button>
-      <button type="button" class="btn" disabled=${busy || !has} onClick=${challenge}>3. Challenge</button>
+      <button type="button" class="btn" disabled=${busy || !has || (!!assoc && !enrolled)} onClick=${challenge}>3. Challenge</button>
       <label class="fld">One-time code<input type="text" value=${f.otp} autocomplete="off" onInput=${(e) => set({ otp: e.target.value })} /></label>
       <p class="muted">The mock accepts 123456.</p>
       <button type="button" class="btn" disabled=${busy || !has} onClick=${verify}>4. Verify code</button>

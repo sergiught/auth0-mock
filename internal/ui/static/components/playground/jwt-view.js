@@ -72,17 +72,18 @@ function ExpireButton({ exp, ns, onAdvanced }) {
 
 // mockNow reads the mock's clock once; relative times use it so they follow the mock, not the browser.
 function useMockNow(ns) {
-  const [offset, setOffset] = useState(null); // mock time minus browser time, so the clock keeps ticking
+  // mock time minus browser time, so the clock keeps ticking; a frozen clock does not tick, so pin its time.
+  const [clock, setClock] = useState(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     let gone = false;
     adminFetch('/admin0/clock', {}, ns)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setOffset(t - Date.now()); })
+      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setClock({ offset: t - Date.now(), pinned: j.mode === 'frozen' ? t : null }); })
       .catch(() => {});
     return () => { gone = true; };
   }, [ns, n]);
-  return [offset === null ? null : Date.now() + offset, () => setN((v) => v + 1)];
+  return [clock === null ? null : (clock.pinned ?? Date.now() + clock.offset), () => setN((v) => v + 1)];
 }
 
 export function JwtView({ token, ctx = {}, label }) {

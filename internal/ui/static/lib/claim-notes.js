@@ -20,13 +20,19 @@ const KNOWN = {
   jti: 'A unique ID for this token.',
 };
 
-export function claimNote(name, _value, { globalClaims = {}, overlayAudiences = [], mappings = {}, aud } = {}) {
+export function claimNote(name, _value, { globalClaims = {}, overlayAudiences = [], mappings = {}, aud, params } = {}) {
+  // Mappings are applied last by the token handler, so they win, but only for
+  // request parameters that were actually sent.
+  const sent = params ? Object.keys(mappings || {}).find((p) => mappings[p] === name && Object.hasOwn(params, p)) : undefined;
+  if (sent !== undefined) return `from claim mappings (${sent})`;
   if (Object.hasOwn(globalClaims || {}, name)) return 'from global claims';
   if (name === 'permissions') {
     const auds = Array.isArray(aud) ? aud : [aud];
     if (auds.some((a) => overlayAudiences.includes(a))) return 'from the permissions overlay';
   }
-  const param = Object.keys(mappings || {}).find((p) => mappings[p] === name);
-  if (param !== undefined) return `from claim mappings (${param})`;
+  if (!params) {
+    const param = Object.keys(mappings || {}).find((p) => mappings[p] === name);
+    if (param !== undefined) return `from claim mappings (${param})`;
+  }
   return Object.hasOwn(KNOWN, name) ? KNOWN[name] : '';
 }

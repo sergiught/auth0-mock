@@ -11,7 +11,8 @@ const LABELS = ['Request a device code', 'Approve it on the activation page', 'C
 export function DeviceSection({ ns, data, onToken }) {
   const [f, setF] = useState({ clientId: '', secret: '', audience: '' });
   const [scopes, setScopes] = useState(['openid']);
-  const [code, setCode] = useState(null); // device-code response
+  const [code, setCode] = useState(null); // device-code response body
+  const [codeRes, setCodeRes] = useState(null); // the whole device-code request and response, kept for display
   const [running, setRunning] = useState(false);
   const [err, setErr] = useState(null);
   const [result, setResult] = useState(null);
@@ -49,6 +50,7 @@ export function DeviceSection({ ns, data, onToken }) {
     setErr(null);
     setResult(null);
     setCode(null);
+    setCodeRes(null);
     const form = { client_id: f.clientId, scope: scopes.join(' '), audience: f.audience };
     const req = buildRequest({ method: 'POST', path: '/oauth/device/code', form }, ns, location.origin);
     setRunning(true);
@@ -62,13 +64,14 @@ export function DeviceSection({ ns, data, onToken }) {
         return;
       }
       setCode(res.body);
+      setCodeRes(res);
       poll(id, res.body, res.body.interval || 5);
     } catch (e2) {
       if (alive.current && id === run.current) { setRunning(false); setErr(e2.message); }
     }
   };
 
-  const cancel = () => { stopPolling(); setRunning(false); setCode(null); setErr(null); };
+  const cancel = () => { stopPolling(); setRunning(false); setCode(null); setCodeRes(null); setErr(null); };
 
   let at = 0;
   if (code) at = 1;
@@ -97,7 +100,11 @@ export function DeviceSection({ ns, data, onToken }) {
         <div class="user-code">${code.user_code}</div>
         <a href=${link} target="_blank" rel="noopener">Open the activation page</a>
       </div>` : null}
-      <${ResultPanel} result=${result} ctx=${data.ctx} />
+      <${ResultPanel} result=${result || codeRes} ctx=${data.ctx} />
+      ${result && codeRes ? html`<details class="pg-earlier">
+        <summary>Device code request</summary>
+        <${ResultPanel} result=${codeRes} ctx=${data.ctx} />
+      </details>` : null}
     </div>
   </div>`;
 }

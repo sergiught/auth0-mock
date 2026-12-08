@@ -2,13 +2,15 @@ import { html, useState, useContext } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
 import { Card, useCard } from './card.js';
 
+const OFF = { off: true }; // the routes are not served when namespaces are off
+
 // The namespace routes are global: they ignore the namespace header, so this card always
 // talks to them without one.
 export function NamespacesCard({ ns }) {
   const { refreshNamespaces } = useContext(App);
-  const { data, error, busy, send } = useCard(ns, '/admin0/namespaces', { global: true, empty: [] });
+  const { data, error, busy, send } = useCard(ns, '/admin0/namespaces', { global: true, empty: [], onNotFound: OFF });
   const [ask, setAsk] = useState(null);
-  const off = !data ? !!error : !Array.isArray(data);
+  const off = data !== null && !Array.isArray(data);
 
   const remove = (n) => setAsk({
     title: 'Delete namespace?', body: 'This deletes the namespace ' + n.id + ' and everything stored in it.', label: 'Delete',

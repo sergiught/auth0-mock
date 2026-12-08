@@ -7,6 +7,12 @@ import { SnippetTabs } from './snippet-tabs.js';
 
 const isObj = (v) => v !== null && typeof v === 'object';
 
+// The form parameters the request sent, so claim notes can tell which mappings applied.
+function sentParams(request) {
+  if (typeof request.body !== 'string' || request.headers?.['Content-Type'] !== 'application/x-www-form-urlencoded') return {};
+  return Object.fromEntries(new URLSearchParams(request.body));
+}
+
 export function ResultPanel({ result, ctx }) {
   if (!result) return html`<div class="result-empty muted">Send a request and the response appears here.</div>`;
   const { request, status, ok, body } = result;
@@ -26,7 +32,7 @@ export function ResultPanel({ result, ctx }) {
       ${hint ? html`<div class="muted">${hint}</div>` : null}
     </div>` : null}
     ${obj ? html`<${JsonView} value=${body} />` : html`<pre class="curl">${String(body)}</pre>`}
-    ${obj && typeof body.access_token === 'string' ? html`<${JwtView} token=${body.access_token} ctx=${ctx} label="Access token" />` : null}
+    ${obj && typeof body.access_token === 'string' ? html`<${JwtView} token=${body.access_token} ctx=${{ ...ctx, params: sentParams(request) }} label="Access token" />` : null}
     ${obj && typeof body.id_token === 'string' ? html`<${JwtView} token=${body.id_token} ctx=${{ ...ctx, globalClaims: {}, mappings: {} }} label="ID token" />` : null}
     <${SnippetTabs} req=${request} />
   </div>`;

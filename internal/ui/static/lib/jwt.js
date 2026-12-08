@@ -16,6 +16,8 @@ export function decodeJwt(token) {
     const header = decodePart(parts[0]);
     const payload = decodePart(parts[1]);
     if (header === undefined || payload === undefined) return null;
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(header) || !isObj(payload)) return null;
     return { header, payload, signature: parts[2], parts };
   } catch {
     return null;

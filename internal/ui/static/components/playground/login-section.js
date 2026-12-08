@@ -20,6 +20,18 @@ function popupError(popup) {
   }
 }
 
+// The popup is same-origin, so its path says how far the flow got: the login form, then the callback.
+function popupStep(popup) {
+  try {
+    const path = popup.location.pathname;
+    if (path.endsWith('/u/login')) return 1;
+    if (path.endsWith('/ui/callback.html')) return 2;
+  } catch {
+    // not readable (mid-navigation): keep the last step
+  }
+  return 0;
+}
+
 export function LoginSection({ ns, data, onToken }) {
   const [f, setF] = useState({ clientId: '', secret: '', audience: '' });
   const [scopes, setScopes] = useState(['openid', 'profile', 'email']);
@@ -85,12 +97,15 @@ export function LoginSection({ ns, data, onToken }) {
     popup.location.href = nsPath(ns, '/authorize?' + params);
     let timer = 0;
     let grace = 0;
+    let reached = 0; // furthest step the popup got to, so a failure lands on the right row
+    const reach = (step) => { if (step > reached) { reached = step; if (mine(id)) setAt(step); } };
     const onMsg = (ev) => {
       const r = acceptCallback(ev, location.origin, state);
       if (!r) return;
       stop.current();
+      reach(2);
       if (!r.ok) { fail(2, loginStepError('state')); return; }
-      if (ev.data.error) { fail(0, ev.data.error_description || ev.data.error); return; }
+      if (ev.data.error) { fail(reached, ev.data.error_description || ev.data.error); return; }
       exchange(id, r.code, verifier, redirect);
     };
     window.addEventListener('message', onMsg);
@@ -103,12 +118,13 @@ export function LoginSection({ ns, data, onToken }) {
     timer = setInterval(() => {
       if (!popup.closed) {
         const msg = popupError(popup);
-        if (msg) { stop.current(); popup.close(); fail(0, msg); }
+        if (msg) { stop.current(); popup.close(); fail(reached, msg); }
+        else reach(popupStep(popup));
         return;
       }
       clearInterval(timer);
       // The callback posts just before it closes; give that message a moment to land.
-      grace = setTimeout(() => { stop.current(); fail(0, loginStepError('closed')); }, 400);
+      grace = setTimeout(() => { stop.current(); fail(reached, loginStepError('closed')); }, 400);
     }, 500);
   };
 

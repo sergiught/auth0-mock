@@ -23,3 +23,15 @@ test('known and unknown claims', () => {
   }
   assert.equal(claimNote('custom', '', {}), '');
 });
+
+test('a mapped parameter that was sent beats global claims and the overlay', () => {
+  const ctx = { globalClaims: { res: 'g' }, mappings: { resource: 'res' }, params: { resource: 'v' } };
+  assert.equal(claimNote('res', 'v', ctx), 'from claim mappings (resource)');
+  const perm = { overlayAudiences: ['a'], aud: 'a', mappings: { p: 'permissions' }, params: { p: 'x' } };
+  assert.equal(claimNote('permissions', [], perm), 'from claim mappings (p)');
+});
+
+test('a mapping whose parameter was not sent falls back to the other sources', () => {
+  const ctx = { globalClaims: { res: 'g' }, mappings: { resource: 'res' }, params: {} };
+  assert.equal(claimNote('res', 'g', ctx), 'from global claims');
+});

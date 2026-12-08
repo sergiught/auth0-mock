@@ -6,10 +6,12 @@ import { useData, failure } from '/ui/components/live/use-data.js';
 // useCard loads one /admin0 GET and gives the card a way to change things. Every change goes
 // through the namespace header; on success the card reloads. Errors land in `error`.
 // A reload that fails keeps the old data and shows its message. A JSON null becomes `empty`.
-export function useCard(ns, path, { global = false, empty = {} } = {}) {
+// When `onNotFound` is given, a 404 yields that value instead of an error.
+export function useCard(ns, path, { global = false, empty = {}, onNotFound } = {}) {
   const scope = global ? '' : ns;
   const { data, error: loadError, reload } = useData(async () => {
     const resp = await adminFetch(path, {}, scope);
+    if (resp.status === 404 && onNotFound !== undefined) return onNotFound;
     if (!resp.ok) throw await failure(resp);
     return (await resp.json()) ?? empty;
   }, true, [scope, path]);
