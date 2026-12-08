@@ -1,0 +1,48 @@
+// Fetch helpers for the admin API and the Management API.
+// Calls for a namespace send X-Auth0-Mock-Namespace; the default namespace sends none.
+
+export const UI_CLIENT = 'auth0-mock-ui';
+export const NS_HEADER = 'X-Auth0-Mock-Namespace';
+const SKEW_MS = 30000;
+
+export function namespaceHeaders(ns) {
+  return ns && ns !== '*' ? { [NS_HEADER]: ns } : {};
+}
+
+// tokenFresh reports whether a token that expires at expMs is still usable at nowMs.
+export function tokenFresh(expMs, nowMs) {
+  return typeof expMs === 'number' && expMs - SKEW_MS > nowMs;
+}
+
+export function adminFetch(path, opts = {}, ns = '') {
+  return fetch(path, { ...opts, headers: { ...namespaceHeaders(ns), ...(opts.headers || {}) } });
+}
+
+const cache = new Map();
+
+// mgmtToken mints (and caches until 30 s before expiry) a client_credentials token per namespace.
+export async function mgmtToken(ns = '') {
+  const key = ns && ns !== '*' ? ns : '';
+  const hit = cache.get(key);
+  if (hit && tokenFresh(hit.exp, Date.now())) return hit.token;
+  const body = new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_id: UI_CLIENT,
+    client_secret: UI_CLIENT,
+    audience: location.origin + '/api/v2/',
+  });
+  const resp = await adminFetch('/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  }, key);
+  if (!resp.ok) throw new Error('token request failed: ' + resp.status);
+  const data = await resp.json();
+  cache.set(key, { token: data.access_token, exp: Date.now() + (data.expires_in || 0) * 1000 });
+  return data.access_token;
+}
+
+export async function mgmtFetch(path, opts = {}, ns = '') {
+  const token = await mgmtToken(ns);
+  return adminFetch(path, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } }, ns);
+}

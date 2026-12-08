@@ -12,7 +12,7 @@ import (
 //go:embed all:static
 var staticFS embed.FS
 
-// csp lets the page load scripts only from itself and the pinned Scalar CDN.
+// csp lets the page load scripts only from itself and the jsDelivr CDN (the pinned Scalar bundle).
 const csp = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
 

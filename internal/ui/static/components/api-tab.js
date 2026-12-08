@@ -1,0 +1,72 @@
+import { html, useEffect, useRef, useState } from '/ui/vendor/preact-htm.js';
+import { SCALAR, scalarConfig } from '/ui/lib/scalar-config.js';
+import { mgmtToken } from '/ui/lib/api.js';
+
+let loading = null;
+
+// Loads the pinned Scalar bundle once, on first open.
+function loadScalar() {
+  if (window.Scalar) return Promise.resolve();
+  if (!loading) {
+    loading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = SCALAR.src;
+      s.integrity = SCALAR.integrity;
+      s.crossOrigin = 'anonymous';
+      s.onload = () => resolve();
+      s.onerror = () => { loading = null; reject(new Error('Scalar bundle failed to load')); };
+      document.head.appendChild(s);
+    });
+  }
+  return loading;
+}
+
+function fallbackNode() {
+  const p = document.createElement('p');
+  p.className = 'api-fallback';
+  p.append('The API reference UI failed to load (the Scalar bundle could not be fetched). The raw OpenAPI document is still available at ');
+  for (const [i, path] of ['/openapi.json', '/openapi.yaml'].entries()) {
+    if (i) p.append(' and ');
+    const a = document.createElement('a');
+    a.href = path;
+    a.textContent = path;
+    p.append(a);
+  }
+  p.append('.');
+  return p;
+}
+
+export function ApiTab({ theme, hidden }) {
+  const host = useRef(null);
+  const app = useRef(null);
+  const [state, setState] = useState('loading');
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let token = '';
+      try { token = await mgmtToken(''); } catch (e) { console.warn('api reference: token preload failed', e); }
+      try {
+        await loadScalar();
+      } catch (e) {
+        if (!cancelled) { host.current.replaceChildren(fallbackNode()); setState('failed'); }
+        return;
+      }
+      if (cancelled) return;
+      app.current = window.Scalar.createApiReference(host.current, scalarConfig(theme === 'dark', token));
+      setState('ready');
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (app.current && typeof app.current.updateConfiguration === 'function') {
+      app.current.updateConfiguration({ darkMode: theme === 'dark' });
+    }
+  }, [theme]);
+
+  return html`<section class="api-tab" hidden=${hidden}>
+    ${state === 'loading' ? html`<p class="muted center api-loading">Loading the API reference...</p>` : null}
+    <div class="api-host" ref=${host}></div>
+  </section>`;
+}
