@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { namespaceHeaders, tokenFresh } from '../static/lib/api.js';
+import { namespaceHeaders, tokenFresh, fresh, refreshDelay } from '../static/lib/api.js';
 import { parseRoute } from '../static/lib/route.js';
 import { scalarConfig } from '../static/lib/scalar-config.js';
 
@@ -70,24 +70,57 @@ test('mgmtFetch drops the cached token and retries once on 401', async () => {
   }
 });
 
-test('scalarToken mints through the /ns/<id> prefix, without the header, and caches per namespace', async () => {
+const jwtWith = (exp, n) => 'e30.' + Buffer.from(JSON.stringify({ exp, n })).toString('base64url') + '.sig';
+
+test('fresh compares exp with browser time plus the mock offset', () => {
+  assert.equal(fresh(1000, 0, 0), true);
+  assert.equal(fresh(1000, 971000, 0), false); // within the 30 s skew
+  assert.equal(fresh(1000, 0, 971000), false); // the mock clock is ahead
+  assert.equal(fresh(1000, 971000, -2000), true); // the mock clock is behind
+  assert.equal(fresh(undefined, 0, 0), false);
+});
+
+test('refreshDelay waits until 30 s before mock-time expiry, never under 5 s', () => {
+  assert.equal(refreshDelay(1000, 0, 0), 970000);
+  assert.equal(refreshDelay(1000, 0, 500000), 470000);
+  assert.equal(refreshDelay(1000, 2000000, 0), 5000);
+  assert.equal(refreshDelay(undefined, 0, 0), null);
+});
+
+test('scalarToken mints through the /ns/<id> prefix, without the header, and reuses a token fresh on the mock clock', async () => {
   const { scalarToken } = await import('../static/lib/api.js');
   const realFetch = globalThis.fetch;
   globalThis.location = { origin: 'http://h' };
-  const calls = [];
+  const mints = [];
+  let offsetSec = 0;
+  let clockOK = true;
   globalThis.fetch = async (url, opts) => {
-    calls.push({ url, headers: opts.headers, body: String(opts.body) });
-    return { ok: true, json: async () => ({ access_token: 't' + calls.length, expires_in: 3600 }) };
+    if (url === '/admin0/clock') {
+      if (!clockOK) return { ok: false, status: 500 };
+      return { ok: true, json: async () => ({ now: new Date(Date.now() + offsetSec * 1000).toISOString() }) };
+    }
+    mints.push({ url, headers: opts.headers, body: String(opts.body) });
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    return { ok: true, json: async () => ({ access_token: jwtWith(exp, mints.length), expires_in: 3600 }) };
   };
   try {
-    assert.equal(await scalarToken(''), 't1');
-    assert.equal(await scalarToken('team 1'), 't2');
-    assert.equal(await scalarToken('team 1'), 't2');
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].url, '/oauth/token');
-    assert.equal(calls[1].url, '/ns/team%201/oauth/token');
-    assert.equal(calls[1].headers['X-Auth0-Mock-Namespace'], undefined);
-    assert.match(calls[1].body, /audience=http%3A%2F%2Fh%2Fapi%2Fv2%2F/);
+    const t1 = await scalarToken('');
+    const t2 = await scalarToken('team 1');
+    assert.equal(await scalarToken('team 1'), t2);
+    assert.equal(mints.length, 2);
+    assert.equal(mints[0].url, '/oauth/token');
+    assert.equal(mints[1].url, '/ns/team%201/oauth/token');
+    assert.equal(mints[1].headers['X-Auth0-Mock-Namespace'], undefined);
+    assert.match(mints[1].body, /audience=http%3A%2F%2Fh%2Fapi%2Fv2%2F/);
+    offsetSec = 7200; // the mock clock jumped past the token's exp
+    const t3 = await scalarToken('team 1');
+    assert.notEqual(t3, t2);
+    assert.equal(mints.length, 3);
+    offsetSec = 0;
+    clockOK = false; // an unreadable clock means stale
+    assert.notEqual(await scalarToken('team 1'), t3);
+    assert.equal(mints.length, 4);
+    assert.ok(t1);
   } finally {
     globalThis.fetch = realFetch;
     delete globalThis.location;

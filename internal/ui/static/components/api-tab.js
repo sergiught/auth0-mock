@@ -1,6 +1,6 @@
 import { html, useEffect, useRef, useState } from '/ui/vendor/preact-htm.js';
 import { SCALAR, scalarConfig } from '/ui/lib/scalar-config.js';
-import { scalarToken } from '/ui/lib/api.js';
+import { scalarToken, scalarRefreshDelay } from '/ui/lib/api.js';
 
 let loading = null;
 
@@ -56,15 +56,28 @@ export function ApiTab({ theme, hidden, ns = '' }) {
   // refreshToken mints (or reuses a cached) token for the namespace and pushes it with
   // the namespace's server. An empty token is pushed too, so a failed mint never leaves
   // another namespace's token attached.
+  const timer = useRef(0);
   const refreshToken = async (next) => {
+    clearTimeout(timer.current);
+    // Another namespace's server and token must not stay attached while the new token
+    // is minted: point Scalar at the new server with an empty token first.
+    const server = scalarConfig(false, '', next).servers[0].url;
+    if (app.current && config.current && config.current.servers[0].url !== server) {
+      push({ servers: [{ url: server }], authentication: { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token: '' } } } });
+    }
     let token = '';
     try { token = await scalarToken(next); } catch (e) { console.warn('api reference: token failed', e); }
     if (nsRef.current !== next || !app.current) return;
     const { servers, authentication } = scalarConfig(themeRef.current === 'dark', token, next);
     const current = config.current && config.current.authentication;
-    if (current && authentication && current.securitySchemes.bearerAuth.token === token && config.current.servers[0].url === servers[0].url) return;
-    push({ servers, authentication: authentication || { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token } } } });
+    if (!(current && authentication && current.securitySchemes.bearerAuth.token === token && config.current.servers[0].url === servers[0].url)) {
+      push({ servers, authentication: authentication || { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token } } } });
+    }
+    // Replace the token about 30 s before it expires on the mock's clock.
+    const delay = token ? scalarRefreshDelay(next) : null;
+    if (delay !== null) timer.current = setTimeout(() => refreshToken(next), delay);
   };
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
     let cancelled = false;
