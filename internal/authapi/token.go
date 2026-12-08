@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 
+	"github.com/sergiught/auth0-mock/internal/basicauth"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
@@ -508,24 +509,9 @@ func parseTokenRequest(r *http.Request) (*tokenRequest, error) {
 // entries, as a body-sent value would have) from a well-formed
 // `Authorization: Basic` header. A malformed header is ignored.
 func applyBasicAuth(r *http.Request, req *tokenRequest) {
-	scheme, cred, ok := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
-	if !ok || !strings.EqualFold(scheme, "Basic") {
-		return
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cred))
-	if err != nil {
-		return
-	}
-	id, secret, ok := strings.Cut(string(raw), ":")
+	id, secret, ok := basicauth.Parse(r)
 	if !ok {
 		return
-	}
-	// RFC 6749 §2.3.1: both halves are form-urlencoded before base64.
-	unescape := func(v string) string {
-		if u, err := url.QueryUnescape(v); err == nil {
-			return u
-		}
-		return v
 	}
 	fill := func(field *string, key, v string) {
 		if *field != "" || v == "" {
@@ -539,8 +525,8 @@ func applyBasicAuth(r *http.Request, req *tokenRequest) {
 			req.Params[key] = v
 		}
 	}
-	fill(&req.ClientID, "client_id", unescape(id))
-	fill(&req.ClientSecret, "client_secret", unescape(secret))
+	fill(&req.ClientID, "client_id", id)
+	fill(&req.ClientSecret, "client_secret", secret)
 }
 
 // parseTokenBody reads the token request from the JSON or form body.

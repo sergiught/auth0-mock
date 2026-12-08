@@ -2,6 +2,7 @@ package traffic_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -584,4 +585,19 @@ func TestMiddleware_WhitespaceLedKeyBelowSensitiveSegmentIsRedacted(t *testing.T
 	require.NoError(t, err)
 	assert.NotContains(t, string(out), "SECRET")
 	assert.Contains(t, string(out), "password.[REDACTED]")
+}
+
+func TestMiddleware_PaddedBasicAuthRecordsClientID(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"t"}`))
+	}, "POST", "/oauth/token", strings.NewReader("grant_type=client_credentials"),
+		map[string]string{
+			"Content-Type":  "application/x-www-form-urlencoded",
+			"Authorization": "  basic   " + base64.StdEncoding.EncodeToString([]byte("my-client:pw")) + " ",
+		})
+
+	assert.Equal(t, "my-client", l.List(0, 0)[0].ClientID)
 }

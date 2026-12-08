@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sergiught/auth0-mock/internal/basicauth"
 	"github.com/sergiught/auth0-mock/internal/matches"
 )
 
@@ -567,11 +568,7 @@ func summarize(e *Entry, r *http.Request, reqBody []byte, reqComplete bool, resp
 			e.GrantType, e.ClientID = cleanString(p["grant_type"]), cleanString(p["client_id"])
 		}
 
-		if user, _, ok := r.BasicAuth(); ok && e.ClientID == "" {
-			if u, err := url.QueryUnescape(user); err == nil {
-				user = u
-			}
-
+		if user, _, ok := basicauth.Parse(r); ok && e.ClientID == "" {
 			e.ClientID = cleanString(user)
 		}
 	}
