@@ -80,6 +80,12 @@ curl http://localhost:8080/api/v2/users/auth0%7C123 \
 
 Your code calls auth0-mock the same way it calls Auth0. No SDK shims, no monkey-patching.
 
+## 🖥️ Web UI
+
+Open <http://localhost:8080/> to watch every request live, try the OAuth flows in a Playground, change mock settings and browse the API reference.
+
+<img src="docs/assets/web-ui.webp" alt="auth0-mock UI: the Live tab with a request feed, a why-it-failed explanation and the stubs panel" width="100%">
+
 ## 📖 Documentation
 
 Full docs live at <https://sergiu.dev/auth0-mock/>.
@@ -93,6 +99,7 @@ Full docs live at <https://sergiu.dev/auth0-mock/>.
 | [Python quickstart](https://sergiu.dev/auth0-mock/quickstarts/python/) | Test a Python API and a Management API client against the mock with PyJWT and the auth0-python SDK. |
 | [Go quickstart](https://sergiu.dev/auth0-mock/quickstarts/go/) | Test a Go API and a Management API client against the mock with go-jwt-middleware and the go-auth0 SDK. |
 | [Stubbing the Management API](https://sergiu.dev/auth0-mock/guides/stubbing/) | Stub Management API responses, errors and retries, and reset or inspect what is registered. |
+| [Web UI](https://sergiu.dev/auth0-mock/guides/web-ui/) | Watch every request live, try the OAuth flows, change mock settings and browse the API reference in your browser. |
 | [Tokens and claims](https://sergiu.dev/auth0-mock/guides/tokens-and-claims/) | Test code that reads permissions or custom claims, and test token expiry without sleeping. |
 | [Login flows](https://sergiu.dev/auth0-mock/guides/login-flows/) | Test PKCE, login errors, silent login, MFA challenges, organizations, token exchange and the password-realm grant. |
 | [Event streams](https://sergiu.dev/auth0-mock/guides/event-streams/) | Drive an event-stream consumer from a test. |
