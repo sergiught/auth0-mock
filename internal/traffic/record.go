@@ -325,33 +325,31 @@ func redactJSONValue(v any) any {
 	return v
 }
 
-var pathToken = regexp.MustCompile(`[A-Za-z0-9_.\[\]-]+`)
-
-// redactPathText masks what follows a sensitive segment in any dotted or
-// bracketed path found in free text, so a path like
-// body.user_metadata.password.SECRET becomes body.user_metadata.password.[REDACTED].
-// A path that ends at the sensitive segment, and plain prose, stay as they are.
+// redactPathText masks everything below a sensitive segment of a dotted or
+// bracketed path in free text: body.user_metadata.password.SECRET becomes
+// body.user_metadata.password.[REDACTED]. What follows the segment may be
+// part of the key, spaces included, so the rest of the string is dropped.
+// A sensitive word that is not followed by a path ("the password is wrong",
+// "password. Retry") stays as it is.
 func redactPathText(s string) string {
-	return pathToken.ReplaceAllStringFunc(s, func(tok string) string {
-		start := 0
-		for i := 0; i <= len(tok); i++ {
-			if i < len(tok) && tok[i] != '.' && tok[i] != '[' && tok[i] != ']' {
+	for i := 0; i < len(s); i++ {
+		if i > 0 && !strings.ContainsRune(" \t\r\n.[\"'(", rune(s[i-1])) {
+			continue
+		}
+
+		for _, k := range sensitiveKeys {
+			end := i + len(k)
+			if end >= len(s) || !strings.EqualFold(s[i:end], k) {
 				continue
 			}
 
-			if i > start && isSensitive(tok[start:i]) {
-				if strings.Trim(tok[i:], ".[]-") == "" {
-					return tok
-				}
-
-				return tok[:i] + "." + matches.RedactedValue
+			if (s[end] == '.' || s[end] == '[') && end+1 < len(s) && !strings.ContainsRune(" \t\r\n", rune(s[end+1])) {
+				return s[:end] + "." + matches.RedactedValue
 			}
-
-			start = i + 1
 		}
+	}
 
-		return tok
-	})
+	return s
 }
 
 // cleanString masks secrets embedded in a summary string.

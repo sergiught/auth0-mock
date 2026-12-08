@@ -500,7 +500,7 @@ func TestMiddleware_NearMissJSONStringsWithholdNestedURLs(t *testing.T) {
 }
 
 func TestMiddleware_PathsBelowSensitiveKeysAreRedacted(t *testing.T) {
-	const field = "body.user_metadata.password.SECRET"
+	const field = "body.user_metadata.password.p@ss/wörd"
 
 	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
 		{Field: field, Reason: "missing", Want: json.RawMessage(`true`)},
@@ -514,7 +514,7 @@ func TestMiddleware_PathsBelowSensitiveKeysAreRedacted(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(404)
 		_, _ = w.Write([]byte(resp))
-	}, "POST", "/api/v2/users", strings.NewReader(`{"user_metadata":{"password":{"SECRET":true}}}`),
+	}, "POST", "/api/v2/users", strings.NewReader(`{"user_metadata":{"password":{"p@ss/wörd":true}}}`),
 		map[string]string{"Content-Type": "application/json"})
 
 	e := l.List(0, 0)[0]
@@ -523,7 +523,9 @@ func TestMiddleware_PathsBelowSensitiveKeysAreRedacted(t *testing.T) {
 
 	assert.Contains(t, string(out), "password.[REDACTED]")
 	assert.Equal(t, "body.user_metadata.password.[REDACTED]", e.NearMisses[0].Differences[0].Field)
-	assert.NotContains(t, e.ErrorDescription, "SECRET")
-	assert.NotContains(t, string(e.ResponseBody), "SECRET")
-	assert.NotContains(t, string(out), "SECRET")
+	assert.NotContains(t, e.ErrorDescription, "p@ss")
+	assert.NotContains(t, string(e.ResponseBody), "p@ss")
+	for _, leak := range []string{"SECRET", "p@ss", "wörd", "@ss"} {
+		assert.NotContains(t, string(out), leak)
+	}
 }

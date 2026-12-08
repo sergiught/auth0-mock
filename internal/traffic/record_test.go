@@ -392,13 +392,21 @@ func TestRecord_NearMissArraysAndExactClaimNumbers(t *testing.T) {
 func TestRedactPathText(t *testing.T) {
 	for in, want := range map[string]string{
 		"body.user_metadata.password.SECRET":         "body.user_metadata.password.[REDACTED]",
+		"body.user_metadata.password.p@ss/wörd":      "body.user_metadata.password.[REDACTED]",
+		"body.password.p@ss wörd rest":               "body.password.[REDACTED]",
+		"password[0]":                                "password.[REDACTED]",
+		"password.p@ss wörd rest":                    "password.[REDACTED]",
+		"differed on body.a.client_secret.X, body.b": "differed on body.a.client_secret.[REDACTED]",
+		"body.items[0].password.x.y":                 "body.items[0].password.[REDACTED]",
+		"headers.Authorization.Bearer":               "headers.Authorization.[REDACTED]",
+		"body.PASSWORD.x":                            "body.PASSWORD.[REDACTED]",
 		"body.password":                              "body.password",
 		"body.user.name":                             "body.user.name",
 		"Wrong email or password.":                   "Wrong email or password.",
-		"differed on body.a.client_secret.X, body.b": "differed on body.a.client_secret.[REDACTED], body.b",
-		"body.items[0].password.x.y":                 "body.items[0].password.[REDACTED]",
+		"password. Please retry":                     "password. Please retry",
+		"the password is wrong":                      "the password is wrong",
+		"mypassword.x":                               "mypassword.x",
 		"no registered match POST /api/v2/users":     "no registered match POST /api/v2/users",
-		"headers.Authorization.Bearer":               "headers.Authorization.[REDACTED]",
 		"":                                           "",
 	} {
 		assert.Equal(t, want, redactPathText(in), in)
