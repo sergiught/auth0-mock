@@ -260,6 +260,11 @@ func TestRouter_CORSInvalidOriginFailsStartup(t *testing.T) {
 
 func newTrafficRouter(t *testing.T, namespaceMax int, log *traffic.Log) http.Handler {
 	t.Helper()
+	return newTrafficRouterLimit(t, namespaceMax, log, 0)
+}
+
+func newTrafficRouterLimit(t *testing.T, namespaceMax int, log *traffic.Log, maxBody int64) http.Handler {
+	t.Helper()
 	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
 	require.NoError(t, err)
 	validator, err := spec.NewValidator(openapiSpec)
@@ -281,9 +286,25 @@ func newTrafficRouter(t *testing.T, namespaceMax int, log *traffic.Log) http.Han
 		DefaultAudience: "https://mock/api/v2/",
 		NamespaceMax:    namespaceMax,
 		Traffic:         log,
+
+		MaxRequestBodyBytes: maxBody,
 	})
 	require.NoError(t, err)
 	return h
+}
+
+func TestNew_TrafficKeepsBodyLimitOutsideRecorder(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(newTrafficRouterLimit(t, 0, traffic.New(10), 16))
+	defer srv.Close()
+
+	resp, err := http.Post(srv.URL+"/oauth/token", "application/x-www-form-urlencoded",
+		strings.NewReader("grant_type=client_credentials&client_id="+strings.Repeat("a", 100)))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.True(t, resp.Close, "an over-limit upload must close the connection")
 }
 
 func TestNew_TrafficRecordsAcrossNamespaces(t *testing.T) {

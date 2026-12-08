@@ -143,6 +143,10 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Traffic != nil && d.Traffic.Size() > 0 {
 		h = d.Traffic.Middleware(d.NamespaceMax > 0)(h)
+		// The recorder hides the real writer from the inner limit, so
+		// the limit also wraps it from outside to close the connection
+		// on an over-limit upload.
+		h = middleware.MaxBodyBytes(d.MaxRequestBodyBytes)(h)
 	}
 	return h, nil
 }

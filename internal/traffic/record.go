@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sergiught/auth0-mock/internal/matches"
@@ -231,6 +232,25 @@ func isText(mt string, body []byte, truncated bool) bool {
 	return false
 }
 
+// placeholderType returns the media type shown in a body placeholder: the
+// parsed type without parameters, or nothing when it still looks sensitive.
+func placeholderType(ct string) string {
+	mt, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		mt = ct
+		if i := strings.IndexFunc(mt, func(r rune) bool { return r == ';' || unicode.IsSpace(r) }); i >= 0 {
+			mt = mt[:i]
+		}
+	}
+
+	mt = strings.ToLower(strings.TrimSpace(mt))
+	if containsSensitive([]byte(mt)) {
+		return ""
+	}
+
+	return mt
+}
+
 func placeholder(total int64, mt string) json.RawMessage {
 	if mt == "" {
 		return jsonString(fmt.Sprintf("[%d bytes]", total))
@@ -320,11 +340,11 @@ func encodeRequestBody(contentType string, body []byte, total int64) (json.RawMe
 
 	mt := mediaType(contentType)
 	if total > MaxBody {
-		return jsonString(fmt.Sprintf("[%d bytes, %s, too large to record]", total, mt)), true
+		return jsonString(fmt.Sprintf("[%d bytes, %s, too large to record]", total, placeholderType(contentType))), true
 	}
 
 	if !isText(mt, body, false) {
-		return placeholder(total, mt), false
+		return placeholder(total, placeholderType(contentType)), false
 	}
 
 	if isForm(mt) {
@@ -367,7 +387,7 @@ func encodeResponseBody(contentType string, body []byte, total int64) (json.RawM
 	truncated := total > int64(len(body))
 
 	if !isText(mt, body, truncated) {
-		return placeholder(total, mt), false
+		return placeholder(total, placeholderType(contentType)), false
 	}
 
 	if isForm(mt) {

@@ -403,3 +403,25 @@ func TestMiddleware_WithheldBodySkipsSummaryAndRootNearMisses(t *testing.T) {
 	assert.NotContains(t, string(out), "QueryLeak")
 	assert.Contains(t, string(out), `"field":"body"`)
 }
+
+func TestMiddleware_PlaceholderShowsOnlyTheMediaType(t *testing.T) {
+	read := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(200)
+	}
+
+	for _, ct := range []string{"application/json password=topsecret", "application/octet-stream; password=topsecret"} {
+		for _, body := range []string{string([]byte{0, 1, 2, 3}), strings.Repeat("a", traffic.MaxBody+10)} {
+			l := traffic.New(10)
+			serve(l, false, read, "POST", "/x", strings.NewReader(body), map[string]string{"Content-Type": ct})
+
+			out, err := json.Marshal(l.List(0, 0)[0])
+			require.NoError(t, err)
+			assert.NotContains(t, string(out), "topsecret", ct)
+		}
+	}
+
+	l := traffic.New(10)
+	serve(l, false, read, "POST", "/x", strings.NewReader(string([]byte{0, 1, 2, 3})), map[string]string{"Content-Type": "application/octet-stream"})
+	assert.JSONEq(t, `"[4 bytes, application/octet-stream]"`, string(l.List(0, 0)[0].RequestBody))
+}
