@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 func newRouter(j *Journal) *chi.Mux {
@@ -319,4 +320,17 @@ func TestRedactStoredBodyOnlyFiltersJSON(t *testing.T) {
 			assert.Equal(t, tc.want, string(RedactStoredBody([]byte(tc.body))))
 		})
 	}
+}
+
+func TestMark_AlsoWritesTrafficOutcome(t *testing.T) {
+	l := traffic.New(10)
+	h := l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkStored(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+	do(h, "GET", "/api/v2/users", nil, nil)
+
+	es := l.List(0, 0)
+	require.Len(t, es, 1)
+	assert.Equal(t, "stored", es[0].Outcome)
 }

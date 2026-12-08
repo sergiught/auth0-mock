@@ -30,6 +30,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/server"
 	"github.com/sergiught/auth0-mock/internal/spec"
 	"github.com/sergiught/auth0-mock/internal/tlscert"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 	"github.com/sergiught/auth0-mock/internal/version"
 )
 
@@ -110,6 +111,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	trafficLog := traffic.New(cfg.TrafficLogSize)
+
 	handler, err := router.New(router.Deps{
 		Log:                          log,
 		Store:                        store,
@@ -139,6 +142,7 @@ func run() error {
 		Debug:                        cfg.Debug,
 		EventsReplayBuffer:           cfg.EventsReplayBuffer,
 		Journal:                      journal.New(cfg.RequestJournalSize),
+		Traffic:                      trafficLog,
 		EventsReconnectHint:          cfg.EventsReconnectHint,
 		Seed:                         seedMgr,
 	})
@@ -170,6 +174,8 @@ func run() error {
 		log.Info().Str("addr", cfg.HTTPSAddress).Msg("https listener")
 	}
 
+	closeOnShutdown(servers, trafficLog)
+
 	orc := server.NewOrchestrator(servers...).WithShutdownTimeout(cfg.ShutdownTimeout)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -190,6 +196,14 @@ func loadSeed(path string, v *spec.Validator, st seed.Stores, log zerolog.Logger
 		return nil, nil
 	}
 	return seed.NewManager(path, v, st, log)
+}
+
+// closeOnShutdown ends open traffic streams whenever any server starts
+// shutting down, since Shutdown does not cancel request contexts.
+func closeOnShutdown(servers []server.Server, log *traffic.Log) {
+	for _, srv := range servers {
+		srv.RegisterOnShutdown(log.Close)
+	}
 }
 
 // watchSeed reloads the seed file in the background until ctx ends.

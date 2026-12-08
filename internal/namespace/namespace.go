@@ -188,6 +188,15 @@ func resolve(r *http.Request) (id, path, rawPath string, viaPrefix bool, msg str
 	return pid, "/" + tail, rawPath, true, ""
 }
 
+// Resolve returns the namespace id and the path with any "/ns/<id>" prefix
+// removed for r. The result is not ok when the request names an invalid or
+// conflicting namespace, which the dispatcher rejects.
+func Resolve(r *http.Request) (id, path string, ok bool) {
+	id, path, _, _, msg := resolve(r)
+
+	return id, path, msg == ""
+}
+
 // unprefixedRaw strips the "/ns/<pid>" segments from the escaped path, which
 // may spell them percent-encoded. It reports false when the prefix itself
 // contains an encoded slash, so the escaped suffix cannot be recovered.

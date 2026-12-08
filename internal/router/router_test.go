@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/router"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 // TestNew_DefaultsClaimMappings pins the off-by-default safety net: a
@@ -255,4 +256,86 @@ func TestRouter_CORSInvalidOriginFailsStartup(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "https://a.*.com")
+}
+
+func newTrafficRouter(t *testing.T, namespaceMax int, log *traffic.Log) http.Handler {
+	t.Helper()
+	return newTrafficRouterLimit(t, namespaceMax, log, 0)
+}
+
+func newTrafficRouterLimit(t *testing.T, namespaceMax int, log *traffic.Log, maxBody int64) http.Handler {
+	t.Helper()
+	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
+	require.NoError(t, err)
+	validator, err := spec.NewValidator(openapiSpec)
+	require.NoError(t, err)
+	ks, err := jwks.NewKeySet(jwks.Config{
+		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
+	})
+	require.NoError(t, err)
+
+	h, err := router.New(router.Deps{
+		Log:             zerolog.Nop(),
+		Store:           matches.NewStore(),
+		Claims:          claims.NewStore(),
+		Permissions:     permissions.NewStore(),
+		Keys:            ks,
+		Spec:            openapiSpec,
+		Validator:       validator,
+		Issuer:          "https://mock/",
+		DefaultAudience: "https://mock/api/v2/",
+		NamespaceMax:    namespaceMax,
+		Traffic:         log,
+
+		MaxRequestBodyBytes: maxBody,
+	})
+	require.NoError(t, err)
+	return h
+}
+
+func TestNew_TrafficKeepsBodyLimitOutsideRecorder(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(newTrafficRouterLimit(t, 0, traffic.New(10), 16))
+	defer srv.Close()
+
+	resp, err := http.Post(srv.URL+"/oauth/token", "application/x-www-form-urlencoded",
+		strings.NewReader("grant_type=client_credentials&client_id="+strings.Repeat("a", 100)))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.True(t, resp.Close, "an over-limit upload must close the connection")
+}
+
+func TestNew_TrafficRecordsAcrossNamespaces(t *testing.T) {
+	t.Parallel()
+	h := newTrafficRouter(t, 4, traffic.New(10))
+
+	for _, path := range []string{"/oauth/token", "/ns/a/oauth/token"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("grant_type=client_credentials&client_id=c&client_secret=s"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ns/a/admin0/traffic", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Equal(t, 2, strings.Count(body, `"path":"/oauth/token"`), body)
+	assert.Contains(t, body, `"namespace":"a"`)
+	assert.Equal(t, 2, strings.Count(body, `"seq"`), body)
+}
+
+func TestNew_TrafficOffInstallsNoMiddleware(t *testing.T) {
+	t.Parallel()
+	h := newTrafficRouter(t, 0, traffic.New(0))
+
+	req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader("grant_type=client_credentials"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin0/traffic", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"size":0,"entries":[]}`, w.Body.String())
 }

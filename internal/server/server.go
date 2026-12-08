@@ -15,6 +15,8 @@ type Server interface {
 	ListenAndServe() error
 	Shutdown(ctx context.Context) error
 	IsExpectedStopErr(err error) bool
+	// RegisterOnShutdown runs f in its own goroutine when Shutdown starts.
+	RegisterOnShutdown(f func())
 }
 
 // Timeouts is the parameter object for the four http.Server timeouts the mock
@@ -68,3 +70,5 @@ func (s *stdServer) ListenAndServe() error {
 func (s *stdServer) Shutdown(ctx context.Context) error { return s.srv.Shutdown(ctx) }
 
 func (s *stdServer) IsExpectedStopErr(err error) bool { return errors.Is(err, http.ErrServerClosed) }
+
+func (s *stdServer) RegisterOnShutdown(f func()) { s.srv.RegisterOnShutdown(f) }

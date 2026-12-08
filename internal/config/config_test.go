@@ -277,3 +277,18 @@ func TestLoad_NamespaceMax(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "NAMESPACE_MAX")
 }
+
+func TestLoad_TrafficLogSize_DefaultsTo1000(t *testing.T) {
+	clearEnv(t)
+	spec, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 1000, spec.TrafficLogSize)
+}
+
+func TestLoad_TrafficLogSize_HonoursOverride(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("TRAFFIC_LOG_SIZE", "25")
+	spec, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 25, spec.TrafficLogSize)
+}

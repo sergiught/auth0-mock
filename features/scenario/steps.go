@@ -442,6 +442,22 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	// Traffic entries are added when a handler returns, so a client can read
+	// the log before an earlier request has been recorded. Poll instead.
+	sc.Step(`^the traffic log eventually has JSON path "((?:[^"\\]|\\.)+)" equal to "([^"]*)"$`, func(path, want string) error {
+		path = strings.ReplaceAll(path, `\"`, `"`)
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			c.Do("GET", "/admin0/traffic", "", false)
+			if got := gjson.GetBytes(c.LastBody, path).String(); got == want {
+				return nil
+			} else if time.Now().After(deadline) {
+				return fmt.Errorf("traffic JSON path %s: got %q, want %q (body=%s)", path, got, want, string(c.LastBody))
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	})
+
 	sc.Step(`^I save the response JSON path "([^"]+)" as "([^"]+)"$`, func(path, name string) error {
 		got := gjson.GetBytes(c.LastBody, path)
 		if !got.Exists() {

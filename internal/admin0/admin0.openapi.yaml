@@ -52,6 +52,15 @@ tags:
       actually sent, and see why a call missed every stub. None require
       authentication. `DELETE /admin0/expectations` leaves the journal
       alone; `POST /admin0/reset` clears it.
+  - name: Traffic
+    description: |
+      Traffic log. Records every HTTP request the mock serves, with its
+      response (bounded ring, `TRAFFIC_LOG_SIZE`, default 1000; `<= 0`
+      disables recording), for the web UI. Request-side secrets are
+      redacted. `GET`/`HEAD` on `/admin0/*`, the traffic endpoints
+      themselves, and the UI and docs paths are not recorded. None require
+      authentication. `POST /admin0/reset` does not clear the log; use
+      `DELETE /admin0/traffic`.
   - name: Clock
     description: |
       Runtime clock control. Lets tests freeze the mock's perception of
@@ -293,6 +302,49 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JournalEntries" }
+  /admin0/traffic:
+    get:
+      tags: [Traffic]
+      summary: List recorded traffic, oldest first.
+      parameters:
+        - { name: since, in: query, required: false, description: Only entries with a higher seq., schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, description: Keep only the newest N entries., schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Recorded traffic (an empty list when none, or when recording is off).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrafficList" }
+        "400":
+          description: since or limit is not a non-negative integer.
+    delete:
+      tags: [Traffic]
+      summary: Clear the traffic log.
+      responses:
+        "204": { description: Traffic log cleared. }
+  /admin0/traffic/stream:
+    get:
+      tags: [Traffic]
+      summary: Stream traffic entries as server-sent events.
+      description: |
+        Each frame is `id: <boot>-<seq>` (boot is a random id of the running
+        mock), `event: entry` and a one-line JSON `data:` entry. A `: ping` comment is sent every 15 seconds. With a
+        `Last-Event-ID` header (or `?since=`) the buffered entries after
+        that seq are replayed first (an id from another boot, such as after a
+        mock restart, replays everything); without either, only new entries are
+        sent. A subscriber that falls too far behind is disconnected and
+        should reconnect with `Last-Event-ID`.
+      parameters:
+        - { name: since, in: query, required: false, description: Replay entries with a higher seq., schema: { type: integer, minimum: 0 } }
+        - { name: Last-Event-ID, in: header, required: false, description: "A frame id (`<boot>-<seq>`) or a plain seq. An id from another boot (a mock restart) replays everything.", schema: { type: string } }
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/TrafficEntry" }
+        "400":
+          description: Malformed query, repeated since, or a since or Last-Event-ID that is not valid.
   /admin0/claims:
     get:
       tags: [Claims]
@@ -898,6 +950,46 @@ components:
           additionalProperties: { type: string }
         error: { type: string }
         error_description: { type: string }
+    TrafficList:
+      type: object
+      required: [size, entries]
+      properties:
+        size: { type: integer, description: The log capacity (0 when recording is off). }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/TrafficEntry" }
+    TrafficEntry:
+      type: object
+      description: One recorded HTTP request and its response.
+      required: [seq, time, durationMs, namespace, kind, method, path, status, requestHeaders, responseHeaders]
+      properties:
+        seq: { type: integer }
+        time: { type: string, format: date-time }
+        durationMs: { type: number }
+        namespace: { type: string }
+        kind: { type: string, enum: [auth, mgmt, admin, other] }
+        method: { type: string }
+        path: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: array, items: { type: string } }
+        status: { type: integer }
+        streaming: { type: boolean }
+        requestHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        requestBody: { description: "Request body (JSON when it parses, otherwise a string). Sensitive fields are redacted." }
+        requestBodyTruncated: { type: boolean }
+        responseHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
+        responseBody: { description: "Response body, first 16 KB at most." }
+        responseBodyTruncated: { type: boolean }
+        outcome: { type: string, description: "Management API only: matched, stored, no_match or rejected." }
+        expectationId: { type: string }
+        nearMisses: { type: array, items: { $ref: "#/components/schemas/JournalNearMiss" } }
+        grantType: { type: string }
+        clientId: { type: string }
+        error: { type: string }
+        errorDescription: { type: string }
+        label: { type: string }
+        tokenClaims: { type: object, additionalProperties: { type: object, additionalProperties: true } }
     JournalEntries:
       type: object
       required: [entries]

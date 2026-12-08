@@ -296,3 +296,35 @@ func TestDispatcher_HealthShared(t *testing.T) {
 	assert.Equal(t, "default", f.echo(t, "/readyz", "q").ID)
 	assert.Zero(t, f.builds.Load())
 }
+
+func TestResolve(t *testing.T) {
+	req := func(path, header string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		if header != "" {
+			r.Header.Set(namespace.Header, header)
+		}
+
+		return r
+	}
+
+	id, path, ok := namespace.Resolve(req("/ns/b/oauth/token", ""))
+	assert.True(t, ok)
+	assert.Equal(t, "b", id)
+	assert.Equal(t, "/oauth/token", path)
+
+	id, path, ok = namespace.Resolve(req("/x", "a"))
+	assert.True(t, ok)
+	assert.Equal(t, "a", id)
+	assert.Equal(t, "/x", path)
+
+	id, path, ok = namespace.Resolve(req("/x", ""))
+	assert.True(t, ok)
+	assert.Empty(t, id)
+	assert.Equal(t, "/x", path)
+
+	_, _, ok = namespace.Resolve(req("/ns/bad!/x", ""))
+	assert.False(t, ok)
+
+	_, _, ok = namespace.Resolve(req("/ns/a/x", "b"))
+	assert.False(t, ok)
+}

@@ -38,6 +38,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/server"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 // Context is the per-scenario state passed to step definitions.
@@ -313,6 +314,8 @@ func (c *Context) boot(o bootOptions) error {
 			return err
 		}
 	}
+	trafficLog := traffic.New(100)
+
 	handler, err := router.New(router.Deps{
 		Log:                  zerolog.Nop(),
 		Store:                store,
@@ -338,6 +341,7 @@ func (c *Context) boot(o bootOptions) error {
 		CORSAllowedOrigins:   []string{"http://app.test", "https://*.example.test"},
 		EventsReplayBuffer:   50, // small but functional in scenario tests
 		Journal:              journal.New(100),
+		Traffic:              trafficLog,
 		Seed:                 seedMgr,
 		NamespaceMax:         4, // small so a cap scenario is cheap
 	})
@@ -345,6 +349,7 @@ func (c *Context) boot(o bootOptions) error {
 		t.Fatalf("router: %v", err)
 	}
 	srv := server.NewHTTP(addr, handler, server.Timeouts{ReadHeader: time.Second, Write: 5 * time.Second, Idle: 30 * time.Second})
+	srv.RegisterOnShutdown(trafficLog.Close) // open traffic streams must not stall teardown
 	orc := server.NewOrchestrator(srv)
 
 	ctx, cancel := context.WithCancel(context.Background())

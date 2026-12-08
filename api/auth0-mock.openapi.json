@@ -76637,6 +76637,151 @@
         ],
         "type": "object"
       },
+      "TrafficEntry": {
+        "description": "One recorded HTTP request and its response.",
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorDescription": {
+            "type": "string"
+          },
+          "expectationId": {
+            "type": "string"
+          },
+          "grantType": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "auth",
+              "mgmt",
+              "admin",
+              "other"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "nearMisses": {
+            "items": {
+              "$ref": "#/components/schemas/JournalNearMiss"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "description": "Management API only: matched, stored, no_match or rejected.",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "requestBody": {
+            "description": "Request body (JSON when it parses, otherwise a string). Sensitive fields are redacted."
+          },
+          "requestBodyTruncated": {
+            "type": "boolean"
+          },
+          "requestHeaders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "responseBody": {
+            "description": "Response body, first 16 KB at most."
+          },
+          "responseBodyTruncated": {
+            "type": "boolean"
+          },
+          "responseHeaders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "streaming": {
+            "type": "boolean"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tokenClaims": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "seq",
+          "time",
+          "durationMs",
+          "namespace",
+          "kind",
+          "method",
+          "path",
+          "status",
+          "requestHeaders",
+          "responseHeaders"
+        ],
+        "type": "object"
+      },
+      "TrafficList": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TrafficEntry"
+            },
+            "type": "array"
+          },
+          "size": {
+            "description": "The log capacity (0 when recording is off).",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "entries"
+        ],
+        "type": "object"
+      },
       "TwilioProviderConfiguration": {
         "additionalProperties": false,
         "properties": {
@@ -85638,6 +85783,103 @@
         "summary": "Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, events, journal).",
         "tags": [
           "Expectations"
+        ]
+      }
+    },
+    "/admin0/traffic": {
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Traffic log cleared."
+          }
+        },
+        "summary": "Clear the traffic log.",
+        "tags": [
+          "Traffic"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "description": "Only entries with a higher seq.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keep only the newest N entries.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficList"
+                }
+              }
+            },
+            "description": "Recorded traffic (an empty list when none, or when recording is off)."
+          },
+          "400": {
+            "description": "since or limit is not a non-negative integer."
+          }
+        },
+        "summary": "List recorded traffic, oldest first.",
+        "tags": [
+          "Traffic"
+        ]
+      }
+    },
+    "/admin0/traffic/stream": {
+      "get": {
+        "description": "Each frame is `id: \u003cboot\u003e-\u003cseq\u003e` (boot is a random id of the running\nmock), `event: entry` and a one-line JSON `data:` entry. A `: ping` comment is sent every 15 seconds. With a\n`Last-Event-ID` header (or `?since=`) the buffered entries after\nthat seq are replayed first (an id from another boot, such as after a\nmock restart, replays everything); without either, only new entries are\nsent. A subscriber that falls too far behind is disconnected and\nshould reconnect with `Last-Event-ID`.\n",
+        "parameters": [
+          {
+            "description": "Replay entries with a higher seq.",
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A frame id (`\u003cboot\u003e-\u003cseq\u003e`) or a plain seq. An id from another boot (a mock restart) replays everything.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficEntry"
+                }
+              }
+            },
+            "description": "Event stream."
+          },
+          "400": {
+            "description": "Malformed query, repeated since, or a since or Last-Event-ID that is not valid."
+          }
+        },
+        "summary": "Stream traffic entries as server-sent events.",
+        "tags": [
+          "Traffic"
         ]
       }
     },
@@ -116981,6 +117223,10 @@
       "name": "Journal"
     },
     {
+      "description": "Traffic log. Records every HTTP request the mock serves, with its\nresponse (bounded ring, `TRAFFIC_LOG_SIZE`, default 1000; `\u003c= 0`\ndisables recording), for the web UI. Request-side secrets are\nredacted. `GET`/`HEAD` on `/admin0/*`, the traffic endpoints\nthemselves, and the UI and docs paths are not recorded. None require\nauthentication. `POST /admin0/reset` does not clear the log; use\n`DELETE /admin0/traffic`.\n",
+      "name": "Traffic"
+    },
+    {
       "description": "Runtime clock control. Lets tests freeze the mock's perception of\ntime, set an offset against wall-clock, or advance step-by-step\nthrough time — so token expiry, code TTLs, and refresh windows can\nbe exercised deterministically without sleeps. The same clock\ndrives JWT iat/exp on mint and the bearer middleware's expiry\ncheck on validate.\n",
       "name": "Clock"
     },
@@ -117052,6 +117298,7 @@
         "Tenants",
         "Tickets",
         "Token Exchange Profiles",
+        "Traffic",
         "User Attribute Profiles",
         "User Blocks",
         "Users",

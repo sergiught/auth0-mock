@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
 const apiPrefix = "/api/v2/"
@@ -62,6 +63,8 @@ func MarkMatched(ctx context.Context, expectationID string) {
 		s.outcome, s.expectationID = OutcomeMatched, expectationID
 		s.mu.Unlock()
 	}
+
+	traffic.MarkOutcome(ctx, string(OutcomeMatched), expectationID, nil)
 }
 
 // MarkStored records that the in-memory Management API store served the
@@ -75,6 +78,8 @@ func MarkStored(ctx context.Context) {
 		s.outcome, s.stored = OutcomeStored, true
 		s.mu.Unlock()
 	}
+
+	traffic.MarkOutcome(ctx, string(OutcomeStored), "", nil)
 }
 
 // MarkNoMatch records that no stub matched, with the closest candidates. It
@@ -85,6 +90,8 @@ func MarkNoMatch(ctx context.Context, nearMisses []matches.NearMiss) {
 		s.outcome, s.nearMisses = OutcomeNoMatch, nearMisses
 		s.mu.Unlock()
 	}
+
+	traffic.MarkOutcome(ctx, string(OutcomeNoMatch), "", nearMisses)
 }
 
 // errReader returns the already-read bytes and then the original read error,
