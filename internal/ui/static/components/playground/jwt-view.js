@@ -31,7 +31,7 @@ function Signature({ token, ns }) {
     return () => { gone = true; };
   }, [token, ns]);
   if (!res) return html`<span class="sig-badge muted">Checking signature…</span>`;
-  if (res.reason === NOT_CHECKED) return html`<span class="sig-badge muted">Signature not checked: ${res.reason}</span>`;
+  if (res.reason === NOT_CHECKED) return html`<span class="sig-badge muted">Signature not checked (needs https or localhost)</span>`;
   return res.valid
     ? html`<span class="sig-badge ok">✓ signature valid (kid ${res.kid})</span>`
     : html`<span class="sig-badge err">✗ Not signed by this mock: ${res.reason}</span>`;
