@@ -115,7 +115,7 @@ chi uses `{id}` natively (same as OpenAPI), so we pass `op.Template` straight to
 
 ## OpenAPI export
 
-The mock publishes one merged OpenAPI 3.1 document describing every HTTP surface it exposes — served at `GET /openapi.json` and `GET /openapi.yaml`, and rendered as an interactive reference at `GET /docs`. All three are unauthenticated (`router.MountOpenAPI`).
+The mock publishes one merged OpenAPI 3.1 document describing every HTTP surface it exposes — served at `GET /openapi.json` and `GET /openapi.yaml`, and rendered as an interactive reference in the web UI at `/ui/` (`GET /docs` redirects there). All of these are unauthenticated (`router.MountOpenAPI`).
 
 ### The bundler
 
@@ -136,7 +136,7 @@ The output, `api/auth0-mock.openapi.json`, is committed, `//go:embed`ed as `api.
 
 ### Serving it
 
-`/openapi.json` writes the embedded bytes directly. `/openapi.yaml` converts once, lazily, and caches the result. `/docs` is a small static HTML page that loads [Scalar](https://github.com/scalar/scalar) — pinned to an exact version and SRI-guarded — and points it at `/openapi.json`; on load it mints a `client_credentials` token and preloads it into Scalar's auth so the "Try it" panel works against the same instance with no manual setup.
+`/openapi.json` writes the embedded bytes directly. `/openapi.yaml` converts once, lazily, and caches the result. The web UI (`internal/ui`) is embedded static files; its API reference tab loads [Scalar](https://github.com/scalar/scalar) — pinned to an exact version and SRI-guarded — and points it at `/openapi.json`; on load it mints a `client_credentials` token and preloads it into Scalar's auth so the "Try it" panel works against the same instance with no manual setup.
 
 ## State stores (all in-memory)
 

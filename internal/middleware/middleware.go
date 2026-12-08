@@ -197,7 +197,7 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 				return
 			}
 			// Skip static-asset paths entirely so a single browser
-			// load of /docs doesn't flood the tail with HTML+CSS+font
+			// load of /ui doesn't flood the tail with HTML+CSS+font
 			// bodies and drown the actual SDK trace.
 			if isNoisyDumpPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
@@ -286,7 +286,7 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 
 // isNoisyDumpPath returns true for endpoints whose request/response is
 // pure plumbing noise in a DEBUG dump — health probes that a poller
-// hits every second, and the static-asset trees behind /docs and the
+// hits every second, and the static-asset trees behind /ui, /docs and the
 // OpenAPI exports. Skipping these whole-cloth means a forgotten
 // /healthz poller can't drown the trace you actually wanted.
 func isNoisyDumpPath(path string) bool {
@@ -294,7 +294,7 @@ func isNoisyDumpPath(path string) bool {
 	case "/healthz", "/readyz", "/openapi.json", "/openapi.yaml":
 		return true
 	}
-	return strings.HasPrefix(path, "/docs")
+	return strings.HasPrefix(path, "/docs") || strings.HasPrefix(path, "/ui")
 }
 
 // isNoisyDumpContentType returns true for response content types that

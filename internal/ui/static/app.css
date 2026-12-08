@@ -1,0 +1,5 @@
+@font-face { font-family: "Geist"; src: url("/ui/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/ui/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+html { background: #07070c; color: #eee; font-family: "Geist", system-ui, sans-serif; }
+html.light-mode { background: #f7f7fb; color: #111; }
+.wordmark { background: linear-gradient(90deg, #c4b5ff, #67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }

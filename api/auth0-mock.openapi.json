@@ -116058,20 +116058,20 @@
     },
     "/docs": {
       "get": {
-        "description": "Returns a single-page HTML reference that loads `/openapi.json` at\nruntime and renders docs plus a \"Try it out\" panel. The spec's\n`servers[0].url` already points at this mock, so requests issued from\nthe panel hit the same instance that served the page.\n",
+        "description": "Redirects to `/ui/#/api`, the API reference tab of the web UI. The\nbare `/` path redirects to `/ui/`.\n",
         "responses": {
-          "200": {
-            "content": {
-              "text/html": {
+          "302": {
+            "description": "Redirect to `/ui/#/api`.",
+            "headers": {
+              "Location": {
                 "schema": {
                   "type": "string"
                 }
               }
-            },
-            "description": "HTML reference page."
+            }
           }
         },
-        "summary": "Interactive API reference rendered by Scalar.",
+        "summary": "Redirect to the API reference tab of the web UI.",
         "tags": [
           "Service"
         ]

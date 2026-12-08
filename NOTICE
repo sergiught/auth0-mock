@@ -26,11 +26,11 @@ affiliated with, endorsed by, or sponsored by Auth0 or Okta, Inc.
 Bundled fonts
 -------------
 
-The Scalar-rendered /docs page is served with the Geist and Geist Mono
+The web UI at /ui/, including its Scalar-rendered API reference, is served with the Geist and Geist Mono
 variable fonts, vendored into the binary via go:embed at:
 
-  internal/router/docs/fonts/Geist-Variable.woff2
-  internal/router/docs/fonts/GeistMono-Variable.woff2
+  internal/ui/static/fonts/Geist-Variable.woff2
+  internal/ui/static/fonts/GeistMono-Variable.woff2
 
 Both are released under the SIL Open Font License 1.1:
 

@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sergiught/auth0-mock/api"
+	"github.com/sergiught/auth0-mock/internal/ui"
 )
 
 // openapiYAML converts the embedded spec to YAML once, lazily, and caches the
@@ -27,12 +28,12 @@ var openapiYAML = sync.OnceValues(func() ([]byte, error) {
 })
 
 // MountOpenAPI registers `GET /openapi.json`, `GET /openapi.yaml`, and the
-// `/docs` API reference page (with its static assets) on r. All endpoints are
-// unauthenticated.
+// web app at `/ui/` (plus the redirects from `/` and `/docs`) on r. All
+// endpoints are unauthenticated.
 func MountOpenAPI(r chi.Router) error {
 	r.Method(http.MethodGet, "/openapi.json", http.HandlerFunc(serveOpenAPIJSON))
 	r.Method(http.MethodGet, "/openapi.yaml", http.HandlerFunc(serveOpenAPIYAML))
-	mountDocs(r)
+	ui.Mount(r)
 	return nil
 }
 
