@@ -9,7 +9,7 @@ export async function verifyJwt(token, jwks) {
   const parts = String(token || '').trim().split('.');
   let header;
   try {
-    if (parts.length !== 3 || parts.some((p) => !p)) throw new Error('shape');
+    if (parts.length !== 3 || !parts[0] || !parts[1]) throw new Error('shape');
     header = parse(parts[0]);
     parse(parts[1]);
     if (!header || typeof header !== 'object') throw new Error('shape');
@@ -21,8 +21,10 @@ export async function verifyJwt(token, jwks) {
   if (alg === 'none') return out('alg none');
   if (alg !== 'RS256') return out(`unsupported alg ${alg}`);
   if (!kid) return out('no kid');
-  const jwk = (jwks?.keys || []).find((k) => k.kid === kid);
+  const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
+  const jwk = keys.find((k) => k?.kid === kid);
   if (!jwk) return out('unknown kid');
+  if (!parts[2]) return out('bad signature');
   try {
     const key = await globalThis.crypto.subtle.importKey(
       'jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'],

@@ -52,3 +52,18 @@ test('not a JWT never throws', async () => {
     assert.equal(r.reason, 'not a JWT');
   }
 });
+
+test('real unsigned alg:none token with trailing dot', async () => {
+  const r = await verifyJwt(`${b64({ alg: 'none' })}.${b64({ sub: 'u' })}.`, { keys: [] });
+  assert.equal(r.valid, false);
+  assert.equal(r.reason, 'alg none');
+});
+
+test('bad jwks shapes give unknown kid without throwing', async () => {
+  const { token } = await setup();
+  for (const jwks of [null, undefined, { keys: {} }, { keys: [null] }]) {
+    const r = await verifyJwt(token, jwks);
+    assert.equal(r.valid, false);
+    assert.equal(r.reason, 'unknown kid');
+  }
+});
