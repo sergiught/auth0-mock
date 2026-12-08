@@ -1,0 +1,135 @@
+import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } from '/ui/vendor/preact-htm.js';
+import { App } from '/ui/lib/context.js';
+import { matchesFilter, mergeEntries, isReset } from '/ui/lib/feed.js';
+import { loadFilters, saveFilters } from '/ui/lib/live.js';
+import { Dialog } from '/ui/components/dialog.js';
+import { Toolbar } from './toolbar.js';
+import { Feed } from './feed.js';
+
+const FRESH_MAX = 30;
+
+function pulseWordmark() {
+  const el = document.querySelector('.wordmark');
+  if (!el) return;
+  el.classList.remove('pulse');
+  void el.offsetWidth;
+  el.classList.add('pulse');
+}
+
+function EmptyState() {
+  const { toast } = useContext(App);
+  const cmd = `curl -X POST ${location.origin}/oauth/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=my-app \\\n  -d client_secret=secret`;
+  const copy = () => {
+    const done = () => toast('Copied');
+    const fail = () => toast('Copy failed, select the text instead');
+    if (navigator.clipboard) navigator.clipboard.writeText(cmd).then(done, fail); else fail();
+  };
+  return html`<div class="card glass empty">
+    <h1 class="card-title">Waiting for traffic</h1>
+    <p class="muted">Send any request to the mock and it shows up here live. Try a token:</p>
+    <pre class="curl">${cmd}</pre>
+    <button type="button" class="btn" onClick=${copy}>Copy curl</button>
+  </div>`;
+}
+
+export function LiveTab() {
+  const { namespace, toast } = useContext(App);
+  const [cap, setCap] = useState(null); // null while loading, 0 when recording is off
+  const [entries, setEntries] = useState([]);
+  const [fresh, setFresh] = useState(new Set());
+  const [connected, setConnected] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [filters, setFiltersState] = useState(() => loadFilters(localStorage));
+  const [confirmClear, setConfirmClear] = useState(false);
+  const buffer = useRef([]);
+  const pausedRef = useRef(false);
+  const raf = useRef(0);
+  const capRef = useRef(0);
+
+  const setFilters = useCallback((f) => { saveFilters(localStorage, f); setFiltersState(f); }, []);
+
+  const flush = useCallback(() => {
+    raf.current = 0;
+    const batch = buffer.current;
+    if (!batch.length) return;
+    buffer.current = [];
+    setPending(0);
+    setEntries((list) => mergeEntries(list, batch, capRef.current));
+    setFresh(batch.length <= FRESH_MAX ? new Set(batch.map((e) => e.seq)) : new Set());
+    pulseWordmark();
+  }, []);
+  useEffect(() => {
+    let es;
+    let gone = false;
+    fetch('/admin0/traffic?limit=1').then((r) => r.json()).then((body) => {
+      if (gone) return;
+      capRef.current = body.size;
+      setCap(body.size);
+      if (!body.size) return;
+      es = new EventSource('/admin0/traffic/stream?since=0');
+      es.onopen = () => setConnected(true);
+      es.onerror = () => setConnected(es.readyState === EventSource.OPEN);
+      es.addEventListener('entry', (ev) => {
+        buffer.current.push(JSON.parse(ev.data));
+        if (pausedRef.current) setPending(buffer.current.length);
+        else if (!raf.current) raf.current = requestAnimationFrame(flush);
+      });
+    }).catch(() => { if (!gone) setCap(0); });
+    return () => {
+      gone = true;
+      if (es) es.close();
+      if (raf.current) cancelAnimationFrame(raf.current);
+    };
+  }, [flush]);
+
+  const togglePause = () => {
+    const next = !paused;
+    pausedRef.current = next;
+    setPaused(next);
+    if (!next) flush();
+  };
+
+  const clear = async () => {
+    setConfirmClear(false);
+    try {
+      const resp = await fetch('/admin0/traffic', { method: 'DELETE' });
+      if (!resp.ok) throw new Error(String(resp.status));
+      buffer.current = [];
+      setPending(0);
+      setEntries([]);
+      setSelected(null);
+    } catch (e) {
+      toast('Could not clear the log: ' + e.message);
+    }
+  };
+
+  const rows = useMemo(() => entries.filter((e) => isReset(e) || matchesFilter(e, { ...filters, namespace })), [entries, filters, namespace]);
+
+  if (cap === null) return html`<section class="live"></section>`;
+  if (cap === 0) {
+    return html`<section class="page"><div class="card glass center">
+      <h1 class="card-title">Recording is off</h1>
+      <p class="muted">Recording is off (TRAFFIC_LOG_SIZE=0). Set TRAFFIC_LOG_SIZE to a positive number and restart the mock to see requests here.</p>
+    </div></section>`;
+  }
+
+  const selectedEntry = entries.find((e) => e.seq === selected) || null;
+  const total = entries.filter((e) => !isReset(e)).length;
+  return html`<section class="live">
+    <div class="live-feed glass">
+      <${Toolbar} filters=${filters} setFilters=${setFilters} paused=${paused} pending=${pending} onTogglePause=${togglePause} onClear=${() => setConfirmClear(true)} connected=${connected} canClear=${entries.length > 0} />
+      ${total === 0 && !paused ? html`<${EmptyState} />` : rows.length === 0
+        ? html`<p class="muted center pad">No requests match the filters.</p>`
+        : html`<${Feed} rows=${rows} selected=${selected} fresh=${fresh} showNamespace=${namespace === '*'} onSelect=${setSelected} />`}
+    </div>
+    <div class="live-detail glass" data-selected=${selectedEntry ? selectedEntry.seq : ''}>
+      ${selectedEntry ? null : html`<p class="muted center pad">Select a request to inspect it.</p>`}
+    </div>
+    <aside class="live-rail"></aside>
+    ${confirmClear ? html`<${Dialog} title="Clear the traffic log?" onClose=${() => setConfirmClear(false)}
+      actions=${html`<button type="button" class="btn2" onClick=${() => setConfirmClear(false)}>Cancel</button><button type="button" class="btn" onClick=${clear}>Clear</button>`}>
+      <p class="muted">This removes every recorded request for all namespaces.</p><//>` : null}
+  </section>`;
+}

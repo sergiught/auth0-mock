@@ -5,6 +5,7 @@ import { adminFetch } from '/ui/lib/api.js';
 import { Header } from '/ui/components/header.js';
 import { ApiTab } from '/ui/components/api-tab.js';
 import { PlaygroundTab } from '/ui/components/playground-tab.js';
+import { LiveTab } from '/ui/components/live/live-tab.js';
 import { ToastHost, toast } from '/ui/components/toast.js';
 
 const THEME_KEY = 'auth0-mock-ui-theme';
@@ -22,11 +23,6 @@ function applyTheme(theme) {
     el.classList.toggle('dark-mode', theme === 'dark');
     el.classList.toggle('light-mode', theme !== 'dark');
   }
-}
-
-// Replaced by the Live tab in a later change.
-function LivePlaceholder() {
-  return html`<section class="page"><div class="glass card center"><h1 class="card-title">Live</h1></div></section>`;
 }
 
 function Root() {
@@ -76,8 +72,8 @@ function Root() {
   return html`<${App.Provider} value=${ctx}>
     <div class="glow" aria-hidden="true"></div>
     <${Header} route=${route} />
-    <main class="main">
-      ${route === 'live' ? html`<${LivePlaceholder} />` : null}
+    <main class=${'main' + (route === 'live' ? ' fixed' : '')}>
+      ${route === 'live' ? html`<${LiveTab} />` : null}
       ${route === 'playground' ? html`<${PlaygroundTab} />` : null}
       ${visitedApi ? html`<${ApiTab} theme=${theme} hidden=${route !== 'api'} />` : null}
     </main>
