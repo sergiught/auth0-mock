@@ -1,10 +1,44 @@
-import { html } from '/ui/vendor/preact-htm.js';
+import { html, useState, useEffect, useContext } from '/ui/vendor/preact-htm.js';
+import { App } from '/ui/lib/context.js';
+import { SECTIONS, sectionFromHash } from '/ui/lib/playground.js';
+import { safeStorage } from '/ui/lib/storage.js';
+import { SectionNav } from './playground/section-nav.js';
+import { usePlaygroundData } from './playground/use-playground-data.js';
+import { TokenSection } from './playground/token-section.js';
+import { DecodeSection } from './playground/decode-section.js';
+import { ExchangeSection } from './playground/exchange-section.js';
+
+export const SECTION_KEY = 'auth0-mock-ui-playground-section';
+
+function currentSection(hash) {
+  if (/^#\/playground\/?$/.test(hash || '')) {
+    const saved = safeStorage.getItem(SECTION_KEY);
+    return SECTIONS.some((s) => s.id === saved) ? saved : 'token';
+  }
+  return sectionFromHash(hash);
+}
 
 export function PlaygroundTab() {
-  return html`<section class="page">
-    <div class="glass card center">
-      <h1 class="card-title">Playground arrives in the next release</h1>
-      <p class="muted">Until then, browse every endpoint in the <a href="#/api">API reference</a> or watch requests arrive on <a href="#/live">Live</a>.</p>
-    </div>
+  const { namespace: ns } = useContext(App);
+  const [section, setSection] = useState(currentSection(location.hash));
+  const [lastToken, setLastToken] = useState('');
+  const data = usePlaygroundData(ns);
+
+  useEffect(() => {
+    const onHash = () => setSection(currentSection(location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => { safeStorage.setItem(SECTION_KEY, section); }, [section]);
+
+  let body;
+  if (section === 'token') body = html`<${TokenSection} ns=${ns} data=${data} onToken=${setLastToken} />`;
+  else if (section === 'decode') body = html`<${DecodeSection} data=${data} />`;
+  else if (section === 'exchange') body = html`<${ExchangeSection} ns=${ns} data=${data} lastToken=${lastToken} />`;
+  else body = html`<div class="pg-split"><div class="pg-form"><p class="muted">This section arrives soon.</p></div></div>`;
+
+  return html`<section class="page pg">
+    <${SectionNav} current=${section} />
+    <div class="pg-body" key=${section + '|' + ns}>${body}</div>
   </section>`;
 }
