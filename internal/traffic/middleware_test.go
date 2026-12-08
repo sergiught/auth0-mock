@@ -542,13 +542,14 @@ func TestMiddleware_SecretAssignmentsInPlainStringsAreRedacted(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(400)
-		_, _ = w.Write([]byte(`{"error":"unsupported_grant_type","error_description":"grant_type https://app/cb?password=SECRET is not supported"}`))
-	}, "POST", "/oauth/token", strings.NewReader("grant_type="+url.QueryEscape("https://app/cb?password=SECRET")),
+		_, _ = w.Write([]byte(`{"error":"unsupported_grant_type","error_description":"grant_type https://app/cb?password=prefix,TAILSECRET is not supported"}`))
+	}, "POST", "/oauth/token", strings.NewReader("grant_type="+url.QueryEscape("https://app/cb?password='SECRET'")),
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 
 	out, err := json.Marshal(l.List(0, 0)[0])
 	require.NoError(t, err)
 	assert.NotContains(t, string(out), "SECRET")
+	assert.NotContains(t, string(out), "TAILSECRET")
 
 	l = traffic.New(10)
 	serve(l, false, read, "POST", "/admin0/expectations",

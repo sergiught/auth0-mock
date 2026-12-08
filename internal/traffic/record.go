@@ -363,23 +363,29 @@ var assignment = func() *regexp.Regexp {
 		names[i] = regexp.QuoteMeta(k)
 	}
 
-	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(` + strings.Join(names, "|") + `)(\s*=\s*)([^&#\s"';,]*)`)
+	return regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(?:` + strings.Join(names, "|") + `)\s*=\s*`)
 }()
 
-// redactAssignments masks the value of every name=value assignment of a
-// sensitive name in plain text (a URL query, a header value). A string that
-// only names one once escaped (client%5Fsecret=x) is withheld whole, reported
-// by the second result. Prose such as "password: too short" is left alone.
+// redactAssignments masks a name=value assignment of a sensitive name in plain
+// text (a URL query, a header value). The value may contain quotes, commas or
+// anything else, so everything after the "=" is dropped. Only a string that
+// already ends in exactly [REDACTED] stays as it is. A string that only names
+// one once escaped (client%5Fsecret=x) is withheld whole, reported by the
+// second result. Prose such as "password: too short" is left alone.
 func redactAssignments(s string) (string, bool) {
-	redact := func(in string) string { return assignment.ReplaceAllString(in, "${1}${2}${3}"+matches.RedactedValue) }
+	for _, loc := range assignment.FindAllStringIndex(s, -1) {
+		if s[loc[1]:] != matches.RedactedValue {
+			s = s[:loc[1]] + matches.RedactedValue
 
-	s = redact(s)
+			break
+		}
+	}
 
 	b := []byte(s)
 	for range 4 {
 		b = normalise(backslashRun.ReplaceAll(b, []byte(`\`)))
-		for _, m := range assignment.FindAllSubmatch(b, -1) {
-			if !strings.EqualFold(string(m[4]), matches.RedactedValue) {
+		for _, loc := range assignment.FindAllIndex(b, -1) {
+			if !strings.EqualFold(string(b[loc[1]:]), matches.RedactedValue) {
 				return withheldBody, true
 			}
 		}
