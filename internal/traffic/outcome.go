@@ -37,10 +37,15 @@ func MarkOutcome(ctx context.Context, outcome, expectationID string, nearMisses 
 	}
 }
 
+// underField reports whether field is root or a path below it.
+func underField(field, root string) bool {
+	return field == root || strings.HasPrefix(field, root+".")
+}
+
 // redactNearMisses returns a deep copy of nm with request-derived Got and
 // Want values masked. The journal shares the original slice, so it is
 // never modified.
-// Differences under query. (when queryWithheld) or body. (when bodyWithheld)
+// Differences at or under query (when queryWithheld) or body (when bodyWithheld)
 // are withheld whole, since their decoded fragments can hold secret text that
 // names no sensitive key.
 func redactNearMisses(nm []matches.NearMiss, queryWithheld, bodyWithheld bool) []matches.NearMiss {
@@ -57,8 +62,8 @@ func redactNearMisses(nm []matches.NearMiss, queryWithheld, bodyWithheld bool) [
 
 		out[i].Differences = make([]matches.Difference, len(n.Differences))
 		for j, d := range n.Differences {
-			if (queryWithheld && strings.HasPrefix(d.Field, "query.")) ||
-				(bodyWithheld && strings.HasPrefix(d.Field, "body.")) {
+			if (queryWithheld && underField(d.Field, "query")) ||
+				(bodyWithheld && underField(d.Field, "body")) {
 				if len(d.Want) > 0 {
 					d.Want = jsonString(withheldBody)
 				}

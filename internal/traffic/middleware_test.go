@@ -367,3 +367,39 @@ func TestMiddleware_NearMissesForWithheldQueryAndBody(t *testing.T) {
 	serve(l, false, h, "GET", "/api/v2/x?q=b", nil, nil)
 	assert.Equal(t, `"b"`, string(l.List(0, 0)[0].NearMisses[0].Differences[0].Got))
 }
+
+func TestMiddleware_WithheldBodySkipsSummaryAndRootNearMisses(t *testing.T) {
+	read := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(400)
+	}
+
+	l := traffic.New(10)
+	serve(l, false, read, "POST", "/oauth/token", strings.NewReader(`{"password":"prefix&client_id=TAILSECRET"`),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+
+	e := l.List(0, 0)[0]
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "TAILSECRET")
+	assert.NotContains(t, string(out), "prefix")
+	assert.Empty(t, e.ClientID)
+
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "body", Reason: "mismatch", Want: json.RawMessage(`"want"`), Got: json.RawMessage(`"BodyLeak"`)},
+		{Field: "query", Reason: "mismatch", Got: json.RawMessage(`"QueryLeak"`)},
+	}}}
+	big := strings.Repeat("a", traffic.MaxBody+10)
+	l = traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}, "POST", "/api/v2/x?%7B%22password%22%3A%22x%26QueryLeak", strings.NewReader(big), map[string]string{"Content-Type": "text/plain"})
+
+	out, err = json.Marshal(l.List(0, 0)[0].NearMisses)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "BodyLeak")
+	assert.NotContains(t, string(out), "QueryLeak")
+	assert.Contains(t, string(out), `"field":"body"`)
+}

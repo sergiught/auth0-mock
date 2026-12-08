@@ -235,7 +235,7 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 		}
 	}
 
-	summarize(&e, r, reqBody, reqTotal <= MaxBody, rec.body, rec.total <= MaxBody)
+	summarize(&e, r, reqBody, reqTotal <= MaxBody && !bodyWithheld(e.RequestBody), rec.body, rec.total <= MaxBody)
 
 	return e
 }
