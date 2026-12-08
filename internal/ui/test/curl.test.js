@@ -12,7 +12,7 @@ test('basic command', () => {
   const c = toCurl(base, 'http://localhost:3000');
   assert.match(c, /^curl -X 'POST' 'http:\/\/localhost:3000\/oauth\/token'/);
   assert.ok(c.includes("-H 'Content-Type: application/json'"));
-  assert.ok(c.includes(`-d '{"a":1}'`));
+  assert.ok(c.includes(`--data-raw '{"a":1}'`));
   assert.ok(c.includes('\n'));
   for (const h of ['Host', 'Content-Length', 'Accept-Encoding', 'Connection', 'User-Agent']) {
     assert.ok(!c.includes(h + ':'), h);
@@ -50,7 +50,7 @@ test('query string is included and no body means no -d', () => {
 
 test('string request body is sent as is', () => {
   const c = toCurl({ ...base, requestBody: 'a=1&b=2' }, 'http://h');
-  assert.ok(c.includes("-d 'a=1&b=2'"));
+  assert.ok(c.includes("--data-raw 'a=1&b=2'"));
 });
 
 test('Authorization placeholder uses double quotes so the shell expands it', () => {
@@ -61,4 +61,16 @@ test('Authorization placeholder uses double quotes so the shell expands it', () 
 test('recorded namespace header is not duplicated', () => {
   const c = toCurl({ ...base, namespace: 'team-a', requestHeaders: { 'X-Auth0-Mock-Namespace': ['team-a'] } }, 'http://h');
   assert.equal(c.split('X-Auth0-Mock-Namespace').length - 1, 1);
+});
+
+test('an @-prefixed body is sent as data, not read from a file', () => {
+  const c = toCurl({ ...base, requestBody: '@/etc/passwd' }, 'http://h');
+  assert.ok(c.includes("--data-raw '@/etc/passwd'"));
+  assert.ok(!/ -d /.test(c));
+});
+
+test('rawPath keeps the escaped path, path is the fallback', () => {
+  const e = { ...base, path: '/a/b?c', rawPath: '/a%2Fb%3Fc' };
+  assert.ok(toCurl(e, 'http://h').startsWith("curl -X 'POST' 'http://h/a%2Fb%3Fc'"));
+  assert.ok(toCurl({ ...base, path: '/x' }, 'http://h').includes("'http://h/x'"));
 });

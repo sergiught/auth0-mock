@@ -105,8 +105,10 @@ export function LiveTab() {
           setPending(0);
           setEntries([]);
           setSelected(null);
+          refreshRail();
         } else if (!eventBoot(ev.lastEventId) && isRestart(lastSeq.current, entry.seq)) {
           setSelected(null);
+          refreshRail();
         }
         boot.current = eventBoot(ev.lastEventId) || boot.current;
         lastSeq.current = entry.seq;

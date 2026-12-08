@@ -76698,6 +76698,10 @@
             },
             "type": "object"
           },
+          "rawPath": {
+            "description": "The escaped path (for example with %2F), set only when it differs from path.",
+            "type": "string"
+          },
           "requestBody": {
             "description": "Request body (JSON when it parses, otherwise a string). Sensitive fields are redacted."
           },

@@ -35,7 +35,7 @@ function Root() {
   useEffect(() => {
     const onHash = () => {
       const r = parseRoute(location.hash);
-      if (location.hash !== '#/' + r) location.replace('#/' + r);
+      if (location.hash === '' || location.hash === '#') location.replace('#/' + r);
       setRoute(r);
     };
     onHash();

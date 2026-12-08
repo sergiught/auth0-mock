@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -55,12 +56,30 @@ func excluded(method, path string) bool {
 		}
 	}
 
+	if path == "/" && method == http.MethodGet {
+		return true
+	}
+
 	switch path {
-	case "/", "/healthz", "/readyz", "/openapi.json", "/openapi.yaml", "/favicon.ico":
+	case "/healthz", "/readyz", "/openapi.json", "/openapi.yaml", "/favicon.ico":
 		return true
 	}
 
 	return false
+}
+
+// escapedIfDifferent returns the escaped request path when it differs from the
+// decoded path, and "" when they are the same.
+func escapedIfDifferent(path, rawPath string) string {
+	if rawPath == "" {
+		rawPath = (&url.URL{Path: path}).EscapedPath()
+	}
+
+	if rawPath == path {
+		return ""
+	}
+
+	return rawPath
 }
 
 // teeBody copies what the handler reads, up to MaxBody+1 bytes, and counts
@@ -148,10 +167,10 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 				return
 			}
 
-			ns, path := "", r.URL.Path
+			ns, path, rawPath := "", r.URL.Path, r.URL.RawPath
 			if namespaces {
-				if id, p, ok := namespace.Resolve(r); ok {
-					ns, path = id, p
+				if id, p, raw, ok := namespace.ResolveRaw(r); ok {
+					ns, path, rawPath = id, p, raw
 				}
 			}
 
@@ -176,7 +195,7 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 			// Entries are ordered by completion time, not arrival: a response
 			// the client finishes reading may be added after a later request.
 			add := func() {
-				l.Add(l.build(r, tee, rec, sl, ns, path, received))
+				l.Add(l.build(r, tee, rec, sl, ns, path, rawPath, received))
 			}
 
 			rec = &recorder{ResponseWriter: w, commit: func(int) {
@@ -196,7 +215,7 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 }
 
 // build assembles the entry from the request and what the recorder saw.
-func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, path string, received time.Time) Entry {
+func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, path, rawPath string, received time.Time) Entry {
 	var reqBody []byte
 
 	var reqTotal int64
@@ -211,6 +230,7 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 		Kind:            classify(path),
 		Method:          r.Method,
 		Path:            path,
+		RawPath:         escapedIfDifferent(path, rawPath),
 		Query:           redactRawQuery(r.URL.RawQuery),
 		Status:          rec.status,
 		Streaming:       rec.streaming,

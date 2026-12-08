@@ -192,9 +192,18 @@ func resolve(r *http.Request) (id, path, rawPath string, viaPrefix bool, msg str
 // removed for r. The result is not ok when the request names an invalid or
 // conflicting namespace, which the dispatcher rejects.
 func Resolve(r *http.Request) (id, path string, ok bool) {
-	id, path, _, _, msg := resolve(r)
+	id, path, _, ok = ResolveRaw(r)
 
-	return id, path, msg == ""
+	return id, path, ok
+}
+
+// ResolveRaw is Resolve plus the escaped form of the unprefixed path. The
+// rawPath result is empty when r.URL has no RawPath, that is when the default
+// escaping of path already matches the request line.
+func ResolveRaw(r *http.Request) (id, path, rawPath string, ok bool) {
+	id, path, rawPath, _, msg := resolve(r)
+
+	return id, path, rawPath, msg == ""
 }
 
 // unprefixedRaw strips the "/ns/<pid>" segments from the escaped path, which

@@ -24,7 +24,11 @@ test('parseRoute', () => {
   assert.equal(parseRoute('#/playground'), 'playground');
   assert.equal(parseRoute('#/api'), 'api');
   assert.equal(parseRoute('#/api/x?y=1'), 'api');
-  assert.equal(parseRoute('#/nope'), 'live');
+  assert.equal(parseRoute('#/nope'), 'api');
+  assert.equal(parseRoute('#tag/users/get-users'), 'api');
+  assert.equal(parseRoute('#description/intro'), 'api');
+  assert.equal(parseRoute('#'), 'live');
+  assert.equal(parseRoute('#/'), 'live');
   assert.equal(parseRoute('#api'), 'api');
 });
 
@@ -60,6 +64,30 @@ test('mgmtFetch drops the cached token and retries once on 401', async () => {
     assert.equal(resp.status, 200);
     assert.deepEqual(seen, ['Bearer tok1', 'Bearer tok2']);
     assert.equal(minted, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.location;
+  }
+});
+
+test('scalarToken mints through the /ns/<id> prefix, without the header, and caches per namespace', async () => {
+  const { scalarToken } = await import('../static/lib/api.js');
+  const realFetch = globalThis.fetch;
+  globalThis.location = { origin: 'http://h' };
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url, headers: opts.headers, body: String(opts.body) });
+    return { ok: true, json: async () => ({ access_token: 't' + calls.length, expires_in: 3600 }) };
+  };
+  try {
+    assert.equal(await scalarToken(''), 't1');
+    assert.equal(await scalarToken('team 1'), 't2');
+    assert.equal(await scalarToken('team 1'), 't2');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, '/oauth/token');
+    assert.equal(calls[1].url, '/ns/team%201/oauth/token');
+    assert.equal(calls[1].headers['X-Auth0-Mock-Namespace'], undefined);
+    assert.match(calls[1].body, /audience=http%3A%2F%2Fh%2Fapi%2Fv2%2F/);
   } finally {
     globalThis.fetch = realFetch;
     delete globalThis.location;

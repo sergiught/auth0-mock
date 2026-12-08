@@ -44,6 +44,7 @@ type Entry struct {
 	Kind                  Kind                      `json:"kind"`
 	Method                string                    `json:"method"`
 	Path                  string                    `json:"path"`
+	RawPath               string                    `json:"rawPath,omitempty"` // Escaped path, set only when it differs from path.
 	Query                 url.Values                `json:"query,omitempty"`
 	Status                int                       `json:"status"`
 	Streaming             bool                      `json:"streaming,omitempty"`

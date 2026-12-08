@@ -11,7 +11,7 @@ export function toCurl(entry, origin) {
     for (const v of vs) params.append(k, v);
   }
   const qs = params.toString();
-  const url = `${origin}${entry.path}${qs ? `?${qs}` : ''}`;
+  const url = `${origin}${entry.rawPath || entry.path}${qs ? `?${qs}` : ''}`;
 
   const parts = [`curl -X ${quote(entry.method)} ${quote(url)}`];
   for (const [name, values] of Object.entries(entry.requestHeaders || {})) {
@@ -30,7 +30,7 @@ export function toCurl(entry, origin) {
   if (entry.namespace) parts.push(`-H ${quote(`X-Auth0-Mock-Namespace: ${entry.namespace}`)}`);
   const body = entry.requestBody;
   if (body !== undefined && body !== null && body !== '') {
-    parts.push(`-d ${quote(typeof body === 'string' ? body : JSON.stringify(body))}`);
+    parts.push(`--data-raw ${quote(typeof body === 'string' ? body : JSON.stringify(body))}`);
   }
   return parts.join(' \\\n  ');
 }

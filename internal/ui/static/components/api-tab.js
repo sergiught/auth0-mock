@@ -1,6 +1,6 @@
 import { html, useEffect, useRef, useState } from '/ui/vendor/preact-htm.js';
 import { SCALAR, scalarConfig } from '/ui/lib/scalar-config.js';
-import { mgmtToken } from '/ui/lib/api.js';
+import { scalarToken } from '/ui/lib/api.js';
 
 let loading = null;
 
@@ -39,15 +39,38 @@ function fallbackNode() {
 export function ApiTab({ theme, hidden, ns = '' }) {
   const host = useRef(null);
   const app = useRef(null);
+  const config = useRef(null); // the full current Scalar config: updateConfiguration replaces it
   const [state, setState] = useState('loading');
   const nsRef = useRef(ns);
   nsRef.current = ns;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
+  // push merges a change into the full config and hands Scalar the whole object.
+  const push = (patch) => {
+    if (!app.current || typeof app.current.updateConfiguration !== 'function') return;
+    config.current = { ...config.current, ...patch };
+    app.current.updateConfiguration(config.current);
+  };
+
+  // refreshToken mints (or reuses a cached) token for the namespace and pushes it with
+  // the namespace's server. An empty token is pushed too, so a failed mint never leaves
+  // another namespace's token attached.
+  const refreshToken = async (next) => {
+    let token = '';
+    try { token = await scalarToken(next); } catch (e) { console.warn('api reference: token failed', e); }
+    if (nsRef.current !== next || !app.current) return;
+    const { servers, authentication } = scalarConfig(themeRef.current === 'dark', token, next);
+    const current = config.current && config.current.authentication;
+    if (current && authentication && current.securitySchemes.bearerAuth.token === token && config.current.servers[0].url === servers[0].url) return;
+    push({ servers, authentication: authentication || { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token } } } });
+  };
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       let token = '';
-      try { token = await mgmtToken(ns); } catch (e) { console.warn('api reference: token preload failed', e); }
+      try { token = await scalarToken(ns); } catch (e) { console.warn('api reference: token preload failed', e); }
       try {
         await loadScalar();
       } catch (e) {
@@ -55,32 +78,23 @@ export function ApiTab({ theme, hidden, ns = '' }) {
         return;
       }
       if (cancelled) return;
-      app.current = window.Scalar.createApiReference(host.current, scalarConfig(theme === 'dark', token, ns));
+      config.current = scalarConfig(theme === 'dark', token, ns);
+      app.current = window.Scalar.createApiReference(host.current, config.current);
       setState('ready');
       // The picker may have moved while the bundle loaded.
-      if (nsRef.current !== ns) applyNamespace(nsRef.current);
+      if (nsRef.current !== ns) refreshToken(nsRef.current);
     })();
     return () => { cancelled = true; };
   }, []);
 
-  const applyNamespace = async (next) => {
-    let token = '';
-    try { token = await mgmtToken(next); } catch (e) { console.warn('api reference: token failed', e); }
-    if (nsRef.current !== next || !app.current || typeof app.current.updateConfiguration !== 'function') return;
-    const { servers } = scalarConfig(false, token, next);
-    // Always send the token, even an empty one, so a failed mint never leaves
-    // the previous namespace's token attached to the new namespace's server.
-    const authentication = { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token } } };
-    app.current.updateConfiguration({ servers, authentication });
-  };
+  // A namespace switch, or the tab becoming active again, refreshes the token
+  // (a cached one is reused while tokenFresh says it is still good).
   useEffect(() => {
-    if (app.current) applyNamespace(ns);
-  }, [ns]);
+    if (app.current && !hidden) refreshToken(ns);
+  }, [ns, hidden]);
 
   useEffect(() => {
-    if (app.current && typeof app.current.updateConfiguration === 'function') {
-      app.current.updateConfiguration({ darkMode: theme === 'dark' });
-    }
+    push({ darkMode: theme === 'dark' });
   }, [theme]);
 
   return html`<section class="api-tab" hidden=${hidden}>
