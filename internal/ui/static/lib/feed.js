@@ -30,3 +30,9 @@ export function mergeEntries(list, incoming, cap) {
   }
   return out.length > cap ? out.slice(out.length - cap) : out;
 }
+
+// isRestart reports whether an incoming seq means the mock restarted, so
+// seqs seen before no longer identify the same requests.
+export function isRestart(lastSeq, seq) {
+  return lastSeq > 0 && seq <= lastSeq;
+}

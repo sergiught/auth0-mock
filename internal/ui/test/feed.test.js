@@ -64,3 +64,11 @@ test('isReset', () => {
   assert.equal(isReset({ label: 'other' }), false);
   assert.equal(isReset({}), false);
 });
+
+test('isRestart', async () => {
+  const { isRestart } = await import('../static/lib/feed.js');
+  assert.equal(isRestart(5, 5), true);
+  assert.equal(isRestart(5, 1), true);
+  assert.equal(isRestart(5, 6), false);
+  assert.equal(isRestart(0, 1), false);
+});

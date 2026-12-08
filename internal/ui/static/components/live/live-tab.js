@@ -1,10 +1,12 @@
 import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
-import { matchesFilter, mergeEntries, isReset } from '/ui/lib/feed.js';
+import { matchesFilter, mergeEntries, isReset, isRestart } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
 import { Dialog } from '/ui/components/dialog.js';
 import { Toolbar } from './toolbar.js';
 import { Feed } from './feed.js';
+import { Detail } from './detail.js';
+import { StubEditor } from './stub-editor.js';
 
 const FRESH_MAX = 30;
 
@@ -34,10 +36,13 @@ function EmptyState() {
 
 export function LiveTab() {
   const { namespace, toast } = useContext(App);
+  const [loadError, setLoadError] = useState('');
   const [cap, setCap] = useState(null); // null while loading, 0 when recording is off
   const [entries, setEntries] = useState([]);
   const [fresh, setFresh] = useState(new Set());
   const [connected, setConnected] = useState(false);
+  const [dropped, setDropped] = useState(false); // stream errored at least once
+  const [stubFor, setStubFor] = useState(null);
   const [paused, setPaused] = useState(false);
   const [pending, setPending] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -47,6 +52,7 @@ export function LiveTab() {
   const pausedRef = useRef(false);
   const raf = useRef(0);
   const capRef = useRef(0);
+  const lastSeq = useRef(0);
 
   const setFilters = useCallback((f) => { saveFilters(localStorage, f); setFiltersState(f); }, []);
 
@@ -63,20 +69,29 @@ export function LiveTab() {
   useEffect(() => {
     let es;
     let gone = false;
-    fetch('/admin0/traffic?limit=1').then((r) => r.json()).then((body) => {
+    fetch('/admin0/traffic?limit=1').then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then((body) => {
       if (gone) return;
+      if (typeof body.size !== 'number') throw new Error('the response has no log size');
       capRef.current = body.size;
       setCap(body.size);
       if (!body.size) return;
       es = new EventSource('/admin0/traffic/stream?since=0');
       es.onopen = () => setConnected(true);
-      es.onerror = () => setConnected(es.readyState === EventSource.OPEN);
+      es.onerror = () => { setDropped(true); setConnected(es.readyState === EventSource.OPEN); };
       es.addEventListener('entry', (ev) => {
-        buffer.current.push(JSON.parse(ev.data));
+        const entry = JSON.parse(ev.data);
+        // After a mock restart seqs start over, so a kept selection would
+        // point at a different request: drop it.
+        if (isRestart(lastSeq.current, entry.seq)) setSelected(null);
+        lastSeq.current = entry.seq;
+        buffer.current.push(entry);
         if (pausedRef.current) setPending(buffer.current.length);
         else if (!raf.current) raf.current = requestAnimationFrame(flush);
       });
-    }).catch(() => { if (!gone) setCap(0); });
+    }).catch((e) => { if (!gone) { setLoadError(e.message); setCap(0); } });
     return () => {
       gone = true;
       if (es) es.close();
@@ -108,6 +123,12 @@ export function LiveTab() {
   const rows = useMemo(() => entries.filter((e) => isReset(e) || matchesFilter(e, { ...filters, namespace })), [entries, filters, namespace]);
 
   if (cap === null) return html`<section class="live"></section>`;
+  if (loadError) {
+    return html`<section class="page"><div class="card glass center">
+      <h1 class="card-title">Could not load the traffic log</h1>
+      <p class="muted">${loadError}. Reload the page to try again.</p>
+    </div></section>`;
+  }
   if (cap === 0) {
     return html`<section class="page"><div class="card glass center">
       <h1 class="card-title">Recording is off</h1>
@@ -119,15 +140,16 @@ export function LiveTab() {
   const total = entries.filter((e) => !isReset(e)).length;
   return html`<section class="live">
     <div class="live-feed glass">
-      <${Toolbar} filters=${filters} setFilters=${setFilters} paused=${paused} pending=${pending} onTogglePause=${togglePause} onClear=${() => setConfirmClear(true)} connected=${connected} canClear=${entries.length > 0} />
+      <${Toolbar} filters=${filters} setFilters=${setFilters} paused=${paused} pending=${pending} onTogglePause=${togglePause} onClear=${() => setConfirmClear(true)} connected=${connected || !dropped} canClear=${entries.length > 0} />
       ${total === 0 && !paused ? html`<${EmptyState} />` : rows.length === 0
         ? html`<p class="muted center pad">No requests match the filters.</p>`
         : html`<${Feed} rows=${rows} selected=${selected} fresh=${fresh} showNamespace=${namespace === '*'} onSelect=${setSelected} />`}
     </div>
     <div class="live-detail glass" data-selected=${selectedEntry ? selectedEntry.seq : ''}>
-      ${selectedEntry ? null : html`<p class="muted center pad">Select a request to inspect it.</p>`}
+      <${Detail} entry=${selectedEntry} onCreateStub=${() => setStubFor(selectedEntry)} />
     </div>
     <aside class="live-rail"></aside>
+    ${stubFor ? html`<${StubEditor} entry=${stubFor} onClose=${() => setStubFor(null)} />` : null}
     ${confirmClear ? html`<${Dialog} title="Clear the traffic log?" onClose=${() => setConfirmClear(false)}
       actions=${html`<button type="button" class="btn2" onClick=${() => setConfirmClear(false)}>Cancel</button><button type="button" class="btn" onClick=${clear}>Clear</button>`}>
       <p class="muted">This removes every recorded request for all namespaces.</p><//>` : null}
