@@ -1,0 +1,32 @@
+// Explains why a request failed, for the detail pane.
+import { hintFor } from './hints.js';
+
+const show = (v) => (v === undefined ? 'none' : JSON.stringify(v));
+
+export function explain(entry) {
+  const canStub = entry.kind === 'mgmt' && entry.outcome === 'no_match';
+
+  if (entry.outcome === 'no_match') {
+    const lines = [];
+    for (const nm of entry.nearMisses || []) {
+      for (const d of nm.differences || []) {
+        lines.push(`stub ${nm.expectationId}: ${d.field} ${d.reason} (wanted ${show(d.want)}, got ${show(d.got)})`);
+      }
+    }
+    if (lines.length === 0) lines.push('No stub or stored object matches this call');
+    return { tone: 'err', title: 'No stub matched', lines, canStub };
+  }
+
+  if (entry.outcome === 'rejected') {
+    const lines = [entry.error, entry.errorDescription].filter(Boolean);
+    return { tone: 'err', title: 'Request rejected', lines, canStub };
+  }
+
+  if (entry.error || entry.status >= 400) {
+    const lines = [entry.error, entry.errorDescription, hintFor(entry.error, entry.errorDescription)].filter(Boolean);
+    const warn = entry.status === 403 && entry.error === 'mfa_required';
+    return { tone: warn ? 'warn' : 'err', title: entry.error || `HTTP ${entry.status}`, lines, canStub };
+  }
+
+  return null;
+}

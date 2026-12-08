@@ -45,6 +45,7 @@ func TestMiddleware_SkipsExcludedPaths(t *testing.T) {
 		{"POST", "/admin0/traffic", false},
 		{"DELETE", "/admin0/traffic", false},
 		{"GET", "/admin0/traffic/stream", false},
+		{"GET", "/", false},
 		{"GET", "/ui", false},
 		{"GET", "/ui/app.js", false},
 		{"GET", "/docs", false},
@@ -60,6 +61,29 @@ func TestMiddleware_SkipsExcludedPaths(t *testing.T) {
 		serve(l, tc.ns, ok, tc.method, tc.path, nil, nil)
 		assert.Empty(t, l.List(0, 0), "%s %s", tc.method, tc.path)
 	}
+}
+
+func TestMiddleware_RecordsNonGetRoot(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, ok, "POST", "/", nil, nil)
+	require.Len(t, l.List(0, 0), 1)
+}
+
+func TestMiddleware_RawPath(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, ok, "GET", "/api/v2/users/a%2Fb", nil, nil)
+	serve(l, false, ok, "GET", "/api/v2/users/plain", nil, nil)
+	serve(l, true, ok, "GET", "/ns/t/api/v2/users/a%2Fb%3F", nil, nil)
+	serve(l, true, ok, "GET", "/ns/t/api/v2/users/a%20b", nil, nil)
+
+	es := l.List(0, 0)
+	require.Len(t, es, 4)
+	assert.Equal(t, "/api/v2/users/a/b", es[0].Path)
+	assert.Equal(t, "/api/v2/users/a%2Fb", es[0].RawPath)
+	assert.Empty(t, es[1].RawPath)
+	assert.Equal(t, "/api/v2/users/a/b?", es[2].Path)
+	assert.Equal(t, "/api/v2/users/a%2Fb%3F", es[2].RawPath)
+	assert.Equal(t, "/api/v2/users/a%20b", es[3].RawPath)
 }
 
 func TestMiddleware_RecordsAdminWrites(t *testing.T) {

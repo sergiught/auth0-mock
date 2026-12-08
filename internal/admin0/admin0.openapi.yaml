@@ -970,6 +970,7 @@ components:
         kind: { type: string, enum: [auth, mgmt, admin, other] }
         method: { type: string }
         path: { type: string }
+        rawPath: { type: string, description: "The escaped path (for example with %2F), set only when it differs from path." }
         query:
           type: object
           additionalProperties: { type: array, items: { type: string } }
