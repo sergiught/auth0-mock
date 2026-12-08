@@ -9,6 +9,12 @@ test('form body keeps order and drops empty values', () => {
   assert.equal(r.headers['Content-Type'], 'application/x-www-form-urlencoded');
 });
 
+test('brief example: namespace with a space, empty scope dropped', () => {
+  const r = buildRequest({ method: 'POST', path: '/oauth/token', form: { grant_type: 'client_credentials', client_id: 'a', scope: '' } }, 'team 1', 'http://h');
+  assert.equal(r.body, 'grant_type=client_credentials&client_id=a');
+  assert.equal(r.headers['X-Auth0-Mock-Namespace'], 'team 1');
+});
+
 test('json body round-trips, bearer and namespace headers', () => {
   const r = buildRequest({ method: 'PUT', path: '/x', json: { a: [1] }, bearer: 'tok' }, 'ns1', 'http://h');
   assert.deepEqual(JSON.parse(r.body), { a: [1] });

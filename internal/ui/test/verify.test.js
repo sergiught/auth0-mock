@@ -16,29 +16,39 @@ async function setup(kid = 'k1') {
 
 test('valid token', async () => {
   const { token, jwks } = await setup();
-  assert.deepEqual(await verifyJwt(token, jwks), { ok: true });
+  assert.deepEqual(await verifyJwt(token, jwks), { valid: true, kid: 'k1', alg: 'RS256' });
 });
 
 test('tampered payload', async () => {
   const { jwks, head, sig, token } = await setup();
   const r = await verifyJwt(`${head}.${b64({ sub: 'evil' })}.${sig}`, jwks);
-  assert.deepEqual(r, { ok: false, reason: 'bad signature' });
-  assert.equal((await verifyJwt(token, jwks)).ok, true);
+  assert.equal(r.valid, false);
+  assert.equal(r.reason, 'bad signature');
+  assert.equal((await verifyJwt(token, jwks)).valid, true);
 });
 
 test('unknown kid', async () => {
   const { token, jwks } = await setup('other');
-  assert.deepEqual(await verifyJwt(token, jwks), { ok: false, reason: 'unknown kid' });
+  const r = await verifyJwt(token, jwks);
+  assert.equal(r.valid, false);
+  assert.equal(r.reason, 'unknown kid');
 });
 
-test('non-RS256 algs give a reason', async () => {
-  for (const a of ['none', 'HS256']) {
-    const r = await verifyJwt(`${b64({ alg: a })}.${b64({})}.sig`, { keys: [] });
-    assert.equal(r.ok, false);
-    assert.match(r.reason, new RegExp(a));
+test('alg none and HS256 give their reasons', async () => {
+  const mk = (h) => `${b64(h)}.${b64({})}.sig`;
+  assert.equal((await verifyJwt(mk({ alg: 'none' }), { keys: [] })).reason, 'alg none');
+  const r = await verifyJwt(mk({ alg: 'HS256', kid: 'k1' }), { keys: [] });
+  assert.deepEqual(r, { valid: false, kid: 'k1', alg: 'HS256', reason: 'unsupported alg HS256' });
+});
+
+test('RS256 without kid', async () => {
+  assert.equal((await verifyJwt(`${b64({ alg: 'RS256' })}.${b64({})}.sig`, { keys: [] })).reason, 'no kid');
+});
+
+test('not a JWT never throws', async () => {
+  for (const t of ['abc', '', undefined, 'a.b.c', '!!.!!.!!']) {
+    const r = await verifyJwt(t, { keys: [] });
+    assert.equal(r.valid, false);
+    assert.equal(r.reason, 'not a JWT');
   }
-});
-
-test('not a JWT', async () => {
-  assert.deepEqual(await verifyJwt('abc', { keys: [] }), { ok: false, reason: 'not JWT' });
 });

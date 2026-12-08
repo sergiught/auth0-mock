@@ -17,6 +17,16 @@ export function sectionFromHash(hash) {
 // Returns null for messages that are not ours, so callers ignore them silently.
 export function acceptCallback(event, origin, state) {
   if (event.origin !== origin || event.data?.type !== 'auth0-mock-callback') return null;
-  if (event.data.state !== state) return { ok: false, reason: 'State mismatch' };
+  if (event.data.state !== state) return { ok: false, reason: 'state mismatch' };
   return { ok: true, code: event.data.code };
+}
+
+const STEP_ERRORS = {
+  blocked: 'Popup blocked: allow popups for this page',
+  closed: 'Login window closed',
+  state: 'State mismatch',
+};
+
+export function loginStepError(kind) {
+  return STEP_ERRORS[kind] || '';
 }

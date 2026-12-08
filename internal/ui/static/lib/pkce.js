@@ -5,7 +5,7 @@ const b64url = (bytes) => {
   return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 };
 
-export function newVerifier(bytes = 32) {
+export function randomString(bytes = 32) {
   return b64url(globalThis.crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
