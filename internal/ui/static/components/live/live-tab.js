@@ -2,13 +2,16 @@ import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } f
 import { App } from '/ui/lib/context.js';
 import { matchesFilter, mergeEntries, isReset, isRestart } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
+import { shouldRefresh, debounce } from '/ui/lib/panels.js';
 import { Dialog } from '/ui/components/dialog.js';
 import { Toolbar } from './toolbar.js';
 import { Feed } from './feed.js';
 import { Detail } from './detail.js';
 import { StubEditor } from './stub-editor.js';
+import { SideRail } from './side-rail.js';
 
 const FRESH_MAX = 30;
+const REFRESH_MS = 500;
 
 function pulseWordmark() {
   const el = document.querySelector('.wordmark');
@@ -48,11 +51,17 @@ export function LiveTab() {
   const [selected, setSelected] = useState(null);
   const [filters, setFiltersState] = useState(() => loadFilters(localStorage));
   const [confirmClear, setConfirmClear] = useState(false);
+  const [ask, setAsk] = useState(null); // {title, body, label, run} for a rail confirm
+  const [tick, setTick] = useState(0);
   const buffer = useRef([]);
   const pausedRef = useRef(false);
   const raf = useRef(0);
   const capRef = useRef(0);
   const lastSeq = useRef(0);
+  const nsRef = useRef(namespace);
+  nsRef.current = namespace;
+  const refreshRail = useMemo(() => debounce(() => setTick((n) => n + 1), REFRESH_MS), []);
+  useEffect(() => refreshRail.cancel, [refreshRail]);
 
   const setFilters = useCallback((f) => { saveFilters(localStorage, f); setFiltersState(f); }, []);
 
@@ -88,6 +97,7 @@ export function LiveTab() {
         if (isRestart(lastSeq.current, entry.seq)) setSelected(null);
         lastSeq.current = entry.seq;
         buffer.current.push(entry);
+        if (shouldRefresh(entry, nsRef.current)) refreshRail();
         if (pausedRef.current) setPending(buffer.current.length);
         else if (!raf.current) raf.current = requestAnimationFrame(flush);
       });
@@ -97,7 +107,7 @@ export function LiveTab() {
       if (es) es.close();
       if (raf.current) cancelAnimationFrame(raf.current);
     };
-  }, [flush]);
+  }, [flush, refreshRail]);
 
   const togglePause = () => {
     const next = !paused;
@@ -148,8 +158,11 @@ export function LiveTab() {
     <div class="live-detail glass" data-selected=${selectedEntry ? selectedEntry.seq : ''}>
       <${Detail} entry=${selectedEntry} onCreateStub=${() => setStubFor(selectedEntry)} />
     </div>
-    <aside class="live-rail"></aside>
+    <aside class="live-rail"><${SideRail} tick=${tick} confirm=${setAsk} /></aside>
     ${stubFor ? html`<${StubEditor} entry=${stubFor} onClose=${() => setStubFor(null)} />` : null}
+    ${ask ? html`<${Dialog} title=${ask.title} onClose=${() => setAsk(null)}
+      actions=${html`<button type="button" class="btn2" onClick=${() => setAsk(null)}>Cancel</button><button type="button" class="btn" onClick=${() => { const run = ask.run; setAsk(null); run(); }}>${ask.label}</button>`}>
+      <p class="muted">${ask.body}</p><//>` : null}
     ${confirmClear ? html`<${Dialog} title="Clear the traffic log?" onClose=${() => setConfirmClear(false)}
       actions=${html`<button type="button" class="btn2" onClick=${() => setConfirmClear(false)}>Cancel</button><button type="button" class="btn" onClick=${clear}>Clear</button>`}>
       <p class="muted">This removes every recorded request for all namespaces.</p><//>` : null}
