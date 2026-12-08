@@ -341,3 +341,14 @@ select option { color: #18181b; background: #fff; }
 .user-code { font: 600 28px/1.2 ui-monospace, monospace; letter-spacing: .15em; user-select: all; }
 .sel { user-select: all; word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px; }
 .pg-form .btn2 { align-self: flex-start; }
+.set-stack { display: flex; flex-direction: column; gap: 14px; max-width: 780px; min-width: 0; flex: 1; }
+.set-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; border-radius: 12px; min-width: 0; }
+.set-title { margin: 0; font-size: 15px; letter-spacing: -.01em; }
+.set-form { display: flex; flex-direction: column; gap: 8px; }
+.set-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.set-check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.set-list { list-style: none; margin: 0; padding: 0; }
+.set-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--panel-border); font-size: 12px; }
+.set-item .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); }
+.set-card .btn, .set-card .btn2 { padding: 5px 12px; font-size: 12px; }
+.set-card p { margin: 0; }

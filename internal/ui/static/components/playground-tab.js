@@ -10,6 +10,7 @@ import { ExchangeSection } from './playground/exchange-section.js';
 import { LoginSection } from './playground/login-section.js';
 import { DeviceSection } from './playground/device-section.js';
 import { MfaSection } from './playground/mfa-section.js';
+import { SettingsSection } from './playground/settings-section.js';
 
 export const SECTION_KEY = 'auth0-mock-ui-playground-section';
 
@@ -41,7 +42,7 @@ export function PlaygroundTab() {
   else if (section === 'mfa') body = html`<${MfaSection} ns=${ns} data=${data} onToken=${setLastToken} />`;
   else if (section === 'decode') body = html`<${DecodeSection} data=${data} />`;
   else if (section === 'exchange') body = html`<${ExchangeSection} ns=${ns} data=${data} lastToken=${lastToken} />`;
-  else body = html`<div class="pg-split"><div class="pg-form"><p class="muted">This section arrives soon.</p></div></div>`;
+  else body = html`<${SettingsSection} ns=${ns} />`;
 
   return html`<section class="page pg">
     <${SectionNav} current=${section} />
