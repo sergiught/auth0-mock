@@ -7,7 +7,7 @@ sidebar:
 
 :::tip
 **Prefer a browser?** Run the mock and open
-`http://localhost:8080/docs` for an interactive
+`http://localhost:8080/ui/#/api` (`/docs` redirects there) for an interactive
 reference rendered by [Scalar](https://github.com/scalar/scalar). Every
 endpoint is clickable, and "Try it" points at the same instance that served
 the page.

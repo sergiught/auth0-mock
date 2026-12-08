@@ -1,0 +1,50 @@
+// Verifies an RS256 JWT against a JWKS using Web Crypto. Never throws.
+const fromB64url = (s) => {
+  const bin = atob(s.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(s.length / 4) * 4, '='));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+const parse = (s) => JSON.parse(new TextDecoder().decode(fromB64url(s)));
+
+export const NOT_CHECKED = 'signature not checked (needs https or localhost)';
+
+export async function verifyJwt(token, jwks) {
+  const parts = String(token || '').trim().split('.');
+  let header;
+  try {
+    if (parts.length !== 3 || !parts[0] || !parts[1]) throw new Error('shape');
+    header = parse(parts[0]);
+    parse(parts[1]);
+    if (!header || typeof header !== 'object') throw new Error('shape');
+  } catch {
+    return { valid: false, reason: 'not a JWT' };
+  }
+  const { kid, alg } = header;
+  const out = (reason) => ({ valid: false, kid, alg, reason });
+  if (alg === 'none') return out('alg none');
+  if (alg !== 'RS256') return out(`unsupported alg ${alg}`);
+  if (!kid) return out('no kid');
+  if (!globalThis.crypto?.subtle) return { valid: false, reason: NOT_CHECKED };
+  const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
+  const jwk = keys.find((k) => k?.kid === kid);
+  if (!jwk) return out('unknown kid');
+  if (!parts[2]) return out('bad signature');
+  try {
+    const key = await globalThis.crypto.subtle.importKey(
+      'jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'],
+    );
+    const good = await globalThis.crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5', key, fromB64url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
+    );
+    return good ? { valid: true, kid, alg } : out('bad signature');
+  } catch {
+    return out('bad signature');
+  }
+}
+
+// Verifies once; on an unknown kid (the mock restarted with new keys) drops the cached JWKS and tries again.
+export async function verifyWithRefresh(token, loadJwks, evict) {
+  const r = await verifyJwt(token, await loadJwks());
+  if (r.reason !== 'unknown kid') return r;
+  evict();
+  return verifyJwt(token, await loadJwks());
+}

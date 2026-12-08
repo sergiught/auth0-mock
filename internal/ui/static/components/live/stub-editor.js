@@ -6,7 +6,9 @@ import { Dialog } from '/ui/components/dialog.js';
 
 export function StubEditor({ entry, onClose }) {
   const { toast } = useContext(App);
-  const [text, setText] = useState(() => JSON.stringify(stubFromEntry(entry), null, 2));
+  const [initial] = useState(() => JSON.stringify(stubFromEntry(entry), null, 2));
+  const [text, setText] = useState(initial);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -34,9 +36,18 @@ export function StubEditor({ entry, onClose }) {
     }
   };
 
-  return html`<${Dialog} title="Create stub for this call" onClose=${onClose}
-    actions=${html`<button type="button" class="btn2" onClick=${onClose}>Cancel</button><button type="button" class="btn" disabled=${busy} onClick=${save}>Save</button>`}>
+  // Esc, a backdrop click and Cancel ask first when there are unsaved edits.
+  const requestClose = () => (text === initial ? onClose() : setDiscarding(true));
+
+  // The discard dialog is a sibling, not a child: a dialog inside another dialog's
+  // box would be trapped by its backdrop-filter, like the settings cards.
+  return html`<${Dialog} title="Create stub for this call" onClose=${requestClose}
+    actions=${html`<button type="button" class="btn2" onClick=${requestClose}>Cancel</button><button type="button" class="btn" disabled=${busy} onClick=${save}>Save</button>`}>
     <textarea class="stub-text" spellcheck="false" aria-label="Stub JSON" value=${text} onInput=${(e) => setText(e.target.value)}></textarea>
     ${error ? html`<p class="stub-error" role="alert">${error}</p>` : null}
-  <//>`;
+  <//>
+  ${discarding ? html`<${Dialog} title="Discard changes?" onClose=${() => setDiscarding(false)}
+    actions=${html`<button type="button" class="btn2" onClick=${() => setDiscarding(false)}>Keep editing</button><button type="button" class="btn" onClick=${onClose}>Discard</button>`}>
+    <p class="muted">Your edits to this stub have not been saved.</p>
+  <//>` : null}`;
 }

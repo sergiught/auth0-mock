@@ -62,13 +62,36 @@ func TestUnknownAndTraversalNotServed(t *testing.T) {
 
 func TestIndexHasNoInlineScript(t *testing.T) {
 	body := serve(t, "/ui/").Body.String()
-	scripts := regexp.MustCompile(`(?is)<script\b[^>]*>`).FindAllString(body, -1)
-	require.NotEmpty(t, scripts)
-	for _, s := range scripts {
-		assert.Contains(t, s, "src=", "inline script: %s", s)
-	}
 	assert.Contains(t, body, `/ui/theme-init.js`)
 	assert.Contains(t, body, `type="module" src="/ui/app.js"`)
+}
+
+func TestNoEmbeddedHTMLHasInlineScript(t *testing.T) {
+	tag := regexp.MustCompile(`(?is)<script\b[^>]*>`)
+	seen := 0
+	err := fs.WalkDir(ui.Static(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".html") {
+			return err
+		}
+		b, err := fs.ReadFile(ui.Static(), p)
+		require.NoError(t, err)
+		seen++
+		scripts := tag.FindAllString(string(b), -1)
+		require.NotEmptyf(t, scripts, "%s has no script", p)
+		for _, s := range scripts {
+			assert.Containsf(t, s, "src=", "%s has an inline script: %s", p, s)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, seen, 2)
+}
+
+func TestCallbackPageServedWithCSP(t *testing.T) {
+	rec := serve(t, "/ui/callback.html")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, wantCSP, rec.Header().Get("Content-Security-Policy"))
 }
 
 func TestEmbeddedFilesAvoidBannedSinks(t *testing.T) {

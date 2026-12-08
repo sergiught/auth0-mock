@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
-import { matchesFilter, mergeEntries, isReset, isRestart, eventBoot, bootChanged, pushCapped } from '/ui/lib/feed.js';
+import { matchesFilter, mergeEntries, isReset, isRestart, eventBoot, bootChanged, pushCapped, visibleEntries } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
 import { shouldRefresh, throttle } from '/ui/lib/panels.js';
 import { safeStorage } from '/ui/lib/storage.js';
@@ -165,6 +165,7 @@ export function LiveTab() {
     </div></section>`;
   }
 
+  const { shown, hidden } = visibleEntries(rows);
   const selectedEntry = entries.find((e) => e.seq === selected) || null;
   const total = entries.filter((e) => !isReset(e)).length;
   const nsEmpty = namespace !== '*' && total > 0 && !entries.some((e) => !isReset(e) && (e.namespace || '') === namespace);
@@ -175,7 +176,8 @@ export function LiveTab() {
         ? (nsEmpty
           ? html`<div class="center pad"><p class="muted">No requests in namespace ${namespace || 'default'}.</p><button type="button" class="btn2" onClick=${() => setNamespace('*')}>Show all namespaces</button></div>`
           : html`<p class="muted center pad">No requests match the filters.</p>`)
-        : html`<${Feed} rows=${rows} selected=${selected} fresh=${fresh} showNamespace=${namespace === '*'} onSelect=${setSelected} />`}
+        : html`<${Feed} rows=${shown} selected=${selected} fresh=${fresh} showNamespace=${namespace === '*'} onSelect=${setSelected} />`}
+      ${hidden > 0 ? html`<p class="feed-cap muted center" role="status">Showing the newest ${shown.length} of ${rows.length}. Filter or clear to see more.</p>` : null}
     </div>
     <div class="live-detail glass" data-selected=${selectedEntry ? selectedEntry.seq : ''}>
       <${Detail} entry=${selectedEntry} onCreateStub=${() => setStubFor(selectedEntry)} />

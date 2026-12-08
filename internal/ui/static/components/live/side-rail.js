@@ -20,16 +20,17 @@ export function SideRail({ tick, confirm }) {
   const { namespace } = useContext(App);
   const ns = railNamespace(namespace);
   const [state, setState] = useState(() => loadOpen(safeStorage, window.matchMedia('(max-width: 1100px)').matches));
-  const update = (next) => { saveOpen(safeStorage, next); setState(next); };
-  const toggle = (id) => update({ ...state, sections: state.sections.includes(id) ? state.sections.filter((s) => s !== id) : [...state.sections, id] });
+  // Updaters take the latest state, so two quick clicks do not overwrite each other.
+  const update = (fn) => setState((prev) => { const next = fn(prev); saveOpen(safeStorage, next); return next; });
+  const toggle = (id) => update((s) => ({ ...s, sections: s.sections.includes(id) ? s.sections.filter((x) => x !== id) : [...s.sections, id] }));
 
   if (!state.rail) {
-    return html`<button type="button" class="rail-open glass" aria-label="Show mock controls" aria-expanded="false" onClick=${() => update({ ...state, rail: true })}><span aria-hidden="true">‹</span> Mock controls</button>`;
+    return html`<button type="button" class="rail-open glass" aria-label="Show mock controls" aria-expanded="false" onClick=${() => update((s) => ({ ...s, rail: true }))}><span aria-hidden="true">‹</span> Mock controls</button>`;
   }
   return html`<div class="rail glass">
     <div class="rail-head">
       <span class="rail-title">Mock controls</span>
-      <button type="button" class="rail-x" aria-label="Hide the side panels" aria-expanded="true" onClick=${() => update({ ...state, rail: false })}>›</button>
+      <button type="button" class="rail-x" aria-label="Hide the side panels" aria-expanded="true" onClick=${() => update((s) => ({ ...s, rail: false }))}>›</button>
     </div>
     ${namespace === '*' ? html`<p class="rail-note">Showing the default namespace. Pick a namespace in the header to see another.</p>` : null}
     ${SECTIONS.map(({ id, title, Panel }) => {

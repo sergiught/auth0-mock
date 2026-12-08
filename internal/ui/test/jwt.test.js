@@ -22,3 +22,12 @@ test('malformed tokens give null', () => {
   assert.equal(decodeJwt(''), null);
   assert.equal(decodeJwt(undefined), null);
 });
+
+test('decodeJwt rejects a payload or header that is not an object', () => {
+  const b = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+  assert.equal(decodeJwt(`${b({ alg: 'RS256' })}.${b(null)}.sig`), null);
+  assert.equal(decodeJwt(`${b({ alg: 'RS256' })}.${b([1])}.sig`), null);
+  assert.equal(decodeJwt(`${b({ alg: 'RS256' })}.${b(5)}.sig`), null);
+  assert.equal(decodeJwt(`${b('x')}.${b({ a: 1 })}.sig`), null);
+  assert.ok(decodeJwt(`${b({ alg: 'RS256' })}.${b({ a: 1 })}.sig`));
+});

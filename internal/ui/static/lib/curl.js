@@ -3,7 +3,7 @@
 const DROP = new Set(['host', 'content-length', 'accept-encoding', 'connection', 'user-agent']);
 const REDACTED = '[REDACTED]';
 
-const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+export const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 
 export function toCurl(entry, origin) {
   const params = new URLSearchParams();

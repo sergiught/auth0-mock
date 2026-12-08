@@ -15,10 +15,14 @@ export function tokenCards(tokenClaims) {
 export function relativeTime(seconds, nowMs) {
   const diff = Math.round(seconds - nowMs / 1000);
   const abs = Math.abs(diff);
+  if (diff === 0) return 'now';
+  // The unit follows the rounded value, so 59 min 50 s reads "1 h", not "60 min".
+  const mins = Math.round(abs / 60);
+  const hours = Math.round(abs / 3600);
   let text;
   if (abs < 60) text = `${abs} s`;
-  else if (abs < 3600) text = `${Math.round(abs / 60)} min`;
-  else if (abs < 86400) text = `${Math.round(abs / 3600)} h`;
+  else if (mins < 60) text = `${mins} min`;
+  else if (hours < 24) text = `${hours} h`;
   else text = `${Math.round(abs / 86400)} d`;
   return diff >= 0 ? `in ${text}` : `${text} ago`;
 }

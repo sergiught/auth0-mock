@@ -14,14 +14,14 @@ function loadScalar() {
       s.integrity = SCALAR.integrity;
       s.crossOrigin = 'anonymous';
       s.onload = () => resolve();
-      s.onerror = () => { loading = null; reject(new Error('Scalar bundle failed to load')); };
+      s.onerror = () => { loading = null; s.remove(); reject(new Error('Scalar bundle failed to load')); };
       document.head.appendChild(s);
     });
   }
   return loading;
 }
 
-function fallbackNode() {
+function fallbackNode(onRetry) {
   const p = document.createElement('p');
   p.className = 'api-fallback';
   p.append('The API reference UI failed to load (the Scalar bundle could not be fetched). The raw OpenAPI document is still available at ');
@@ -32,7 +32,13 @@ function fallbackNode() {
     a.textContent = path;
     p.append(a);
   }
-  p.append('.');
+  p.append('. ');
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn2';
+  retry.textContent = 'Try again';
+  retry.onclick = onRetry;
+  p.append(retry);
   return p;
 }
 
@@ -79,25 +85,35 @@ export function ApiTab({ theme, hidden, ns = '' }) {
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  const gone = useRef(false);
+  // start loads Scalar and mounts it. A failed load resets the shared promise
+  // (see loadScalar), so "Try again" calls start again and really fetches again.
+  const start = async () => {
+    const ns = nsRef.current;
+    let token = '';
+    try { token = await scalarToken(ns); } catch (e) { console.warn('api reference: token preload failed', e); }
+    try {
+      await loadScalar();
+    } catch (e) {
+      if (!gone.current) { host.current.replaceChildren(fallbackNode(retry)); setState('failed'); }
+      return;
+    }
+    if (gone.current) return;
+    config.current = scalarConfig(themeRef.current === 'dark', token, ns);
+    app.current = window.Scalar.createApiReference(host.current, config.current);
+    setState('ready');
+    // The picker may have moved while the bundle loaded.
+    if (nsRef.current !== ns) refreshToken(nsRef.current);
+  };
+  const retry = () => {
+    host.current.replaceChildren();
+    setState('loading');
+    start();
+  };
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      let token = '';
-      try { token = await scalarToken(ns); } catch (e) { console.warn('api reference: token preload failed', e); }
-      try {
-        await loadScalar();
-      } catch (e) {
-        if (!cancelled) { host.current.replaceChildren(fallbackNode()); setState('failed'); }
-        return;
-      }
-      if (cancelled) return;
-      config.current = scalarConfig(themeRef.current === 'dark', token, ns);
-      app.current = window.Scalar.createApiReference(host.current, config.current);
-      setState('ready');
-      // The picker may have moved while the bundle loaded.
-      if (nsRef.current !== ns) refreshToken(nsRef.current);
-    })();
-    return () => { cancelled = true; };
+    gone.current = false;
+    start();
+    return () => { gone.current = true; };
   }, []);
 
   // A namespace switch, or the tab becoming active again, refreshes the token

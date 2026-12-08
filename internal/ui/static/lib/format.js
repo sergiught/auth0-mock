@@ -26,3 +26,11 @@ export function formatBytes(n) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+// formFields returns [[key, value], ...] for a urlencoded form body, or null
+// for any other content type or a body that is not a non-empty string.
+export function formFields(body, contentType) {
+  if (typeof body !== 'string' || body === '') return null;
+  if (!/^application\/x-www-form-urlencoded\b/i.test(contentType || '')) return null;
+  return [...new URLSearchParams(body).entries()];
+}
