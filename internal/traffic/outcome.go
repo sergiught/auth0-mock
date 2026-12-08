@@ -74,6 +74,7 @@ func redactNearMisses(nm []matches.NearMiss, queryWithheld, bodyWithheld bool) [
 			} else {
 				d.Want, d.Got = redactRaw(d.Field, d.Want), redactRaw(d.Field, d.Got)
 			}
+			d.Field = redactPathText(d.Field)
 			out[i].Differences[j] = d
 		}
 	}

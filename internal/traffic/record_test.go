@@ -388,3 +388,19 @@ func TestRecord_NearMissArraysAndExactClaimNumbers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "9007199254740993")
 }
+
+func TestRedactPathText(t *testing.T) {
+	for in, want := range map[string]string{
+		"body.user_metadata.password.SECRET":         "body.user_metadata.password.[REDACTED]",
+		"body.password":                              "body.password",
+		"body.user.name":                             "body.user.name",
+		"Wrong email or password.":                   "Wrong email or password.",
+		"differed on body.a.client_secret.X, body.b": "differed on body.a.client_secret.[REDACTED], body.b",
+		"body.items[0].password.x.y":                 "body.items[0].password.[REDACTED]",
+		"no registered match POST /api/v2/users":     "no registered match POST /api/v2/users",
+		"headers.Authorization.Bearer":               "headers.Authorization.[REDACTED]",
+		"":                                           "",
+	} {
+		assert.Equal(t, want, redactPathText(in), in)
+	}
+}

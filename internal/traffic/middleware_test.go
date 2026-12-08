@@ -498,3 +498,32 @@ func TestMiddleware_NearMissJSONStringsWithholdNestedURLs(t *testing.T) {
 		assert.Contains(t, string(out), `"field":"headers.X-Debug"`, name)
 	}
 }
+
+func TestMiddleware_PathsBelowSensitiveKeysAreRedacted(t *testing.T) {
+	const field = "body.user_metadata.password.SECRET"
+
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: field, Reason: "missing", Want: json.RawMessage(`true`)},
+	}}}
+	resp := `{"statusCode":404,"error":"Not Found","message":"no registered match POST /api/v2/users; closest stub differed on ` + field + `"}`
+
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(404)
+		_, _ = w.Write([]byte(resp))
+	}, "POST", "/api/v2/users", strings.NewReader(`{"user_metadata":{"password":{"SECRET":true}}}`),
+		map[string]string{"Content-Type": "application/json"})
+
+	e := l.List(0, 0)[0]
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+
+	assert.Contains(t, string(out), "password.[REDACTED]")
+	assert.Equal(t, "body.user_metadata.password.[REDACTED]", e.NearMisses[0].Differences[0].Field)
+	assert.NotContains(t, e.ErrorDescription, "SECRET")
+	assert.NotContains(t, string(e.ResponseBody), "SECRET")
+	assert.NotContains(t, string(out), "SECRET")
+}

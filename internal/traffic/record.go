@@ -280,6 +280,8 @@ func marshalNoEscape(v any) json.RawMessage {
 func redactJSONValue(v any) any {
 	switch t := v.(type) {
 	case string:
+		t = redactPathText(t)
+
 		trimmed := strings.TrimSpace(t)
 		if !strings.ContainsAny(t, "{[") {
 			return t
@@ -321,6 +323,35 @@ func redactJSONValue(v any) any {
 	}
 
 	return v
+}
+
+var pathToken = regexp.MustCompile(`[A-Za-z0-9_.\[\]-]+`)
+
+// redactPathText masks what follows a sensitive segment in any dotted or
+// bracketed path found in free text, so a path like
+// body.user_metadata.password.SECRET becomes body.user_metadata.password.[REDACTED].
+// A path that ends at the sensitive segment, and plain prose, stay as they are.
+func redactPathText(s string) string {
+	return pathToken.ReplaceAllStringFunc(s, func(tok string) string {
+		start := 0
+		for i := 0; i <= len(tok); i++ {
+			if i < len(tok) && tok[i] != '.' && tok[i] != '[' && tok[i] != ']' {
+				continue
+			}
+
+			if i > start && isSensitive(tok[start:i]) {
+				if strings.Trim(tok[i:], ".[]-") == "" {
+					return tok
+				}
+
+				return tok[:i] + "." + matches.RedactedValue
+			}
+
+			start = i + 1
+		}
+
+		return tok
+	})
 }
 
 // cleanString masks secrets embedded in a summary string.
