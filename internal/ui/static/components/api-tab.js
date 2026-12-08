@@ -78,7 +78,7 @@ export function ApiTab({ theme, hidden, ns = '' }) {
         return;
       }
       if (cancelled) return;
-      config.current = scalarConfig(theme === 'dark', token, ns);
+      config.current = scalarConfig(themeRef.current === 'dark', token, ns);
       app.current = window.Scalar.createApiReference(host.current, config.current);
       setState('ready');
       // The picker may have moved while the bundle loaded.
