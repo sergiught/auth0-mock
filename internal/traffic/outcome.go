@@ -95,7 +95,35 @@ func redactRaw(field string, raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 
-	return marshalNoEscape(redactJSONValue(v))
+	return marshalNoEscape(withholdSensitiveText(v))
+}
+
+// withholdSensitiveText redacts v like redactJSONValue and also withholds any
+// plain string, at any depth, that still names a sensitive field (a repeated
+// query parameter arrives as an array of such strings).
+func withholdSensitiveText(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if isSensitive(k) {
+				t[k] = matches.RedactedValue
+			} else {
+				t[k] = withholdSensitiveText(val)
+			}
+		}
+	case []any:
+		for i := range t {
+			t[i] = withholdSensitiveText(t[i])
+		}
+	case string:
+		if r, _ := redactJSONValue(t).(string); r != t || !containsSensitive([]byte(t)) {
+			return r
+		}
+
+		return withheldBody
+	}
+
+	return v
 }
 
 func (s *slot) get() (outcome, expectationID string, nearMisses []matches.NearMiss) {

@@ -422,8 +422,11 @@ func parseParams(body []byte) map[string]string {
 }
 
 func jsonObject(body []byte) map[string]any {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+
 	var obj map[string]any
-	if json.Unmarshal(body, &obj) != nil {
+	if dec.Decode(&obj) != nil || dec.More() {
 		return nil
 	}
 

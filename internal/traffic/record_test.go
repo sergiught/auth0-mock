@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/internal/matches"
 )
 
 func TestRecord_RequestBody(t *testing.T) {
@@ -365,4 +367,24 @@ func TestRecord_SensitiveNameOutsideParameterNameWithheld(t *testing.T) {
 func TestRecord_ValueThatIsOnlyAFieldNameIsKept(t *testing.T) {
 	assert.False(t, unreliableForm("grant_type=password&client_id=c"))
 	assert.True(t, unreliableForm(`{"password":"SECRET=password`))
+}
+
+func TestRecord_NearMissArraysAndExactClaimNumbers(t *testing.T) {
+	got := redactRaw("query.q", json.RawMessage(`["https://app/cb?password=SECRET","other"]`))
+
+	out, err := json.Marshal(Entry{NearMisses: []matches.NearMiss{{Differences: []matches.Difference{{Field: "query.q", Got: got}}}}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+	assert.Contains(t, string(out), "other")
+
+	tok := jwt(`{"sub":"u1","id":9007199254740993}`)
+	r := httptest.NewRequest(http.MethodGet, "/userinfo", nil)
+	r.Header.Set("Authorization", "Bearer "+tok)
+
+	e := Entry{Path: "/userinfo", Status: 200}
+	summarize(&e, r, nil, true, []byte(`{"access_token":"`+tok+`"}`), true)
+
+	out, err = json.Marshal(e)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "9007199254740993")
 }
