@@ -57,3 +57,10 @@ export function pushCapped(buf, entry, cap) {
   if (buf.length > cap) buf.splice(0, buf.length - cap);
   return buf;
 }
+
+// visibleEntries returns the newest cap entries of an oldest-first list, and
+// how many older ones are left out.
+export function visibleEntries(entries, cap = 500) {
+  const hidden = Math.max(0, entries.length - cap);
+  return { shown: hidden ? entries.slice(hidden) : entries, hidden };
+}

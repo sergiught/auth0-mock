@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statusClass, formatTime, formatDuration, formatBytes } from '../static/lib/format.js';
+import { statusClass, formatTime, formatDuration, formatBytes, formFields } from '../static/lib/format.js';
 
 test('statusClass', () => {
   assert.equal(statusClass(200), 'ok');
@@ -30,4 +30,15 @@ test('formatBytes', () => {
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
+});
+
+test('formFields', () => {
+  const ct = 'application/x-www-form-urlencoded';
+  assert.deepEqual(formFields('a=1&b=x%20y&a=2', ct), [['a', '1'], ['b', 'x y'], ['a', '2']]);
+  assert.deepEqual(formFields('client_secret=%5BREDACTED%5D&c=1', ct + '; charset=UTF-8'), [['client_secret', '[REDACTED]'], ['c', '1']]);
+  assert.deepEqual(formFields('client_secret=[REDACTED]', ct), [['client_secret', '[REDACTED]']]);
+  assert.equal(formFields('a=1', 'application/json'), null);
+  assert.equal(formFields('a=1', undefined), null);
+  assert.equal(formFields({ a: 1 }, ct), null);
+  assert.equal(formFields('', ct), null);
 });

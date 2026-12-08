@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped } from '../static/lib/feed.js';
+import { KINDS, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped, visibleEntries } from '../static/lib/feed.js';
 
 const e = (seq, extra = {}) => ({ seq, kind: 'auth', method: 'POST', path: '/oauth/token', status: 200, namespace: '', ...extra });
 const all = { kinds: KINDS, errorsOnly: false, namespace: '*', text: '' };
@@ -91,4 +91,16 @@ test('pushCapped drops the oldest entries beyond cap', () => {
   const buf = [];
   for (let i = 1; i <= 5; i++) pushCapped(buf, { seq: i }, 3);
   assert.deepEqual(buf.map((x) => x.seq), [3, 4, 5]);
+});
+
+test('visibleEntries shows the newest cap entries', () => {
+  const list = [e(1), e(2), e(3), e(4)];
+  assert.deepEqual(visibleEntries(list, 2), { shown: [e(3), e(4)], hidden: 2 });
+  assert.deepEqual(visibleEntries(list, 4), { shown: list, hidden: 0 });
+  assert.deepEqual(visibleEntries([], 2), { shown: [], hidden: 0 });
+  const big = Array.from({ length: 700 }, (_, i) => e(i + 1));
+  const v = visibleEntries(big);
+  assert.equal(v.shown.length, 500);
+  assert.equal(v.hidden, 200);
+  assert.equal(v.shown[0].seq, 201);
 });

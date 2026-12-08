@@ -19,6 +19,14 @@ test('relativeTime', () => {
   assert.equal(relativeTime(s - 2 * 86400, now), '2 d ago');
 });
 
+test('relativeTime picks the unit from the rounded value', () => {
+  assert.equal(relativeTime(3590, 0), 'in 1 h');
+  assert.equal(relativeTime(-3590, 0), '1 h ago');
+  assert.equal(relativeTime(86370, 0), 'in 1 d');
+  assert.equal(relativeTime(59, 0), 'in 59 s');
+  assert.equal(relativeTime(0, 0), 'now');
+});
+
 test('claimTime and claimRows', () => {
   const now = 1_000_000_000_000;
   const t = claimTime(now / 1000 + 3600, now);

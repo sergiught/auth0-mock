@@ -1,12 +1,24 @@
 import { html, useState, useEffect } from '/ui/vendor/preact-htm.js';
-import { statusClass, formatTime, formatDuration } from '/ui/lib/format.js';
+import { statusClass, formatTime, formatDuration, formFields } from '/ui/lib/format.js';
 import { JsonView } from '/ui/components/json-view.js';
 import { WhyBox } from './why-box.js';
 import { HeadersTable } from './headers-table.js';
 import { TokenView } from './token-view.js';
 
-function Body({ body, truncated }) {
+function contentType(headers) {
+  const name = Object.keys(headers || {}).find((n) => n.toLowerCase() === 'content-type');
+  return name ? (headers[name][0] || '') : '';
+}
+
+function Body({ body, truncated, headers }) {
   if (body === undefined || body === null || body === '') return html`<p class="muted">No body.</p>`;
+  // A truncated form body may end mid-pair, so only whole bodies become a table.
+  const fields = truncated ? null : formFields(body, contentType(headers));
+  if (fields) {
+    return html`<table class="kv"><tbody>
+      ${fields.map(([k, v], i) => html`<tr key=${i}><th scope="row">${k}</th><td>${v}</td></tr>`)}
+    </tbody></table>`;
+  }
   return html`<div>
     ${truncated ? html`<p class="muted">Body truncated to the first 16 KB.</p>` : null}
     ${truncated || (typeof body !== 'object')
@@ -16,7 +28,7 @@ function Body({ body, truncated }) {
 }
 
 function Pane({ headers, body, truncated }) {
-  return html`<div class="pane"><h3>Headers</h3><${HeadersTable} headers=${headers} /><h3>Body</h3><${Body} body=${body} truncated=${truncated} /></div>`;
+  return html`<div class="pane"><h3>Headers</h3><${HeadersTable} headers=${headers} /><h3>Body</h3><${Body} body=${body} truncated=${truncated} headers=${headers} /></div>`;
 }
 
 // onCreateStub opens the stub editor; the owner renders it outside this
