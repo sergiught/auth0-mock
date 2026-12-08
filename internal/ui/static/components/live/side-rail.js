@@ -1,6 +1,7 @@
 import { html, useState, useContext } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
 import { railNamespace, loadOpen, saveOpen } from '/ui/lib/panels.js';
+import { safeStorage } from '/ui/lib/storage.js';
 import { StubsPanel } from './stubs-panel.js';
 import { StoredPanel } from './stored-panel.js';
 import { ClockPanel } from './clock-panel.js';
@@ -18,12 +19,12 @@ const SECTIONS = [
 export function SideRail({ tick, confirm }) {
   const { namespace } = useContext(App);
   const ns = railNamespace(namespace);
-  const [state, setState] = useState(() => loadOpen(localStorage, window.matchMedia('(max-width: 1100px)').matches));
-  const update = (next) => { saveOpen(localStorage, next); setState(next); };
+  const [state, setState] = useState(() => loadOpen(safeStorage, window.matchMedia('(max-width: 1100px)').matches));
+  const update = (next) => { saveOpen(safeStorage, next); setState(next); };
   const toggle = (id) => update({ ...state, sections: state.sections.includes(id) ? state.sections.filter((s) => s !== id) : [...state.sections, id] });
 
   if (!state.rail) {
-    return html`<button type="button" class="rail-open glass" aria-label="Show the side panels" aria-expanded="false" onClick=${() => update({ ...state, rail: true })}>‹</button>`;
+    return html`<button type="button" class="rail-open glass" aria-label="Show mock controls" aria-expanded="false" onClick=${() => update({ ...state, rail: true })}><span aria-hidden="true">‹</span> Mock controls</button>`;
   }
   return html`<div class="rail glass">
     <div class="rail-head">

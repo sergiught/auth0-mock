@@ -36,7 +36,7 @@ export function StubsPanel({ ns, tick, open, confirm }) {
       ${data.map((x) => html`<li key=${x.id} class="rail-item">
         <span class="m">${x.method}</span>
         <span class="rail-path" title=${x.path}>${x.path}</span>
-        <span class="rail-hits" title="Times this stub answered">${x.hits}</span>
+        <span class="rail-hits" title="Times this stub answered" aria-label=${x.hits + (x.hits === 1 ? ' hit' : ' hits')}>${x.hits}</span>
         <button type="button" class="rail-x" aria-label=${'Delete stub ' + x.method + ' ' + x.path} onClick=${() => removeOne(x)}>×</button>
       </li>`)}
     </ul>`}

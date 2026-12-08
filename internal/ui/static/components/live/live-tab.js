@@ -3,6 +3,7 @@ import { App } from '/ui/lib/context.js';
 import { matchesFilter, mergeEntries, isReset, isRestart } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
 import { shouldRefresh, debounce } from '/ui/lib/panels.js';
+import { safeStorage } from '/ui/lib/storage.js';
 import { Dialog } from '/ui/components/dialog.js';
 import { Toolbar } from './toolbar.js';
 import { Feed } from './feed.js';
@@ -38,7 +39,7 @@ function EmptyState() {
 }
 
 export function LiveTab() {
-  const { namespace, toast } = useContext(App);
+  const { namespace, setNamespace, toast } = useContext(App);
   const [loadError, setLoadError] = useState('');
   const [cap, setCap] = useState(null); // null while loading, 0 when recording is off
   const [entries, setEntries] = useState([]);
@@ -49,7 +50,7 @@ export function LiveTab() {
   const [paused, setPaused] = useState(false);
   const [pending, setPending] = useState(0);
   const [selected, setSelected] = useState(null);
-  const [filters, setFiltersState] = useState(() => loadFilters(localStorage));
+  const [filters, setFiltersState] = useState(() => loadFilters(safeStorage));
   const [confirmClear, setConfirmClear] = useState(false);
   const [ask, setAsk] = useState(null); // {title, body, label, run} for a rail confirm
   const [tick, setTick] = useState(0);
@@ -63,7 +64,7 @@ export function LiveTab() {
   const refreshRail = useMemo(() => debounce(() => setTick((n) => n + 1), REFRESH_MS), []);
   useEffect(() => refreshRail.cancel, [refreshRail]);
 
-  const setFilters = useCallback((f) => { saveFilters(localStorage, f); setFiltersState(f); }, []);
+  const setFilters = useCallback((f) => { saveFilters(safeStorage, f); setFiltersState(f); }, []);
 
   const flush = useCallback(() => {
     raf.current = 0;
@@ -148,11 +149,14 @@ export function LiveTab() {
 
   const selectedEntry = entries.find((e) => e.seq === selected) || null;
   const total = entries.filter((e) => !isReset(e)).length;
+  const nsEmpty = namespace !== '*' && total > 0 && !entries.some((e) => !isReset(e) && (e.namespace || '') === namespace);
   return html`<section class="live">
     <div class="live-feed glass">
       <${Toolbar} filters=${filters} setFilters=${setFilters} paused=${paused} pending=${pending} onTogglePause=${togglePause} onClear=${() => setConfirmClear(true)} connected=${connected || !dropped} canClear=${entries.length > 0} />
       ${total === 0 && !paused ? html`<${EmptyState} />` : rows.length === 0
-        ? html`<p class="muted center pad">No requests match the filters.</p>`
+        ? (nsEmpty
+          ? html`<div class="center pad"><p class="muted">No requests in namespace ${namespace || 'default'}.</p><button type="button" class="btn2" onClick=${() => setNamespace('*')}>Show all namespaces</button></div>`
+          : html`<p class="muted center pad">No requests match the filters.</p>`)
         : html`<${Feed} rows=${rows} selected=${selected} fresh=${fresh} showNamespace=${namespace === '*'} onSelect=${setSelected} />`}
     </div>
     <div class="live-detail glass" data-selected=${selectedEntry ? selectedEntry.seq : ''}>

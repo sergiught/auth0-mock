@@ -34,3 +34,28 @@ test('scalarConfig token and theme', () => {
   assert.equal(c.darkMode, false);
   assert.equal(c.authentication.securitySchemes.bearerAuth.token, 'tok');
 });
+
+test('mgmtFetch drops the cached token and retries once on 401', async () => {
+  const { mgmtFetch } = await import('../static/lib/api.js');
+  const realFetch = globalThis.fetch;
+  globalThis.location = { origin: 'http://h' };
+  let minted = 0;
+  const seen = [];
+  globalThis.fetch = async (path, opts) => {
+    if (path === '/oauth/token') {
+      minted++;
+      return { ok: true, json: async () => ({ access_token: 'tok' + minted, expires_in: 3600 }) };
+    }
+    seen.push(opts.headers.Authorization);
+    return { ok: true, status: opts.headers.Authorization === 'Bearer tok1' ? 401 : 200 };
+  };
+  try {
+    const resp = await mgmtFetch('/api/v2/users', {}, 'retry-ns');
+    assert.equal(resp.status, 200);
+    assert.deepEqual(seen, ['Bearer tok1', 'Bearer tok2']);
+    assert.equal(minted, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.location;
+  }
+});

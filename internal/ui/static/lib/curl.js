@@ -16,10 +16,11 @@ export function toCurl(entry, origin) {
   const parts = [`curl -X ${entry.method} ${quote(url)}`];
   for (const [name, values] of Object.entries(entry.requestHeaders || {})) {
     const lower = name.toLowerCase();
-    if (DROP.has(lower)) continue;
+    if (DROP.has(lower) || (entry.namespace && lower === 'x-auth0-mock-namespace')) continue;
     const value = values.join(', ');
     if (lower === 'authorization') {
-      parts.push(`-H ${quote(`${name}: ${value === REDACTED ? 'Bearer $TOKEN' : value}`)}`);
+      if (value === REDACTED) parts.push(`-H "${name}: Bearer $TOKEN"`);
+      else parts.push(`-H ${quote(`${name}: ${value}`)}`);
     } else if (lower === 'cookie') {
       if (value !== REDACTED) parts.push(`-H ${quote(`${name}: ${value}`)}`);
     } else {

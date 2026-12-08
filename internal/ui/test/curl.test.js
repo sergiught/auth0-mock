@@ -21,7 +21,7 @@ test('basic command', () => {
 
 test('redacted Authorization becomes a token variable; Cookie is dropped', () => {
   const c = toCurl({ ...base, requestHeaders: { Authorization: ['[REDACTED]'], Cookie: ['[REDACTED]'] } }, 'http://h');
-  assert.ok(c.includes("-H 'Authorization: Bearer $TOKEN'"));
+  assert.ok(c.includes('-H "Authorization: Bearer $TOKEN"'));
   assert.ok(!c.includes('Cookie'));
 });
 
@@ -45,4 +45,14 @@ test('query string is included and no body means no -d', () => {
 test('string request body is sent as is', () => {
   const c = toCurl({ ...base, requestBody: 'a=1&b=2' }, 'http://h');
   assert.ok(c.includes("-d 'a=1&b=2'"));
+});
+
+test('Authorization placeholder uses double quotes so the shell expands it', () => {
+  const c = toCurl({ ...base, requestHeaders: { Authorization: ['[REDACTED]'] } }, 'http://h');
+  assert.ok(c.includes('-H "Authorization: Bearer $TOKEN"'));
+});
+
+test('recorded namespace header is not duplicated', () => {
+  const c = toCurl({ ...base, namespace: 'team-a', requestHeaders: { 'X-Auth0-Mock-Namespace': ['team-a'] } }, 'http://h');
+  assert.equal(c.split('X-Auth0-Mock-Namespace').length - 1, 1);
 });

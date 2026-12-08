@@ -43,6 +43,13 @@ export async function mgmtToken(ns = '') {
 }
 
 export async function mgmtFetch(path, opts = {}, ns = '') {
-  const token = await mgmtToken(ns);
-  return adminFetch(path, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } }, ns);
+  const send = async () => {
+    const token = await mgmtToken(ns);
+    return adminFetch(path, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } }, ns);
+  };
+  const resp = await send();
+  if (resp.status !== 401) return resp;
+  // The mock may have restarted or its clock moved: drop the cached token and retry once.
+  cache.delete(ns && ns !== '*' ? ns : '');
+  return send();
 }

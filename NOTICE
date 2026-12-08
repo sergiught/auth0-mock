@@ -58,3 +58,27 @@ To regenerate the per-module LICENSE bundle locally, run `make licenses`
 (this is the bundle the release pipeline ships in `licenses/`). The SBOM
 is produced by syft during the release pipeline; install syft locally and
 run `syft .` to reproduce it ad-hoc.
+
+
+Bundled JavaScript
+------------------
+
+The web UI at /ui/ is served with a vendored, unmodified copy of htm's Preact standalone build, embedded
+into the binary via go:embed at:
+
+  internal/ui/static/vendor/preact-htm.js
+
+It bundles two libraries:
+
+  htm 3.1.1 (Apache License 2.0)
+    Copyright 2018 Google Inc.
+    Source:  https://github.com/developit/htm
+    Licence: https://www.apache.org/licenses/LICENSE-2.0
+
+  Preact 10.x (MIT License; the exact patch version is not recorded in the bundle)
+    Copyright (c) 2015-present Jason Miller
+    Source:  https://github.com/preactjs/preact
+    Licence: https://github.com/preactjs/preact/blob/main/LICENSE
+
+The file was fetched from
+https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js; only the header comment was added.

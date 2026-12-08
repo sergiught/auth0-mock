@@ -11,12 +11,14 @@ export function WhyBox({ entry, onCreateStub }) {
     const fail = () => toast('Copy failed, select the text instead');
     if (navigator.clipboard) navigator.clipboard.writeText(toCurl(entry, location.origin)).then(done, fail); else fail();
   };
-  return html`<div class=${'why' + (why ? ' ' + why.tone : '')}>
-    ${why ? html`<div class="why-title">${why.title}</div>
-      ${why.lines.map((l) => html`<div class="why-line">${l}</div>`)}` : null}
-    <div class="why-actions">
-      <button type="button" class="btn2" onClick=${copy}>Copy curl</button>
-      ${why && why.canStub ? html`<button type="button" class="btn" onClick=${onCreateStub}>Create stub for this call</button>` : null}
-    </div>
+  const actions = html`<div class="why-actions">
+    <button type="button" class="btn2" onClick=${copy}>Copy curl</button>
+    ${why && why.canStub ? html`<button type="button" class="btn" onClick=${onCreateStub}>Create stub for this call</button>` : null}
+  </div>`;
+  if (!why) return actions;
+  return html`<div class=${'why ' + why.tone}>
+    <div class="why-title">${why.title}</div>
+    ${why.lines.map((l) => html`<div class="why-line">${l}</div>`)}
+    ${actions}
   </div>`;
 }

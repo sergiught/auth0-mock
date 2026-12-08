@@ -116,10 +116,10 @@ jobs:
           cache: npm
           cache-dependency-path: examples/node/package-lock.json
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: make test-examples
-        run: make test-examples
       - name: web UI unit tests
         run: node --test internal/ui/test/*.test.js
+      - name: make test-examples
+        run: make test-examples
 
   testcontainers:
     name: testcontainers (Go, Node, Python, Java)
