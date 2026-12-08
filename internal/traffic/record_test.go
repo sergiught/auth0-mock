@@ -412,3 +412,26 @@ func TestRedactPathText(t *testing.T) {
 		assert.Equal(t, want, redactPathText(in), in)
 	}
 }
+
+func TestRedactAssignments(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://app/cb?password=SECRET":   "https://app/cb?password=[REDACTED]",
+		"/bye?password=SECRET":             "/bye?password=[REDACTED]",
+		"a=1&password=SECRET&b=2":          "a=1&password=[REDACTED]&b=2",
+		"x Password = SECRET y":            "x Password = [REDACTED] y",
+		"cb?client_secret=a;b":             "cb?client_secret=[REDACTED];b",
+		"password=[REDACTED]":              "password=[REDACTED]",
+		"client%5Fsecret=X":                withheldBody,
+		"cb?password%3DX":                  withheldBody,
+		"cb?client\\u005fsecret=X":         withheldBody,
+		"xpassword=SECRET":                 "xpassword=SECRET",
+		"Wrong email or password.":         "Wrong email or password.",
+		"password: too short":              "password: too short",
+		"the password is wrong":            "the password is wrong",
+		"https://app/cb?code=abc&state=s1": "https://app/cb?code=abc&state=s1",
+	} {
+		got, withheld := redactAssignments(in)
+		assert.Equal(t, want, got, in)
+		assert.Equal(t, want == withheldBody, withheld, in)
+	}
+}

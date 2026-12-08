@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -528,4 +529,34 @@ func TestMiddleware_PathsBelowSensitiveKeysAreRedacted(t *testing.T) {
 	for _, leak := range []string{"SECRET", "p@ss", "wörd", "@ss"} {
 		assert.NotContains(t, string(out), leak)
 	}
+}
+
+func TestMiddleware_SecretAssignmentsInPlainStringsAreRedacted(t *testing.T) {
+	read := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(400)
+	}
+
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":"unsupported_grant_type","error_description":"grant_type https://app/cb?password=SECRET is not supported"}`))
+	}, "POST", "/oauth/token", strings.NewReader("grant_type="+url.QueryEscape("https://app/cb?password=SECRET")),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+
+	out, err := json.Marshal(l.List(0, 0)[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+
+	l = traffic.New(10)
+	serve(l, false, read, "POST", "/admin0/expectations",
+		strings.NewReader(`{"request":{"method":"GET","path":"/api/v2/x"},"response":{"status":302,"headers":{"Location":"/bye?password=SECRET"}}}`),
+		map[string]string{"Content-Type": "application/json"})
+
+	out, err = json.Marshal(l.List(0, 0)[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SECRET")
+	assert.Contains(t, string(out), "/bye?password=[REDACTED]")
 }

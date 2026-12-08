@@ -282,8 +282,13 @@ func redactJSONValue(v any) any {
 	case string:
 		t = redactPathText(t)
 
+		t, withheld := redactAssignments(t)
+		if withheld {
+			return withheldBody
+		}
+
 		trimmed := strings.TrimSpace(t)
-		if !strings.ContainsAny(t, "{[") {
+		if !strings.ContainsAny(strings.ReplaceAll(t, matches.RedactedValue, ""), "{[") {
 			return t
 		}
 
@@ -350,6 +355,37 @@ func redactPathText(s string) string {
 	}
 
 	return s
+}
+
+var assignment = func() *regexp.Regexp {
+	names := make([]string, len(sensitiveKeys))
+	for i, k := range sensitiveKeys {
+		names[i] = regexp.QuoteMeta(k)
+	}
+
+	return regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])(` + strings.Join(names, "|") + `)(\s*=\s*)([^&#\s"';,]*)`)
+}()
+
+// redactAssignments masks the value of every name=value assignment of a
+// sensitive name in plain text (a URL query, a header value). A string that
+// only names one once escaped (client%5Fsecret=x) is withheld whole, reported
+// by the second result. Prose such as "password: too short" is left alone.
+func redactAssignments(s string) (string, bool) {
+	redact := func(in string) string { return assignment.ReplaceAllString(in, "${1}${2}${3}"+matches.RedactedValue) }
+
+	s = redact(s)
+
+	b := []byte(s)
+	for range 4 {
+		b = normalise(backslashRun.ReplaceAll(b, []byte(`\`)))
+		for _, m := range assignment.FindAllSubmatch(b, -1) {
+			if !strings.EqualFold(string(m[4]), matches.RedactedValue) {
+				return withheldBody, true
+			}
+		}
+	}
+
+	return s, false
 }
 
 // cleanString masks secrets embedded in a summary string.
