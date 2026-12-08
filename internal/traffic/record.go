@@ -338,9 +338,13 @@ func redactJSONValue(v any) any {
 // "password. Retry") stays as it is.
 func redactPathText(s string) string {
 	for i := 0; i < len(s); i++ {
-		if i > 0 && !strings.ContainsRune(" \t\r\n.[\"'(", rune(s[i-1])) {
+		if i > 0 && !strings.ContainsRune(" \t\r\n.[]\"'(", rune(s[i-1])) {
 			continue
 		}
+
+		// Inside a dotted path, whatever follows the next dot or bracket is part of
+		// the key, even whitespace.
+		inner := i > 0 && strings.ContainsRune(".[]", rune(s[i-1]))
 
 		for _, k := range sensitiveKeys {
 			end := i + len(k)
@@ -348,7 +352,11 @@ func redactPathText(s string) string {
 				continue
 			}
 
-			if (s[end] == '.' || s[end] == '[') && end+1 < len(s) && !strings.ContainsRune(" \t\r\n", rune(s[end+1])) {
+			if s[end] != '.' && s[end] != '[' {
+				continue
+			}
+
+			if inner || (end+1 < len(s) && !strings.ContainsRune(" \t\r\n", rune(s[end+1]))) {
 				return s[:end] + "." + matches.RedactedValue
 			}
 		}
