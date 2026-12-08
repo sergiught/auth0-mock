@@ -293,7 +293,7 @@ func TestRecord_FormNamesAndPrefixedJSON(t *testing.T) {
 		assert.NotContains(t, string(raw), "SECRET", b)
 	}
 
-	resp := `{"error":"unsupported_grant_type","error_description":"grant_type {\\"password\\":\\"SECRET\\"} is not supported"}`
+	resp := `{"error":"unsupported_grant_type","error_description":"grant_type {\"password\":\"SECRET\"} is not supported"}`
 	e := Entry{Path: "/oauth/token", Status: 400}
 	e.ResponseBody, _ = encodeResponseBody("application/json", []byte(resp), int64(len(resp)))
 	summarize(&e, httptest.NewRequest(http.MethodPost, "/oauth/token", nil), nil, true, []byte(resp), true)

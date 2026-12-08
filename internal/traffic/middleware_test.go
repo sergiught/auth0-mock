@@ -440,3 +440,34 @@ func TestMiddleware_JSONArrayBodyIsNotParsedAsForm(t *testing.T) {
 	assert.NotContains(t, string(out), "TAILSECRET")
 	assert.Empty(t, e.ClientID)
 }
+
+func TestMiddleware_InnerJSONKeepsExactNumbers(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(200)
+	}, "POST", "/x", strings.NewReader(`{"data":"{\"id\":9007199254740993,\"password\":\"x\"}"}`),
+		map[string]string{"Content-Type": "application/json"})
+
+	out, err := json.Marshal(l.List(0, 0)[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "9007199254740993")
+	assert.NotContains(t, string(out), `\"x\"`)
+}
+
+func TestMiddleware_NearMissInnerJSONKeepsExactNumbers(t *testing.T) {
+	nm := []matches.NearMiss{{ExpectationID: "e", Differences: []matches.Difference{
+		{Field: "headers.X", Reason: "mismatch", Got: json.RawMessage(`"{\"id\":9007199254740993,\"password\":\"x\"}"`)},
+	}}}
+
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		traffic.MarkOutcome(r.Context(), "no_match", "", nm)
+		w.WriteHeader(404)
+	}, "GET", "/api/v2/x", nil, nil)
+
+	out, err := json.Marshal(l.List(0, 0)[0].NearMisses)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "9007199254740993")
+	assert.NotContains(t, string(out), `\"x\"`)
+}

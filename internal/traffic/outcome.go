@@ -103,8 +103,11 @@ func redactRaw(field string, raw json.RawMessage) json.RawMessage {
 	if s, isString := v.(string); isString {
 		// A string may be truncated JSON or form text; mask it like a body.
 		if containsSensitive([]byte(s)) {
+			innerDec := json.NewDecoder(strings.NewReader(s))
+			innerDec.UseNumber()
+
 			var inner any
-			if json.Unmarshal([]byte(s), &inner) != nil {
+			if innerDec.Decode(&inner) != nil || innerDec.More() {
 				return jsonString(withheldBody)
 			}
 
