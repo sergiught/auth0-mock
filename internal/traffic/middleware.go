@@ -56,7 +56,7 @@ func excluded(method, path string) bool {
 	}
 
 	switch path {
-	case "/healthz", "/readyz", "/openapi.json", "/openapi.yaml", "/favicon.ico":
+	case "/", "/healthz", "/readyz", "/openapi.json", "/openapi.yaml", "/favicon.ico":
 		return true
 	}
 

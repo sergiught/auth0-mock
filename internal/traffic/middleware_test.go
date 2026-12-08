@@ -45,6 +45,7 @@ func TestMiddleware_SkipsExcludedPaths(t *testing.T) {
 		{"POST", "/admin0/traffic", false},
 		{"DELETE", "/admin0/traffic", false},
 		{"GET", "/admin0/traffic/stream", false},
+		{"GET", "/", false},
 		{"GET", "/ui", false},
 		{"GET", "/ui/app.js", false},
 		{"GET", "/docs", false},
