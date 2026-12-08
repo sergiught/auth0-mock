@@ -330,3 +330,14 @@ select option { color: #18181b; background: #fff; }
   .pg-split { grid-template-columns: minmax(0, 1fr); }
 }
 .scope-field { display: flex; flex-direction: column; gap: 6px; }
+
+.steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.step { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; color: var(--muted); }
+.step-mark { width: 14px; text-align: center; }
+.step.now { color: var(--text); }
+.step.done .step-mark { color: var(--ok); }
+.step.error { color: var(--err); }
+.step-note { flex-basis: 100%; padding-left: 20px; }
+.user-code { font: 600 28px/1.2 ui-monospace, monospace; letter-spacing: .15em; user-select: all; }
+.sel { user-select: all; word-break: break-all; font-family: ui-monospace, monospace; font-size: 12px; }
+.pg-form .btn2 { align-self: flex-start; }
