@@ -67,7 +67,10 @@ export function ApiTab({ theme, hidden, ns = '' }) {
     let token = '';
     try { token = await mgmtToken(next); } catch (e) { console.warn('api reference: token failed', e); }
     if (nsRef.current !== next || !app.current || typeof app.current.updateConfiguration !== 'function') return;
-    const { servers, authentication } = scalarConfig(false, token, next);
+    const { servers } = scalarConfig(false, token, next);
+    // Always send the token, even an empty one, so a failed mint never leaves
+    // the previous namespace's token attached to the new namespace's server.
+    const authentication = { preferredSecurityScheme: 'bearerAuth', securitySchemes: { bearerAuth: { token } } };
     app.current.updateConfiguration({ servers, authentication });
   };
   useEffect(() => {
