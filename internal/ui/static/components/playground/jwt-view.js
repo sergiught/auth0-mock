@@ -42,7 +42,7 @@ function Value({ row }) {
   return html`<span>${typeof row.value === 'string' ? row.value : JSON.stringify(row.value)}</span>`;
 }
 
-function ExpireButton({ exp, ns }) {
+function ExpireButton({ exp, ns, onAdvanced }) {
   const { toast } = useContext(App);
   const [busy, setBusy] = useState(false);
   const run = async () => {
@@ -59,6 +59,7 @@ function ExpireButton({ exp, ns }) {
       }, ns);
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       toast('Clock advanced: this token has now expired');
+      onAdvanced();
     } catch (e) {
       toast('Could not advance the clock: ' + e.message);
     }
@@ -67,12 +68,28 @@ function ExpireButton({ exp, ns }) {
   return html`<button type="button" class="btn2" disabled=${busy} onClick=${run}>Advance clock to expire</button>`;
 }
 
+// mockNow reads the mock's clock once; relative times use it so they follow the mock, not the browser.
+function useMockNow(ns) {
+  const [nowMs, setNowMs] = useState(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let gone = false;
+    adminFetch('/admin0/clock', {}, ns)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setNowMs(t); })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, [ns, n]);
+  return [nowMs, () => setN((v) => v + 1)];
+}
+
 export function JwtView({ token, ctx = {}, label }) {
   const { namespace } = useContext(App);
+  const [mockMs, reread] = useMockNow(namespace);
   const jwt = decodeJwt(String(token || '').trim());
   if (!jwt) return html`<p class="err" role="alert">Not a JWT</p>`;
   const { header, payload, parts } = jwt;
-  const rows = claimRows(payload, Date.now());
+  const rows = claimRows(payload, mockMs ?? Date.now());
   return html`<section class="token-card jwt-view">
     ${label ? html`<h3>${label}</h3>` : null}
     <div class="jwt-raw" aria-label="Token parts"><span class="jwt-h">${parts[0]}</span>.<span class="jwt-p">${parts[1]}</span>.<span class="jwt-s">${parts[2]}</span></div>
@@ -86,7 +103,7 @@ export function JwtView({ token, ctx = {}, label }) {
     return html`<tr key=${r.name}>
           <th scope="row">${r.name}</th>
           <td><${Value} row=${r} />${note ? html`<div class="claim-note">${note}</div>` : null}${r.name === 'exp' && typeof r.value === 'number'
-    ? html`<div><${ExpireButton} exp=${r.value} ns=${namespace} /></div>` : null}</td>
+    ? html`<div><${ExpireButton} exp=${r.value} ns=${namespace} onAdvanced=${reread} /></div>` : null}</td>
         </tr>`;
   })}
     </tbody></table>

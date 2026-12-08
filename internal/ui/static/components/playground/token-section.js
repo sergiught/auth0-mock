@@ -1,4 +1,4 @@
-import { html, useState } from '/ui/vendor/preact-htm.js';
+import { html, useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
 import { buildRequest, sendRequest } from '/ui/lib/request.js';
 import { ClientFields, AudienceField, ScopeChips } from './fields.js';
 import { ResultPanel } from './result-panel.js';
@@ -15,6 +15,8 @@ export function TokenSection({ ns, data, onToken }) {
   const [scopes, setScopes] = useState([]);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
 
   const submit = async (e) => {
@@ -26,12 +28,14 @@ export function TokenSection({ ns, data, onToken }) {
     setBusy(true);
     try {
       const res = await sendRequest(req);
+      if (!alive.current) return;
       setResult(res);
       if (res.ok && typeof res.body?.access_token === 'string') onToken(res.body.access_token);
     } catch (err) {
+      if (!alive.current) return;
       setResult({ request: req, status: 0, ok: false, body: { error: 'network_error', error_description: err.message } });
     }
-    setBusy(false);
+    if (alive.current) setBusy(false);
   };
 
   return html`<div class="pg-split">

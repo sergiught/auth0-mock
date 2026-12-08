@@ -18,6 +18,7 @@ export function usePlaygroundData(ns) {
   const [n, setN] = useState(0);
   useEffect(() => {
     let gone = false;
+    setData({ clients: [], audiences: [], ctx: {} });
     Promise.all([
       getJson('/admin0/export', ns),
       getJson('/admin0/permissions', ns),
