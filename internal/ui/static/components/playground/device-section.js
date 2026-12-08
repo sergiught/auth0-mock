@@ -72,7 +72,7 @@ export function DeviceSection({ ns, data, onToken }) {
 
   let at = 0;
   if (code) at = 1;
-  if (result) at = result.ok ? 3 : 1;
+  if (result) at = result.ok ? 3 : (code ? 1 : 0);
   const steps = LABELS.map((label, i) => {
     if (err && i === at) return { label, state: 'error', note: err };
     if (i < at) return { label, state: 'done' };

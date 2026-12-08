@@ -2,7 +2,7 @@ import { html, useState, useEffect, useContext } from '/ui/vendor/preact-htm.js'
 import { App } from '/ui/lib/context.js';
 import { adminFetch } from '/ui/lib/api.js';
 import { decodeJwt } from '/ui/lib/jwt.js';
-import { verifyJwt } from '/ui/lib/verify.js';
+import { verifyWithRefresh, NOT_CHECKED } from '/ui/lib/verify.js';
 import { claimRows, isLongValue } from '/ui/lib/claims.js';
 import { claimNote } from '/ui/lib/claim-notes.js';
 import { clockStep, secondsToExpire } from '/ui/lib/clock.js';
@@ -14,22 +14,24 @@ function loadJwks(ns) {
   const key = ns && ns !== '*' ? ns : '';
   if (!jwksCache.has(key)) {
     const p = adminFetch('/.well-known/jwks.json', {}, key)
-      .then((r) => (r.ok ? r.json() : { keys: [] }))
+      .then((r) => { if (!r.ok) throw new Error('jwks ' + r.status); return r.json(); })
       .catch(() => { jwksCache.delete(key); return { keys: [] }; });
     jwksCache.set(key, p);
   }
   return jwksCache.get(key);
 }
+const evictJwks = (ns) => jwksCache.delete(ns && ns !== '*' ? ns : '');
 
 function Signature({ token, ns }) {
   const [res, setRes] = useState(null);
   useEffect(() => {
     let gone = false;
     setRes(null);
-    loadJwks(ns).then((jwks) => verifyJwt(token, jwks)).then((r) => { if (!gone) setRes(r); });
+    verifyWithRefresh(token, () => loadJwks(ns), () => evictJwks(ns)).then((r) => { if (!gone) setRes(r); });
     return () => { gone = true; };
   }, [token, ns]);
   if (!res) return html`<span class="sig-badge muted">Checking signature…</span>`;
+  if (res.reason === NOT_CHECKED) return html`<span class="sig-badge muted">Signature not checked: ${res.reason}</span>`;
   return res.valid
     ? html`<span class="sig-badge ok">✓ signature valid (kid ${res.kid})</span>`
     : html`<span class="sig-badge err">✗ Not signed by this mock: ${res.reason}</span>`;
@@ -70,17 +72,17 @@ function ExpireButton({ exp, ns, onAdvanced }) {
 
 // mockNow reads the mock's clock once; relative times use it so they follow the mock, not the browser.
 function useMockNow(ns) {
-  const [nowMs, setNowMs] = useState(null);
+  const [offset, setOffset] = useState(null); // mock time minus browser time, so the clock keeps ticking
   const [n, setN] = useState(0);
   useEffect(() => {
     let gone = false;
     adminFetch('/admin0/clock', {}, ns)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setNowMs(t); })
+      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setOffset(t - Date.now()); })
       .catch(() => {});
     return () => { gone = true; };
   }, [ns, n]);
-  return [nowMs, () => setN((v) => v + 1)];
+  return [offset === null ? null : Date.now() + offset, () => setN((v) => v + 1)];
 }
 
 export function JwtView({ token, ctx = {}, label }) {

@@ -48,13 +48,17 @@ Seven sections, in this order. Each request section shows the call as curl, Go a
 
 The Playground remembers only the last section you opened, never tokens or secrets.
 
+Each result also shows copyable snippets. Only the `Authorization` header is replaced with `$TOKEN`; tokens in request bodies (`subject_token`, `mfa_token`, `refresh_token`) are shown as they were sent.
+
+Browser login and signature checks use WebCrypto, which browsers offer only on a secure context: https or `localhost`. On plain http from another host, browser login shows an error and Decode reports "Signature not checked".
+
 ## API reference
 
 The API reference tab loads [Scalar](https://github.com/scalar/scalar) from jsDelivr, so it needs internet access. If it can't load, the tab shows links to `/openapi.json` and `/openapi.yaml` and a **Try again** button. The rest of the UI never calls the internet. `/docs` redirects to this tab (`/ui/#/api`).
 
 ## Namespaces
 
-The namespace picker in the header sets the `X-Auth0-Mock-Namespace` header on the UI's own requests, so Live, the side rail and the Playground all work on that namespace's state. See [Parallel tests](/auth0-mock/guides/parallel-tests/). **All** is offered on Live only, to watch every namespace's traffic at once.
+The namespace picker appears in the header only when namespaces are enabled (`NAMESPACE_MAX` above 0). It sets the `X-Auth0-Mock-Namespace` header on the UI's own `fetch` calls, so Live, the side rail and the Playground all work on that namespace's state. A browser navigation can't carry a header, so browser login and the `/activate` link use the `/ns/<id>` path prefix instead. See [Parallel tests](/auth0-mock/guides/parallel-tests/). **All** is offered on Live only, to watch every namespace's traffic at once.
 
 ## Privacy and access
 

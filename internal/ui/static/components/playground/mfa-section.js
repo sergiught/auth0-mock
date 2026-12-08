@@ -13,6 +13,7 @@ export function MfaSection({ ns, data, onToken }) {
   const [done, setDone] = useState(0); // steps completed
   const [err, setErr] = useState(null); // { step, note }
   const [assoc, setAssoc] = useState(null);
+  const [enrolled, setEnrolled] = useState(false);
   const [notRequired, setNotRequired] = useState(false);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -45,6 +46,9 @@ export function MfaSection({ ns, data, onToken }) {
     setNotRequired(false);
     setMfaToken('');
     setAssoc(null);
+    setEnrolled(false);
+    setDone(0);
+    setResult(null);
     const form = { grant_type: 'password', client_id: f.clientId, client_secret: f.secret, username: f.username, password: f.password, audience: f.audience, scope: 'openid' };
     call(0, { path: '/oauth/token', form }, (res) => {
       if (res.status === 403 && res.body?.error === 'mfa_required' && typeof res.body.mfa_token === 'string') {
@@ -60,7 +64,12 @@ export function MfaSection({ ns, data, onToken }) {
     });
   };
   const associate = () => call(1, { path: '/mfa/associate', json: { authenticator_types: ['otp'] }, bearer: mfaToken }, (res) => {
+    if (res.status === 403 && res.body?.error_description === 'User is already enrolled.') {
+      setEnrolled(true);
+      return true;
+    }
     if (!res.ok) return false;
+    setEnrolled(false);
     setAssoc(res.body);
     return true;
   });
@@ -73,7 +82,7 @@ export function MfaSection({ ns, data, onToken }) {
 
   const steps = LABELS.map((label, i) => {
     if (err && err.step === i) return { label, state: 'error', note: err.note };
-    if (i < done && !(notRequired && i > 0)) return { label, state: 'done' };
+    if (i < done && !(notRequired && i > 0)) return { label, state: 'done', note: i === 1 && enrolled ? 'Already enrolled — continue with Challenge' : '' };
     return { label, state: i === done && !notRequired ? 'now' : 'todo' };
   });
   const has = !!mfaToken;

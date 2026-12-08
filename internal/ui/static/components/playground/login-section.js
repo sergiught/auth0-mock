@@ -13,7 +13,7 @@ const LOGIN_NOTE = 'shown when LOGIN_PAGE=true, skipped otherwise';
 function popupError(popup) {
   try {
     if (popup.document.contentType !== 'application/json') return '';
-    const j = JSON.parse(popup.document.body.textContent);
+    const j = JSON.parse((popup.document.querySelector('pre') || popup.document.body).textContent);
     return j.error_description || j.error || '';
   } catch {
     return '';
@@ -67,9 +67,18 @@ export function LoginSection({ ns, data, onToken }) {
     const verifier = randomString();
     const state = randomString(16);
     const redirect = location.origin + '/ui/callback.html';
+    let challenge;
+    try {
+      challenge = await challengeS256(verifier);
+    } catch {
+      // No crypto.subtle on a non-secure origin (plain http outside localhost).
+      popup.close();
+      if (mine(id)) fail(0, 'Browser login needs a secure context (https or localhost)');
+      return;
+    }
     const params = new URLSearchParams({
       response_type: 'code', client_id: f.clientId, redirect_uri: redirect, scope: scopes.join(' '),
-      state, code_challenge: await challengeS256(verifier), code_challenge_method: 'S256',
+      state, code_challenge: challenge, code_challenge_method: 'S256',
     });
     if (!mine(id)) { popup.close(); return; }
     if (f.audience) params.set('audience', f.audience);

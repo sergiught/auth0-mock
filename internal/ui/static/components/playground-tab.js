@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useContext } from '/ui/vendor/preact-htm.js';
+import { html, useState, useEffect, useContext, useRef } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
 import { SECTIONS, sectionFromHash } from '/ui/lib/playground.js';
 import { safeStorage } from '/ui/lib/storage.js';
@@ -33,6 +33,12 @@ export function PlaygroundTab() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  // Mock settings edits change the global claims, mappings and audiences: reload when leaving a section.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    data.reload();
+  }, [section]);
   useEffect(() => { safeStorage.setItem(SECTION_KEY, section); }, [section]);
 
   let body;

@@ -5,6 +5,8 @@ const fromB64url = (s) => {
 };
 const parse = (s) => JSON.parse(new TextDecoder().decode(fromB64url(s)));
 
+export const NOT_CHECKED = 'signature not checked (needs https or localhost)';
+
 export async function verifyJwt(token, jwks) {
   const parts = String(token || '').trim().split('.');
   let header;
@@ -21,6 +23,7 @@ export async function verifyJwt(token, jwks) {
   if (alg === 'none') return out('alg none');
   if (alg !== 'RS256') return out(`unsupported alg ${alg}`);
   if (!kid) return out('no kid');
+  if (!globalThis.crypto?.subtle) return { valid: false, reason: NOT_CHECKED };
   const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
   const jwk = keys.find((k) => k?.kid === kid);
   if (!jwk) return out('unknown kid');
@@ -36,4 +39,12 @@ export async function verifyJwt(token, jwks) {
   } catch {
     return out('bad signature');
   }
+}
+
+// Verifies once; on an unknown kid (the mock restarted with new keys) drops the cached JWKS and tries again.
+export async function verifyWithRefresh(token, loadJwks, evict) {
+  const r = await verifyJwt(token, await loadJwks());
+  if (r.reason !== 'unknown kid') return r;
+  evict();
+  return verifyJwt(token, await loadJwks());
 }

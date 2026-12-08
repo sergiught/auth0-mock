@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyJwt } from '../static/lib/verify.js';
+import { verifyJwt, verifyWithRefresh, NOT_CHECKED } from '../static/lib/verify.js';
 
 const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
 const alg = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
@@ -66,4 +66,33 @@ test('bad jwks shapes give unknown kid without throwing', async () => {
     assert.equal(r.valid, false);
     assert.equal(r.reason, 'unknown kid');
   }
+});
+
+test('no WebCrypto: signature not checked, never bad signature', async () => {
+  const { token, jwks } = await setup();
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+  try {
+    const r = await verifyJwt(token, jwks);
+    assert.equal(r.valid, false);
+    assert.equal(r.reason, NOT_CHECKED);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', saved);
+  }
+});
+
+test('verifyWithRefresh refetches once on unknown kid', async () => {
+  const { token, jwks } = await setup();
+  const calls = [];
+  const r = await verifyWithRefresh(token, async () => { calls.push('load'); return calls.length === 1 ? { keys: [] } : jwks; }, () => calls.push('evict'));
+  assert.equal(r.valid, true);
+  assert.deepEqual(calls, ['load', 'evict', 'load']);
+});
+
+test('verifyWithRefresh does not refetch otherwise', async () => {
+  const { token, jwks } = await setup();
+  let n = 0;
+  const r = await verifyWithRefresh(token, async () => { n++; return jwks; }, () => {});
+  assert.equal(r.valid, true);
+  assert.equal(n, 1);
 });
