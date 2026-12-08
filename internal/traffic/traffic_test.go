@@ -149,3 +149,21 @@ func TestLog_ConcurrentAddAndList(t *testing.T) {
 
 	assert.Len(t, l.List(0, 0), min(size, 800))
 }
+
+func TestLog_CloseIsIdempotent(t *testing.T) {
+	l := traffic.New(1)
+	select {
+	case <-l.Done():
+		t.Fatal("Done must be open before Close")
+	default:
+	}
+
+	l.Close()
+	l.Close()
+
+	select {
+	case <-l.Done():
+	default:
+		t.Fatal("Done must be closed after Close")
+	}
+}

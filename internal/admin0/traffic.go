@@ -122,21 +122,10 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	ch, cancel := h.Log.Subscribe()
 	defer cancel()
 
-	hdr := w.Header()
-	hdr.Set("Content-Type", "text/event-stream")
-	hdr.Set("Cache-Control", "no-cache")
-	hdr.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
+	writeStreamHeaders(w)
 
 	sw := &trafficWriter{w: w, rc: rc, lastSent: since, timeout: h.writeTimeout(), boot: h.Log.Boot()}
-	if replay {
-		for _, e := range h.Log.List(since, 0) {
-			if !sw.send(e) {
-				return
-			}
-		}
-	}
-	if rc.Flush() != nil {
+	if !h.replay(sw, rc, since, replay) {
 		return
 	}
 
@@ -146,6 +135,8 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-h.Log.Done():
 			return
 		case e, open := <-ch:
 			// A closed channel means the log dropped this subscriber for
@@ -159,6 +150,28 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+}
+
+// replay sends the entries after since when asked to, then flushes. It
+// reports whether the stream is still writable.
+func (h *StreamTrafficHandler) replay(sw *trafficWriter, rc *http.ResponseController, since uint64, replay bool) bool {
+	if replay {
+		for _, e := range h.Log.List(since, 0) {
+			if !sw.send(e) {
+				return false
+			}
+		}
+	}
+
+	return rc.Flush() == nil
+}
+
+func writeStreamHeaders(w http.ResponseWriter) {
+	hdr := w.Header()
+	hdr.Set("Content-Type", "text/event-stream")
+	hdr.Set("Cache-Control", "no-cache")
+	hdr.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
 }
 
 func (h *StreamTrafficHandler) writeTimeout() time.Duration {

@@ -77,6 +77,9 @@ type Log struct {
 	next  uint64
 	subs  map[*sub]struct{}
 	boot  string
+
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // New returns a log keeping the newest size entries. A size <= 0 disables
@@ -89,8 +92,14 @@ func New(size int) *Log {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
 
-	return &Log{buf: make([]Entry, size), subs: map[*sub]struct{}{}, boot: hex.EncodeToString(b[:])}
+	return &Log{buf: make([]Entry, size), subs: map[*sub]struct{}{}, boot: hex.EncodeToString(b[:]), done: make(chan struct{})}
 }
+
+// Close signals shutdown so open streams end. It is safe to call twice.
+func (l *Log) Close() { l.closeOnce.Do(func() { close(l.done) }) }
+
+// Done is closed once Close has been called.
+func (l *Log) Done() <-chan struct{} { return l.done }
 
 // Boot returns the random id of this log instance (8 hex characters). A
 // restart gets a new one, so stream ids from an old run can be told apart.

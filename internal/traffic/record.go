@@ -432,6 +432,11 @@ func parseParams(body []byte) map[string]string {
 		return out
 	}
 
+	// Valid JSON that is not an object (an array, say) is never a form.
+	if json.Valid(body) {
+		return out
+	}
+
 	if vals, err := url.ParseQuery(string(body)); err == nil {
 		for k := range vals {
 			out[k] = vals.Get(k)

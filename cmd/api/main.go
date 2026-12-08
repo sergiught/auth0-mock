@@ -111,6 +111,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	trafficLog := traffic.New(cfg.TrafficLogSize)
+
 	handler, err := router.New(router.Deps{
 		Log:                          log,
 		Store:                        store,
@@ -140,7 +142,7 @@ func run() error {
 		Debug:                        cfg.Debug,
 		EventsReplayBuffer:           cfg.EventsReplayBuffer,
 		Journal:                      journal.New(cfg.RequestJournalSize),
-		Traffic:                      traffic.New(cfg.TrafficLogSize),
+		Traffic:                      trafficLog,
 		EventsReconnectHint:          cfg.EventsReconnectHint,
 		Seed:                         seedMgr,
 	})
@@ -178,6 +180,13 @@ func run() error {
 	defer stop()
 
 	watchSeed(ctx, seedMgr)
+
+	// Shutdown does not cancel request contexts, so end open traffic
+	// streams as soon as the signal arrives.
+	go func() {
+		<-ctx.Done()
+		trafficLog.Close()
+	}()
 
 	if err := orc.Start(ctx); err != nil {
 		return fmt.Errorf("server: %w", err)

@@ -374,3 +374,27 @@ func TestTraffic_StrictQueryParams(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamTraffic_EndsWhenLogCloses(t *testing.T) {
+	l := traffic.New(10)
+	_, rd, stop := startStream(t, l, time.Hour, nil, "")
+	defer stop()
+
+	l.Close()
+
+	done := make(chan struct{})
+	go func() {
+		for {
+			if _, ok := rd.next(); !ok {
+				close(done)
+				return
+			}
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream stayed open after Close")
+	}
+}

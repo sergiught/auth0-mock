@@ -425,3 +425,18 @@ func TestMiddleware_PlaceholderShowsOnlyTheMediaType(t *testing.T) {
 	serve(l, false, read, "POST", "/x", strings.NewReader(string([]byte{0, 1, 2, 3})), map[string]string{"Content-Type": "application/octet-stream"})
 	assert.JSONEq(t, `"[4 bytes, application/octet-stream]"`, string(l.List(0, 0)[0].RequestBody))
 }
+
+func TestMiddleware_JSONArrayBodyIsNotParsedAsForm(t *testing.T) {
+	l := traffic.New(10)
+	serve(l, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(400)
+	}, "POST", "/oauth/token", strings.NewReader(`[{"password":"prefix&client_id=TAILSECRET"}]`),
+		map[string]string{"Content-Type": "application/json"})
+
+	e := l.List(0, 0)[0]
+	out, err := json.Marshal(e)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "TAILSECRET")
+	assert.Empty(t, e.ClientID)
+}
