@@ -38,7 +38,7 @@ export function SideRail({ tick, confirm }) {
         <button type="button" class="rail-sec-head" aria-expanded=${open} aria-controls=${'rail-' + id} onClick=${() => toggle(id)}>
           <span class="rail-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>${title}
         </button>
-        ${open ? html`<div class="rail-body" id=${'rail-' + id}><${Panel} ns=${ns} tick=${tick} open=${open} confirm=${confirm} /></div>` : null}
+        ${open ? html`<div class="rail-body" id=${'rail-' + id}><${Panel} key=${ns} ns=${ns} tick=${tick} open=${open} confirm=${confirm} /></div>` : null}
       </section>`;
     })}
   </div>`;

@@ -8,7 +8,7 @@ export function FeedRow({ entry, selected, fresh, showNamespace, onSelect }) {
     return html`<div class="reset-divider" role="separator" data-seq=${entry.seq}><span>reset at ${formatTime(entry.time)}</span></div>`;
   }
   const tags = rowTags(entry);
-  return html`<div class=${'req' + (selected ? ' sel' : '') + (fresh ? ' slide' : '')} role="option" aria-selected=${selected} data-seq=${entry.seq} onClick=${() => onSelect(entry.seq)}>
+  return html`<div class=${'req' + (selected ? ' sel' : '') + (fresh ? ' slide' : '')} role="option" id=${'feed-row-' + entry.seq} aria-selected=${selected} data-seq=${entry.seq} onClick=${() => onSelect(entry.seq)}>
     <span class="t">${formatTime(entry.time)}</span>
     <span class=${'chip-status ' + statusClass(entry.status, entry.error)}>${entry.status}</span>
     <span class="m">${entry.method}</span>

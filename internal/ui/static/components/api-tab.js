@@ -36,16 +36,18 @@ function fallbackNode() {
   return p;
 }
 
-export function ApiTab({ theme, hidden }) {
+export function ApiTab({ theme, hidden, ns = '' }) {
   const host = useRef(null);
   const app = useRef(null);
   const [state, setState] = useState('loading');
+  const nsRef = useRef(ns);
+  nsRef.current = ns;
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       let token = '';
-      try { token = await mgmtToken(''); } catch (e) { console.warn('api reference: token preload failed', e); }
+      try { token = await mgmtToken(ns); } catch (e) { console.warn('api reference: token preload failed', e); }
       try {
         await loadScalar();
       } catch (e) {
@@ -53,11 +55,24 @@ export function ApiTab({ theme, hidden }) {
         return;
       }
       if (cancelled) return;
-      app.current = window.Scalar.createApiReference(host.current, scalarConfig(theme === 'dark', token));
+      app.current = window.Scalar.createApiReference(host.current, scalarConfig(theme === 'dark', token, ns));
       setState('ready');
+      // The picker may have moved while the bundle loaded.
+      if (nsRef.current !== ns) applyNamespace(nsRef.current);
     })();
     return () => { cancelled = true; };
   }, []);
+
+  const applyNamespace = async (next) => {
+    let token = '';
+    try { token = await mgmtToken(next); } catch (e) { console.warn('api reference: token failed', e); }
+    if (nsRef.current !== next || !app.current || typeof app.current.updateConfiguration !== 'function') return;
+    const { servers, authentication } = scalarConfig(false, token, next);
+    app.current.updateConfiguration({ servers, authentication });
+  };
+  useEffect(() => {
+    if (app.current) applyNamespace(ns);
+  }, [ns]);
 
   useEffect(() => {
     if (app.current && typeof app.current.updateConfiguration === 'function') {

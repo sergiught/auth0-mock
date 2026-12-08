@@ -4,9 +4,16 @@ export const SCALAR = {
   integrity: 'sha384-u/Zg79PtgsQJqvDyaod9gOK+Vd81OvakzjgLu6I6m35qTFuFb+MqepR1ErooTvp1',
 };
 
-export function scalarConfig(dark, token) {
+// serverUrl is where the API reference sends requests: the mock itself for the default
+// namespace, or its /ns/<id> prefix for another one.
+export function serverUrl(origin, ns) {
+  return ns && ns !== '*' ? origin + '/ns/' + encodeURIComponent(ns) : origin;
+}
+
+export function scalarConfig(dark, token, ns = '', origin = globalThis.location ? globalThis.location.origin : '') {
   const config = {
     url: '/openapi.json',
+    servers: [{ url: serverUrl(origin, ns) }],
     theme: 'none',
     layout: 'modern',
     darkMode: dark,

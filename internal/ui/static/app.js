@@ -1,4 +1,4 @@
-import { html, render, useState, useEffect, useMemo } from '/ui/vendor/preact-htm.js';
+import { html, render, useState, useEffect, useMemo, useRef, useCallback } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
 import { parseRoute } from '/ui/lib/route.js';
 import { adminFetch } from '/ui/lib/api.js';
@@ -46,14 +46,19 @@ function Root() {
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => { if (route === 'api') setVisitedApi(true); }, [route]);
 
-  useEffect(() => {
-    // With NAMESPACE_MAX=0 this does not answer with a list, and the picker stays hidden.
+  // With NAMESPACE_MAX=0 this does not answer with a list, and the picker stays hidden.
+  // At most one request runs at a time; the saved selection is never touched here.
+  const inflight = useRef(false);
+  const refreshNamespaces = useCallback(() => {
+    if (inflight.current) return;
+    inflight.current = true;
     adminFetch('/admin0/namespaces').then(async (resp) => {
       if (!resp.ok) return;
       const list = await resp.json();
       if (Array.isArray(list)) setNamespaces(list.map((n) => n.id));
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { inflight.current = false; });
   }, []);
+  useEffect(() => { refreshNamespaces(); }, [refreshNamespaces]);
 
   const ctx = useMemo(() => {
     const known = namespaces && (ns === '' || ns === '*' || namespaces.includes(ns));
@@ -65,9 +70,10 @@ function Root() {
       namespace,
       setNamespace: (id) => { store(NS_KEY, id); setNs(id); },
       namespaces,
+      refreshNamespaces,
       toast,
     };
-  }, [theme, ns, namespaces, route]);
+  }, [theme, ns, namespaces, route, refreshNamespaces]);
 
   return html`<${App.Provider} value=${ctx}>
     <div class="glow" aria-hidden="true"></div>
@@ -75,7 +81,7 @@ function Root() {
     <main class=${'main' + (route === 'live' ? ' fixed' : '')}>
       ${route === 'live' ? html`<${LiveTab} />` : null}
       ${route === 'playground' ? html`<${PlaygroundTab} />` : null}
-      ${visitedApi ? html`<${ApiTab} theme=${theme} hidden=${route !== 'api'} />` : null}
+      ${visitedApi ? html`<${ApiTab} theme=${theme} ns=${ctx.namespace} hidden=${route !== 'api'} />` : null}
     </main>
     <${ToastHost} />
   <//>`;

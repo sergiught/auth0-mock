@@ -4,7 +4,7 @@ import { App } from '/ui/lib/context.js';
 const TABS = [['live', 'Live'], ['playground', 'Playground'], ['api', 'API reference']];
 
 export function Header({ route }) {
-  const { theme, setTheme, namespace, setNamespace, namespaces } = useContext(App);
+  const { theme, setTheme, namespace, setNamespace, namespaces, refreshNamespaces } = useContext(App);
   return html`<header class="header glass">
     <div class="brand"><span class="wordmark">auth0-mock</span><span class="badge">MOCK</span></div>
     <nav class="tabs" aria-label="Sections">
@@ -12,7 +12,7 @@ export function Header({ route }) {
     </nav>
     <div class="actions">
       ${namespaces ? html`<label class="ns"><span class="sr-only">Namespace</span>
-        <select value=${namespace} onChange=${(e) => setNamespace(e.target.value)} aria-label="Namespace">
+        <select value=${namespace} onFocus=${refreshNamespaces} onPointerDown=${refreshNamespaces} onChange=${(e) => setNamespace(e.target.value)} aria-label="Namespace">
           ${route === 'live' ? html`<option value="*">All</option>` : null}
           <option value="">default</option>
           ${namespaces.map((id) => html`<option key=${id} value=${id}>${id}</option>`)}

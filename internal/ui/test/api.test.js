@@ -35,6 +35,12 @@ test('scalarConfig token and theme', () => {
   assert.equal(c.authentication.securitySchemes.bearerAuth.token, 'tok');
 });
 
+test('scalarConfig targets the selected namespace', () => {
+  assert.deepEqual(scalarConfig(true, '', '', 'http://h:1').servers, [{ url: 'http://h:1' }]);
+  assert.deepEqual(scalarConfig(true, '', '*', 'http://h:1').servers, [{ url: 'http://h:1' }]);
+  assert.deepEqual(scalarConfig(true, 't', 'team 1', 'http://h:1').servers, [{ url: 'http://h:1/ns/team%201' }]);
+});
+
 test('mgmtFetch drops the cached token and retries once on 401', async () => {
   const { mgmtFetch } = await import('../static/lib/api.js');
   const realFetch = globalThis.fetch;

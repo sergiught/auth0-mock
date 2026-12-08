@@ -13,7 +13,7 @@ export function toCurl(entry, origin) {
   const qs = params.toString();
   const url = `${origin}${entry.path}${qs ? `?${qs}` : ''}`;
 
-  const parts = [`curl -X ${entry.method} ${quote(url)}`];
+  const parts = [`curl -X ${quote(entry.method)} ${quote(url)}`];
   for (const [name, values] of Object.entries(entry.requestHeaders || {})) {
     const lower = name.toLowerCase();
     if (DROP.has(lower) || (entry.namespace && lower === 'x-auth0-mock-namespace')) continue;

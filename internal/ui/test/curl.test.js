@@ -10,13 +10,19 @@ const base = {
 
 test('basic command', () => {
   const c = toCurl(base, 'http://localhost:3000');
-  assert.match(c, /^curl -X POST 'http:\/\/localhost:3000\/oauth\/token'/);
+  assert.match(c, /^curl -X 'POST' 'http:\/\/localhost:3000\/oauth\/token'/);
   assert.ok(c.includes("-H 'Content-Type: application/json'"));
   assert.ok(c.includes(`-d '{"a":1}'`));
   assert.ok(c.includes('\n'));
   for (const h of ['Host', 'Content-Length', 'Accept-Encoding', 'Connection', 'User-Agent']) {
     assert.ok(!c.includes(h + ':'), h);
   }
+});
+
+test('method is quoted so it cannot inject shell', () => {
+  const c = toCurl({ ...base, method: 'GET`id`' }, 'http://h');
+  assert.ok(c.startsWith("curl -X 'GET`id`' 'http://h/oauth/token'"));
+  assert.ok(toCurl({ ...base, method: "A'B" }, 'http://h').includes("-X 'A'\\''B'"));
 });
 
 test('redacted Authorization becomes a token variable; Cookie is dropped', () => {

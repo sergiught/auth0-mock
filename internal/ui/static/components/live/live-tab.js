@@ -1,8 +1,8 @@
 import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
-import { matchesFilter, mergeEntries, isReset, isRestart } from '/ui/lib/feed.js';
+import { matchesFilter, mergeEntries, isReset, isRestart, eventBoot, bootChanged, pushCapped } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
-import { shouldRefresh, debounce } from '/ui/lib/panels.js';
+import { shouldRefresh, throttle } from '/ui/lib/panels.js';
 import { safeStorage } from '/ui/lib/storage.js';
 import { Dialog } from '/ui/components/dialog.js';
 import { Toolbar } from './toolbar.js';
@@ -59,9 +59,11 @@ export function LiveTab() {
   const raf = useRef(0);
   const capRef = useRef(0);
   const lastSeq = useRef(0);
+  const boot = useRef('');
+  const pendingTotal = useRef(0);
   const nsRef = useRef(namespace);
   nsRef.current = namespace;
-  const refreshRail = useMemo(() => debounce(() => setTick((n) => n + 1), REFRESH_MS), []);
+  const refreshRail = useMemo(() => throttle(() => setTick((n) => n + 1), REFRESH_MS), []);
   useEffect(() => refreshRail.cancel, [refreshRail]);
 
   const setFilters = useCallback((f) => { saveFilters(safeStorage, f); setFiltersState(f); }, []);
@@ -71,6 +73,7 @@ export function LiveTab() {
     const batch = buffer.current;
     if (!batch.length) return;
     buffer.current = [];
+    pendingTotal.current = 0;
     setPending(0);
     setEntries((list) => mergeEntries(list, batch, capRef.current));
     setFresh(batch.length <= FRESH_MAX ? new Set(batch.map((e) => e.seq)) : new Set());
@@ -95,11 +98,23 @@ export function LiveTab() {
         const entry = JSON.parse(ev.data);
         // After a mock restart seqs start over, so a kept selection would
         // point at a different request: drop it.
-        if (isRestart(lastSeq.current, entry.seq)) setSelected(null);
+        if (bootChanged(boot.current, ev.lastEventId)) {
+          // The SSE id is "<boot>-<seq>"; a new boot is a restart even when the seqs look continuous.
+          buffer.current = [];
+          pendingTotal.current = 0;
+          setPending(0);
+          setEntries([]);
+          setSelected(null);
+        } else if (!eventBoot(ev.lastEventId) && isRestart(lastSeq.current, entry.seq)) {
+          setSelected(null);
+        }
+        boot.current = eventBoot(ev.lastEventId) || boot.current;
         lastSeq.current = entry.seq;
-        buffer.current.push(entry);
+        // While paused the buffer keeps only what the feed could retain; the counter keeps the true total.
+        pushCapped(buffer.current, entry, capRef.current);
+        pendingTotal.current += 1;
         if (shouldRefresh(entry, nsRef.current)) refreshRail();
-        if (pausedRef.current) setPending(buffer.current.length);
+        if (pausedRef.current) setPending(pendingTotal.current);
         else if (!raf.current) raf.current = requestAnimationFrame(flush);
       });
     }).catch((e) => { if (!gone) { setLoadError(e.message); setCap(0); } });
@@ -123,6 +138,7 @@ export function LiveTab() {
       const resp = await fetch('/admin0/traffic', { method: 'DELETE' });
       if (!resp.ok) throw new Error(String(resp.status));
       buffer.current = [];
+      pendingTotal.current = 0;
       setPending(0);
       setEntries([]);
       setSelected(null);

@@ -18,7 +18,12 @@ const csp = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; " +
 
 // Static returns the embedded static tree rooted at its top level.
 func Static() fs.FS {
-	sub, err := fs.Sub(staticFS, "static")
+	return mustSub(staticFS, "static")
+}
+
+// mustSub returns the subtree of fsys at dir and panics if dir is not valid.
+func mustSub(fsys fs.FS, dir string) fs.FS {
+	sub, err := fs.Sub(fsys, dir)
 	if err != nil {
 		panic("ui: embedded static tree missing: " + err.Error())
 	}

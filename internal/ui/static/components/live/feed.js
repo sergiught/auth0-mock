@@ -18,7 +18,7 @@ export function Feed({ rows, selected, fresh, showNamespace, onSelect }) {
     const el = box.current && box.current.querySelector(`[data-seq="${seq}"]`);
     if (el) el.scrollIntoView({ block: 'nearest' });
   };
-  return html`<div class="feed" role="listbox" aria-label="Requests" tabindex="0" ref=${box} onKeyDown=${onKeyDown}>
+  return html`<div class="feed" role="listbox" aria-label="Requests" aria-activedescendant=${selected ? 'feed-row-' + selected : undefined} tabindex="0" ref=${box} onKeyDown=${onKeyDown}>
     ${newest.map((entry) => html`<${FeedRow} key=${entry.seq} entry=${entry} selected=${entry.seq === selected} fresh=${fresh.has(entry.seq)} showNamespace=${showNamespace} onSelect=${onSelect} />`)}
   </div>`;
 }

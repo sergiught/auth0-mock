@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, matchesFilter, mergeEntries, isReset } from '../static/lib/feed.js';
+import { KINDS, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped } from '../static/lib/feed.js';
 
 const e = (seq, extra = {}) => ({ seq, kind: 'auth', method: 'POST', path: '/oauth/token', status: 200, namespace: '', ...extra });
 const all = { kinds: KINDS, errorsOnly: false, namespace: '*', text: '' };
@@ -71,4 +71,24 @@ test('isRestart', async () => {
   assert.equal(isRestart(5, 1), true);
   assert.equal(isRestart(5, 6), false);
   assert.equal(isRestart(0, 1), false);
+});
+
+test('eventBoot parses the boot part of an SSE id', () => {
+  assert.equal(eventBoot('ab12cd-7'), 'ab12cd');
+  assert.equal(eventBoot('7'), '');
+  assert.equal(eventBoot(''), '');
+  assert.equal(eventBoot(undefined), '');
+});
+
+test('bootChanged detects a restart even when seqs continue', () => {
+  assert.equal(bootChanged('aa', 'bb-100'), true);
+  assert.equal(bootChanged('aa', 'aa-101'), false);
+  assert.equal(bootChanged('', 'bb-1'), false);
+  assert.equal(bootChanged('aa', ''), false);
+});
+
+test('pushCapped drops the oldest entries beyond cap', () => {
+  const buf = [];
+  for (let i = 1; i <= 5; i++) pushCapped(buf, { seq: i }, 3);
+  assert.deepEqual(buf.map((x) => x.seq), [3, 4, 5]);
 });

@@ -46,21 +46,24 @@ export function railNamespace(namespace) {
 }
 
 // shouldRefresh reports whether a traffic entry may have changed what the rail shows:
-// a write (any method but GET) in the namespace the rail is showing, or a reset.
+// a write (any method but GET) or a matched stub (its hit count changes) in the namespace the rail is showing, or a reset.
 export function shouldRefresh(entry, namespace) {
   if (!entry) return false;
   const ns = railNamespace(namespace);
   if (isReset(entry)) return true;
-  if (!entry.method || entry.method === 'GET') return false;
-  return (entry.namespace || '') === ns;
+  if ((entry.namespace || '') !== ns) return false;
+  if (entry.outcome === 'matched') return true;
+  return Boolean(entry.method) && entry.method !== 'GET';
 }
 
-// debounce returns fn delayed until `ms` pass without another call. `timers` is injectable for tests.
-export function debounce(fn, ms, timers = globalThis) {
+// throttle returns fn that, on its first call, schedules one run `ms` later; calls made
+// while that run is pending do not postpone it, so steady traffic still refreshes.
+// `timers` is injectable for tests.
+export function throttle(fn, ms, timers = globalThis) {
   let id = null;
-  const run = (...args) => {
-    if (id !== null) timers.clearTimeout(id);
-    id = timers.setTimeout(() => { id = null; fn(...args); }, ms);
+  const run = () => {
+    if (id !== null) return;
+    id = timers.setTimeout(() => { id = null; fn(); }, ms);
   };
   run.cancel = () => { if (id !== null) { timers.clearTimeout(id); id = null; } };
   return run;

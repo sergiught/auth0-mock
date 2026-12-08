@@ -36,3 +36,24 @@ export function mergeEntries(list, incoming, cap) {
 export function isRestart(lastSeq, seq) {
   return lastSeq > 0 && seq <= lastSeq;
 }
+
+// eventBoot returns the boot part of an SSE id "<boot>-<seq>" (empty when absent).
+export function eventBoot(id) {
+  if (typeof id !== 'string') return '';
+  const at = id.lastIndexOf('-');
+  return at > 0 ? id.slice(0, at) : '';
+}
+
+// bootChanged reports whether the stream now comes from another mock start than
+// `prev`. Unknown boots (empty) never count as a change.
+export function bootChanged(prev, id) {
+  const cur = eventBoot(id);
+  return prev !== '' && cur !== '' && cur !== prev;
+}
+
+// pushCapped appends entry to buf in place and drops the oldest entries beyond cap.
+export function pushCapped(buf, entry, cap) {
+  buf.push(entry);
+  if (buf.length > cap) buf.splice(0, buf.length - cap);
+  return buf;
+}

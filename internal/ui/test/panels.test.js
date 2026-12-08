@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectionTabs, itemPath, railNamespace, shouldRefresh, debounce, loadOpen, saveOpen, RAIL_KEY } from '../static/lib/panels.js';
+import { collectionTabs, itemPath, railNamespace, shouldRefresh, throttle, loadOpen, saveOpen, RAIL_KEY } from '../static/lib/panels.js';
 
 test('collectionTabs: one tab per present collection with counts', () => {
   const tabs = collectionTabs({ expectations: [], management: {
@@ -38,23 +38,27 @@ test('shouldRefresh: non-GET in the shown namespace, or a reset', () => {
   assert.equal(shouldRefresh({ method: 'POST', namespace: 'a' }, 'a'), true);
   assert.equal(shouldRefresh({ label: 'reset' }, 'a'), true);
   assert.equal(shouldRefresh(null, ''), false);
+  assert.equal(shouldRefresh({ method: 'GET', namespace: '', outcome: 'matched' }, ''), true);
+  assert.equal(shouldRefresh({ method: 'GET', namespace: 'a', outcome: 'matched' }, ''), false);
+  assert.equal(shouldRefresh({ method: 'GET', namespace: '', outcome: 'stored' }, ''), false);
 });
 
-test('debounce collapses calls and can cancel', () => {
+test('throttle runs once per window and later calls do not postpone it', () => {
   const pending = new Map();
   let n = 0;
   const timers = {
     setTimeout: (f) => { pending.set(++n, f); return n; },
     clearTimeout: (id) => pending.delete(id),
   };
-  const calls = [];
-  const d = debounce((x) => calls.push(x), 500, timers);
-  d(1); d(2); d(3);
+  let calls = 0;
+  const t = throttle(() => { calls++; }, 500, timers);
+  t(); t(); t();
   assert.equal(pending.size, 1);
   const [[id, f]] = [...pending]; pending.delete(id); f();
-  assert.deepEqual(calls, [3]);
-  d(4);
-  d.cancel();
+  assert.equal(calls, 1);
+  t();
+  assert.equal(pending.size, 1);
+  t.cancel();
   assert.equal(pending.size, 0);
 });
 
