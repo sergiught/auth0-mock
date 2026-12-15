@@ -55,7 +55,7 @@ func (v *Validator) ValidateRequest(r *http.Request, _ Operation) error {
 		Route:      route,
 		Options: &openapi3filter.Options{
 			AuthenticationFunc:      openapi3filter.NoopAuthenticationFunc,
-			SchemaValidationOptions: []openapi3.SchemaValidationOption{openapi3.SetSchemaRegexCompiler(CompilePattern)},
+			SchemaValidationOptions: []openapi3.SchemaValidationOption{patternOption},
 		},
 	}
 	return openapi3filter.ValidateRequest(r.Context(), input)
@@ -145,7 +145,7 @@ func (v *Validator) ValidateRegistrationDeferring(op Operation, status int, body
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return fmt.Errorf("body json: %w", err)
 	}
-	if err := filterSkippedErrors(media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors()), skip, text); err != nil {
+	if err := filterSkippedErrors(media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors(), patternOption), skip, text); err != nil {
 		return fmt.Errorf("body schema: %w", err)
 	}
 	return nil
@@ -172,7 +172,7 @@ func validateErrorEnvelope(status int, body json.RawMessage, skip, text []string
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return fmt.Errorf("body json: %w", err)
 	}
-	if err := filterSkippedErrors(errorEnvelopeSchema.VisitJSON(decoded, openapi3.MultiErrors()), skip, text); err != nil {
+	if err := filterSkippedErrors(errorEnvelopeSchema.VisitJSON(decoded, openapi3.MultiErrors(), patternOption), skip, text); err != nil {
 		return fmt.Errorf("error envelope: %w", err)
 	}
 	// A skipped statusCode may not be a number yet; it is checked at serve time.
@@ -207,7 +207,7 @@ func (v *Validator) ValidateResponse(op Operation, status int, headers map[strin
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return fmt.Errorf("body json: %w", err)
 	}
-	return media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors())
+	return media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors(), patternOption)
 }
 
 // ValidateEventStreamPayload validates a single SSE event payload
@@ -232,7 +232,7 @@ func (v *Validator) ValidateEventStreamPayload(op Operation, status int, body []
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return fmt.Errorf("body json: %w", err)
 	}
-	return media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors())
+	return media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors(), patternOption)
 }
 
 // selectResponse returns op.Responses[status] or op.Responses["default"].
@@ -268,7 +268,7 @@ func (v *Validator) ValidateRequestMatcher(op Operation, body json.RawMessage) e
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return fmt.Errorf("matcher body json: %w", err)
 	}
-	err := media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors())
+	err := media.Schema.Value.VisitJSON(decoded, openapi3.MultiErrors(), patternOption)
 	if err := filterRequiredErrors(err); err != nil {
 		return fmt.Errorf("matcher body schema: %w", err)
 	}
@@ -392,7 +392,7 @@ func compositionSatisfied(se *openapi3.SchemaError, skip, text []string) bool {
 		if b.Value == nil {
 			continue
 		}
-		err := b.Value.VisitJSON(se.Value, openapi3.MultiErrors())
+		err := b.Value.VisitJSON(se.Value, openapi3.MultiErrors(), patternOption)
 		if err == nil {
 			outright++
 		}

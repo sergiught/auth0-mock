@@ -14,8 +14,8 @@ import (
 const maxSchemaDepth = 8
 
 // patternOption enforces schema patterns, Perl lookaheads included, with the
-// request validator's compiler. The kin-openapi library caches compiled
-// patterns by their text, so both must compile a pattern the same way.
+// request validator's compiler. Without it kin-openapi falls back to Go's
+// regexp, which rejects the spec's lookaheads.
 var patternOption = openapi3.SetSchemaRegexCompiler(spec.CompilePattern)
 
 // schemaProps returns the union of declared properties across the schema's
