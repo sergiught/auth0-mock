@@ -16,7 +16,7 @@ export function ClientFields({ idPrefix, clients, clientId, secret, onChange }) 
       <datalist id=${list}>${clients.map((c) => html`<option key=${c.client_id} value=${c.client_id}>${c.name || ''}</option>`)}</datalist>
     </label>
     <label class="fld">Client secret
-      <input type="text" value=${secret} autocomplete="off" onInput=${(e) => onChange({ secret: e.target.value })} />
+      <input type="text" value=${secret} autocomplete="off" onInput=${(e) => { filled.current = ''; onChange({ secret: e.target.value }); }} />
     </label>`;
 }
 
