@@ -1,5 +1,6 @@
 import { html, useState } from '/ui/vendor/preact-htm.js';
 import { Card, useCard } from './card.js';
+import { matchFromPairs } from '/ui/lib/settings.js';
 
 export function AuthorizeErrorsCard({ ns }) {
   const { data, error, setError, busy, send } = useCard(ns, '/admin0/authorize-errors');
@@ -15,11 +16,13 @@ export function AuthorizeErrorsCard({ ns }) {
     if (!code.trim()) { setError('Error code is required'); return; }
     const body = { error: code.trim() };
     if (desc.trim()) body.error_description = desc.trim();
-    const match = {};
-    for (const p of pairs) if (p.k.trim()) match[p.k.trim()] = p.v;
+    const { match, error: matchError } = matchFromPairs(pairs);
+    if (matchError) { setError(matchError); return; }
     if (Object.keys(match).length) body.match = match;
     if (await send('/admin0/authorize-errors', 'POST', body)) { setCode(''); setDesc(''); setPairs([{ k: '', v: '' }]); }
   };
+  // Removing the only row leaves one empty row so the form never has none.
+  const removePair = (i) => setPairs((ps) => (ps.length > 1 ? ps.filter((_, j) => j !== i) : [{ k: '', v: '' }]));
   const removeOne = (r) => setAsk({
     title: 'Delete rule?', body: 'This removes the rule that returns ' + r.error + '.', label: 'Delete',
     run: () => send('/admin0/authorize-errors/' + encodeURIComponent(r.id), 'DELETE'),
@@ -44,6 +47,7 @@ export function AuthorizeErrorsCard({ ns }) {
       ${pairs.map((p, i) => html`<div class="set-row" key=${i}>
         <label class="fld">Match parameter<input type="text" value=${p.k} onInput=${(e) => setPair(i, { k: e.target.value })} placeholder="client_id" /></label>
         <label class="fld">Value<input type="text" value=${p.v} onInput=${(e) => setPair(i, { v: e.target.value })} /></label>
+        <button type="button" class="btn2" aria-label=${'Remove match row ' + (i + 1)} onClick=${() => removePair(i)}>Remove</button>
       </div>`)}
       <div class="set-row">
         <button type="button" class="btn2" onClick=${() => setPairs((ps) => [...ps, { k: '', v: '' }])}>Add match</button>
