@@ -93,6 +93,8 @@ test('restartAction', () => {
   assert.equal(restartAction('ab', 5, 'ab-6', 6), null);
   assert.equal(restartAction('', 5, '1', 1), 'seq');
   assert.equal(restartAction('', 5, '6', 6), null);
+  assert.equal(restartAction('ab', 5, 'cd-6', 6), 'boot');
+  assert.equal(restartAction('ab', 5, 'ab-1', 1), null);
 });
 
 test('pushCapped drops the oldest entries beyond cap', () => {

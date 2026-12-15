@@ -100,15 +100,15 @@ function useMockNow(ns) {
     window.addEventListener('focus', bump);
     return () => { clearInterval(t); window.removeEventListener('focus', bump); };
   }, []);
+  // A reading for another namespace is not shown: wait for the new one.
+  const current = clock !== null && clock.ns === ns;
   const [, setTick] = useState(0);
-  const ticking = clock !== null && clock.pinned === null;
+  const ticking = current && clock.pinned === null;
   useEffect(() => {
     if (!ticking) return undefined;
     const t = setInterval(() => setTick((v) => v + 1), 1000);
     return () => clearInterval(t);
   }, [ticking]);
-  // A reading for another namespace is not shown: wait for the new one.
-  const current = clock !== null && clock.ns === ns;
   return [current ? (clock.pinned ?? Date.now() + clock.offset) : null, () => setN((v) => v + 1)];
 }
 
