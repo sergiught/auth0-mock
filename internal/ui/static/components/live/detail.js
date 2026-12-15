@@ -6,7 +6,7 @@ import { HeadersTable } from './headers-table.js';
 import { TokenView } from './token-view.js';
 
 // Per-instance id prefix keeps tab and panel ids unique if two details mount.
-let seq = 0;
+let uidSeq = 0;
 
 function contentType(headers) {
   const name = Object.keys(headers || {}).find((n) => n.toLowerCase() === 'content-type');
@@ -39,7 +39,7 @@ function Pane({ headers, body, truncated }) {
 export function Detail({ entry, onCreateStub }) {
   const [tab, setTab] = useState('request');
   const uid = useRef(0);
-  if (!uid.current) uid.current = ++seq;
+  if (!uid.current) uid.current = ++uidSeq;
   const seq = entry ? entry.seq : null;
   useEffect(() => { setTab('request'); }, [seq]);
   if (!entry) return html`<p class="muted center pad">Select a request to inspect it.</p>`;
