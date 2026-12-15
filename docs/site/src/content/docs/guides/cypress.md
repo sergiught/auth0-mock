@@ -12,10 +12,10 @@ In the snippets, `#login` and `#out` are the login button and a status element o
 ## Start the mock
 
 ```bash
-docker run --rm -p 8080:8080 -p 8443:8443 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest
+docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
-Port `8443` is the HTTPS listener the SPA SDK talks to, and `8080` is the admin API. `ADMIN_ALLOW_REMOTE=true` lets the admin API answer requests that come through Docker's port mapping.
+Port `8443` is the HTTPS listener the SPA SDK talks to, and `8080` is the plain-HTTP listener, used here for the admin API. The mock refuses to start when a listener can be reached from other machines, because `/admin0` is unauthenticated and can mint tokens. The image binds `0.0.0.0`, so Docker needs `ADMIN_ALLOW_REMOTE=true`. The `127.0.0.1` in `-p` keeps the ports on your machine.
 
 Point the SDK's `domain` at the mock:
 
@@ -31,7 +31,9 @@ createAuth0Client({
 });
 ```
 
-The mock's HTTPS certificate is self-signed. Cypress accepted it with no setup, so there is no equivalent of Playwright's `ignoreHTTPSErrors`. For other tools, see [HTTPS and TLS](/auth0-mock/guides/https-tls/).
+`cacheLocation: 'localstorage'` keeps the login across `cy.reload()` and page visits. If you map `8443` to another host port, set `ISSUER_URL` to match (for example `-e ISSUER_URL=https://localhost:9443/`), or the SDK rejects the id_token's `iss`. See [Call the mock from a browser app](/auth0-mock/guides/browser-apps/#call-the-mock-from-a-browser-app).
+
+The mock's HTTPS certificate is self-signed. Cypress accepted it with no setup, so you need nothing like Playwright's `ignoreHTTPSErrors`. For other tools, see [HTTPS and TLS](/auth0-mock/guides/https-tls/).
 
 ## Log in with the login page off
 
@@ -51,7 +53,7 @@ it('logs in through the SDK redirect', () => {
 To fill in a form, start the mock with `LOGIN_PAGE=true` added to the `docker run` command:
 
 ```bash
-docker run --rm -p 8080:8080 -p 8443:8443 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
+docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
 The login page is on the mock's origin, so wrap the form steps in `cy.origin`:
