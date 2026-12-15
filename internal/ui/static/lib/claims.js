@@ -30,11 +30,12 @@ export function relativeTime(seconds, nowMs) {
 const pad = (n) => String(n).padStart(2, '0');
 
 // claimTime formats exp, iat or nbf as local time plus a relative gap.
+// A null nowMs means the clock is not known yet, so the relative gap is null.
 export function claimTime(seconds, nowMs) {
   if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return null;
   const d = new Date(seconds * 1000);
   const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return { local, relative: relativeTime(seconds, nowMs) };
+  return { local, relative: nowMs === null ? null : relativeTime(seconds, nowMs) };
 }
 
 // claimRows turns claims into table rows; time claims carry a `time` field.

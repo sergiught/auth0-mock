@@ -27,6 +27,13 @@ test('relativeTime picks the unit from the rounded value', () => {
   assert.equal(relativeTime(0, 0), 'now');
 });
 
+test('claimTime has no relative part without a clock reading', () => {
+  const t = claimTime(1000, null);
+  assert.equal(t.relative, null);
+  assert.match(t.local, /^\d{4}-\d\d-\d\d /);
+  assert.equal(claimRows({ exp: 1000 }, null)[0].time.relative, null);
+});
+
 test('claimTime and claimRows', () => {
   const now = 1_000_000_000_000;
   const t = claimTime(now / 1000 + 3600, now);
