@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped, visibleEntries } from '../static/lib/feed.js';
+import { KINDS, activeRowId, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped, visibleEntries } from '../static/lib/feed.js';
 
 const e = (seq, extra = {}) => ({ seq, kind: 'auth', method: 'POST', path: '/oauth/token', status: 200, namespace: '', ...extra });
 const all = { kinds: KINDS, errorsOnly: false, namespace: '*', text: '' };
@@ -103,4 +103,16 @@ test('visibleEntries shows the newest cap entries', () => {
   assert.equal(v.shown.length, 500);
   assert.equal(v.hidden, 200);
   assert.equal(v.shown[0].seq, 201);
+});
+
+test('activeRowId names the selected row when it is shown', () => {
+  assert.equal(activeRowId([{ seq: 1 }, { seq: 2 }], 2), 'feed-row-2');
+});
+
+test('activeRowId is undefined when the selected row is filtered out', () => {
+  assert.equal(activeRowId([{ seq: 1 }], 2), undefined);
+});
+
+test('activeRowId is undefined when nothing is selected', () => {
+  assert.equal(activeRowId([{ seq: 1 }], null), undefined);
 });

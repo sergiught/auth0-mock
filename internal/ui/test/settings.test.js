@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput } from '../static/lib/settings.js';
+import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput, matchFromPairs } from '../static/lib/settings.js';
 
 test('permissionsPath escapes only %, ?, # and spaces', () => {
   assert.equal(permissionsPath('https://a/b?x#y'), '/admin0/permissions/https://a/b%3Fx%23y');
@@ -29,4 +29,28 @@ test('parseMappingsInput needs an object of strings', () => {
 test('parsePermissionsInput splits, trims and dedupes', () => {
   assert.deepEqual(parsePermissionsInput('read:a, read:a  write:b'), ['read:a', 'write:b']);
   assert.deepEqual(parsePermissionsInput(' ,, \n'), []);
+});
+
+test('matchFromPairs skips empty rows', () => {
+  assert.deepEqual(matchFromPairs([{ k: '', v: '' }, { k: 'prompt', v: 'login' }]), { match: { prompt: 'login' }, error: '' });
+});
+
+test('matchFromPairs flags a key without a value', () => {
+  assert.equal(matchFromPairs([{ k: 'prompt', v: ' ' }]).error, 'Match value required for prompt');
+});
+
+test('matchFromPairs flags a value without a key', () => {
+  assert.equal(matchFromPairs([{ k: ' ', v: 'x' }]).error, 'Match key required');
+});
+
+test('matchFromPairs trims keys', () => {
+  assert.deepEqual(matchFromPairs([{ k: ' a ', v: '1' }]).match, { a: '1' });
+});
+
+test('matchFromPairs flags a duplicate key, including one that only differs by spaces', () => {
+  assert.deepEqual(matchFromPairs([{ k: 'prompt', v: 'login' }, { k: ' prompt ', v: 'none' }]), { match: {}, error: 'Duplicate match key prompt' });
+});
+
+test('matchFromPairs keeps values exactly as typed', () => {
+  assert.deepEqual(matchFromPairs([{ k: 'a', v: ' x y ' }]).match, { a: ' x y ' });
 });

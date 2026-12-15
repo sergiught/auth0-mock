@@ -26,9 +26,11 @@ echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq .permissions
 
 Different audiences get different permission sets. Tokens minted for unregistered audiences omit the `permissions` claim entirely.
 
-## Inject a custom claim into every minted token
+<a id="inject-a-custom-claim-into-every-minted-token"></a>
 
-Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map.
+## Inject a custom claim into every minted access token
+
+Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map. The claims go into access tokens only; ID tokens never carry them.
 
 ```bash
 curl -X PUT http://localhost:8080/admin0/claims \
@@ -51,7 +53,7 @@ echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq '.role, .org_id'
 
 ## Mint per-request claims from token-request parameters
 
-The global claims map stamps **one** value into every token. When the system
+The global claims map stamps **one** value into every access token. When the system
 under test fetches several tokens with **different** values for the same claim
 — and the test has no safe point to swap the global claim in between — map the
 request parameter to a claim name instead. `/oauth/token` then copies whatever

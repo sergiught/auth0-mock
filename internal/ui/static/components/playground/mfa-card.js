@@ -11,7 +11,13 @@ export function MfaCard({ ns }) {
   const [formError, setFormError] = useState('');
   const list = Array.isArray(users.data) ? users.data : [];
 
-  const toggle = (e) => flag.send('/admin0/mfa-required', 'PUT', { required: e.target.checked });
+  // Preact skips the re-render when the checked prop did not change, so on a
+  // failed save the box has to be put back by hand.
+  const toggle = async (e) => {
+    const box = e.target;
+    const next = box.checked;
+    if (!(await flag.send('/admin0/mfa-required', 'PUT', { required: next }))) box.checked = !next;
+  };
 
   // PUT replaces a user's whole config, so an existing user keeps their authenticators; the
   // OTP box only adds or removes the otp ones.

@@ -117199,7 +117199,7 @@
       "name": "Namespaces"
     },
     {
-      "description": "Global custom-claim overlay. Claims set here are merged into every token\nthe mock mints, so tests can assert on claims without a real rule/action.\n",
+      "description": "Global custom-claim overlay. Claims set here are merged into every access\ntoken the mock mints (ID tokens never carry them), so tests can assert on claims without a real rule/action.\n",
       "name": "Claims"
     },
     {

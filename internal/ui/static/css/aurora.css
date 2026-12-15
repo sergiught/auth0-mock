@@ -326,7 +326,8 @@ select option { color: #18181b; background: #fff; }
 .sig-badge.ok { color: var(--ok); }
 .sig-badge.err { color: var(--err); }
 .claim-note { font-family: var(--font-sans); color: var(--muted); font-size: 11px; }
-.snippets .subtabs { align-items: center; }
+.snippet-head { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--panel-border); }
+.snippet-head .subtabs { border-bottom: 0; }
 .snippets .push { margin-left: auto; margin-bottom: 4px; }
 .snippet-area { width: 100%; box-sizing: border-box; }
 @media (max-width: 1100px) {

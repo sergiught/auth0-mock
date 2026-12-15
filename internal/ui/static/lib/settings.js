@@ -33,3 +33,21 @@ export function parseMappingsInput(text) {
 export function parsePermissionsInput(text) {
   return [...new Set(text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
 }
+
+// Turns the match rows into a { key: value } object. Fully blank rows are
+// skipped, but a half-filled row is an error so it is not silently dropped.
+export function matchFromPairs(pairs) {
+  const match = {};
+  for (const p of pairs) {
+    const k = p.k.trim();
+    // The value is kept as typed, since a match may depend on exact spaces; it only counts as blank when it is all whitespace.
+    const v = p.v;
+    const blank = !v.trim();
+    if (!k && blank) continue;
+    if (!k) return { match: {}, error: 'Match key required' };
+    if (blank) return { match: {}, error: 'Match value required for ' + k };
+    if (Object.hasOwn(match, k)) return { match: {}, error: 'Duplicate match key ' + k };
+    match[k] = v;
+  }
+  return { match, error: '' };
+}

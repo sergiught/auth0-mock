@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyJwt, verifyWithRefresh, NOT_CHECKED } from '../static/lib/verify.js';
+import { verifyJwt, verifyWithRefresh, NOT_CHECKED, KEYS_UNAVAILABLE } from '../static/lib/verify.js';
 
 const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
 const alg = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
@@ -95,4 +95,26 @@ test('verifyWithRefresh does not refetch otherwise', async () => {
   const r = await verifyWithRefresh(token, async () => { n++; return jwks; }, () => {});
   assert.equal(r.valid, true);
   assert.equal(n, 1);
+});
+
+test('verifyJwt reports KEYS_UNAVAILABLE when keys could not be loaded', async () => {
+  const { token } = await setup();
+  const r = await verifyJwt(token, { keys: [], unavailable: true });
+  assert.equal(r.valid, false);
+  assert.equal(r.reason, KEYS_UNAVAILABLE);
+});
+
+test('verifyJwt still rejects alg none without checking keys', async () => {
+  const r = await verifyJwt(`${b64({ alg: 'none' })}.${b64({ sub: 'u' })}.`, { keys: [], unavailable: true });
+  assert.equal(r.reason, 'alg none');
+});
+
+test('verifyWithRefresh does not retry when keys are unavailable', async () => {
+  const { token } = await setup();
+  let loads = 0;
+  let evicts = 0;
+  const r = await verifyWithRefresh(token, async () => { loads++; return { keys: [], unavailable: true }; }, () => { evicts++; });
+  assert.equal(r.reason, KEYS_UNAVAILABLE);
+  assert.equal(loads, 1);
+  assert.equal(evicts, 0);
 });

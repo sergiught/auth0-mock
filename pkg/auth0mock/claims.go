@@ -6,8 +6,8 @@ import (
 )
 
 // ClaimsClient owns the /admin0/claims surface — the per-process map
-// of custom JWT claims merged into every minted access token and id
-// token. Reach it via Client.Claims.
+// of custom JWT claims merged into every minted access token (ID tokens
+// never carry them). Reach it via Client.Claims.
 //
 // Claims are global to the mock process: there's no per-subject or
 // per-audience scoping at this layer (per-audience scopes/permissions

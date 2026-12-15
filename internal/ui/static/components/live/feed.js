@@ -1,5 +1,5 @@
 import { html, useRef } from '/ui/vendor/preact-htm.js';
-import { isReset } from '/ui/lib/feed.js';
+import { isReset, activeRowId } from '/ui/lib/feed.js';
 import { FeedRow } from './feed-row.js';
 
 // Newest first. `rows` is the filtered, oldest-first list.
@@ -18,7 +18,7 @@ export function Feed({ rows, selected, fresh, showNamespace, onSelect }) {
     const el = box.current && box.current.querySelector(`[data-seq="${seq}"]`);
     if (el) el.scrollIntoView({ block: 'nearest' });
   };
-  return html`<div class="feed" role="listbox" aria-label="Requests" aria-activedescendant=${selected ? 'feed-row-' + selected : undefined} tabindex="0" ref=${box} onKeyDown=${onKeyDown}>
+  return html`<div class="feed" role="listbox" aria-label="Requests" aria-activedescendant=${activeRowId(rows, selected)} tabindex="0" ref=${box} onKeyDown=${onKeyDown}>
     ${newest.map((entry) => html`<${FeedRow} key=${entry.seq} entry=${entry} selected=${entry.seq === selected} fresh=${fresh.has(entry.seq)} showNamespace=${showNamespace} onSelect=${onSelect} />`)}
   </div>`;
 }
