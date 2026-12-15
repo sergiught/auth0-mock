@@ -156,6 +156,8 @@ await page.fill('#password', 'x');
 await page.click('button[name=action]');
 ```
 
+For Cypress, see the [Cypress guide](/auth0-mock/guides/cypress/).
+
 ### Fail a login
 
 A failure rule that matches the `/authorize` query, plus `username`, makes the page show an error with status `400` instead of signing in:

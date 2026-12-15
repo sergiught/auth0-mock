@@ -1,0 +1,123 @@
+---
+title: Cypress
+description: 'Test Auth0 login in Cypress without a tenant: real redirects, the mock''s login page, per-test permissions.'
+sidebar:
+  order: 8
+---
+
+Cypress can drive a real Auth0 SPA login against the mock: the app redirects to `/authorize`, the mock sends the browser back with a code, and the SDK swaps it for tokens. There is no tenant, no stubbed SDK and no test user to keep alive. These snippets ran against the mock with `@auth0/auth0-spa-js` and Cypress 16.6.0.
+
+In the snippets, `#login` and `#out` are the login button and a status element of your own app. Swap in your own selectors. The selectors on the mock's login page (`#username`, `#password`, `button[name=action]`) are fixed.
+
+## Start the mock
+
+```bash
+docker run --rm -p 8080:8080 -p 8443:8443 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest
+```
+
+Port `8443` is the HTTPS listener the SPA SDK talks to, and `8080` is the admin API. `ADMIN_ALLOW_REMOTE=true` lets the admin API answer requests that come through Docker's port mapping.
+
+Point the SDK's `domain` at the mock:
+
+```js
+createAuth0Client({
+  domain: 'localhost:8443',
+  clientId: 'demo',
+  authorizationParams: {
+    redirect_uri: location.origin + '/',
+    audience: 'https://api.example.test/',
+  },
+  cacheLocation: 'localstorage',
+});
+```
+
+The mock's HTTPS certificate is self-signed. Cypress accepted it with no setup, so there is no equivalent of Playwright's `ignoreHTTPSErrors`. For other tools, see [HTTPS and TLS](/auth0-mock/guides/https-tls/).
+
+## Log in with the login page off
+
+By default `/authorize` signs in at once and redirects back with a code, so the test never leaves your app's origin. No `cy.origin` is needed:
+
+```js
+it('logs in through the SDK redirect', () => {
+  cy.visit('http://localhost:5173/');
+  cy.contains('#out', 'LOGGED OUT');
+  cy.get('#login').click();
+  cy.contains('#out', /^USER /);
+});
+```
+
+## Log in through the login page
+
+To fill in a form, start the mock with `LOGIN_PAGE=true` added to the `docker run` command:
+
+```bash
+docker run --rm -p 8080:8080 -p 8443:8443 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
+```
+
+The login page is on the mock's origin, so wrap the form steps in `cy.origin`:
+
+```js
+it('fills the login form', () => {
+  cy.visit('http://localhost:5173/');
+  cy.get('#login').click();
+  cy.origin('https://localhost:8443', () => {
+    cy.get('#username').type('jane@example.com');
+    cy.get('#password').type('x');
+    cy.get('button[name=action]').click();
+  });
+  cy.contains('#out', 'USER jane@example.com');
+});
+```
+
+Cypress returns to your app after the form is submitted, and the SDK finishes the login. The email you type becomes the token's `sub`, and any password works. With `MGMT_STORE=true`, a stored user needs their real password. An email the store does not know still logs in. See [Stored data](/auth0-mock/guides/stored-data/#logins) for the details.
+
+## Set permissions per test
+
+Register the permissions an audience's tokens carry with the admin API. `cy.request` can do this from the test itself:
+
+```js
+it('gets the permissions set for this test', () => {
+  cy.request('PUT', 'http://localhost:8080/admin0/permissions/https://api.example.test/', ['read:orders']);
+
+  cy.visit('http://localhost:5173/');
+  cy.get('#login').click();
+  cy.contains('#out', /^USER /);
+  // The access token for https://api.example.test/ now has permissions: ['read:orders'].
+
+  cy.request('DELETE', 'http://localhost:8080/admin0/permissions/https://api.example.test/');
+});
+```
+
+Remove the permissions at the end (or in an `afterEach`) so the next test starts clean. The path after `/admin0/permissions/` is the audience, URL slashes included.
+
+## Get tokens for API tests
+
+To test your API with a token and no browser, post a `client_credentials` grant to the mock with `cy.request`:
+
+```js
+it('gets a token from the HTTPS port', () => {
+  cy.request({
+    method: 'POST',
+    url: 'https://localhost:8443/oauth/token',
+    form: true,
+    body: {
+      grant_type: 'client_credentials',
+      client_id: 'cy',
+      client_secret: 'x',
+      audience: 'https://api.example.test/',
+    },
+  })
+    .its('body.access_token')
+    .should('match', /^eyJ/);
+});
+```
+
+`form: true` sends the body as `application/x-www-form-urlencoded`, which is what `/oauth/token` expects.
+
+## Related
+
+- [Test the login page](/auth0-mock/guides/login-flows/#test-the-login-page): the form, its selectors and what it accepts.
+- [Fail a login](/auth0-mock/guides/login-flows/#fail-a-login): make the page show an error.
+- [Namespaces](/auth0-mock/guides/login-flows/#namespaces): isolate parallel tests.
+- [Browser apps](/auth0-mock/guides/browser-apps/): CORS and HTTPS for SPAs.
+- [Web UI](/auth0-mock/guides/web-ui/): watch the requests your test makes.
