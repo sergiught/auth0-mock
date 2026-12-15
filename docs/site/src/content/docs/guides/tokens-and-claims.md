@@ -26,9 +26,9 @@ echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq .permissions
 
 Different audiences get different permission sets. Tokens minted for unregistered audiences omit the `permissions` claim entirely.
 
-## Inject a custom claim into every minted token
+## Inject a custom claim into every minted access token
 
-Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map.
+Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map. The claims go into access tokens only; ID tokens never carry them.
 
 ```bash
 curl -X PUT http://localhost:8080/admin0/claims \

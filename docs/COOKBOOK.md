@@ -18,9 +18,9 @@ This page moved to <https://sergiu.dev/auth0-mock/guides/stubbing/>.
 
 <https://sergiu.dev/auth0-mock/guides/tokens-and-claims/#test-a-code-path-that-reads-a-specific-permissions-claim>
 
-## Inject a custom claim into every minted token
+## Inject a custom claim into every minted access token
 
-<https://sergiu.dev/auth0-mock/guides/tokens-and-claims/#inject-a-custom-claim-into-every-minted-token>
+<https://sergiu.dev/auth0-mock/guides/tokens-and-claims/#inject-a-custom-claim-into-every-minted-access-token>
 
 ## Mint per-request claims from token-request parameters
 
