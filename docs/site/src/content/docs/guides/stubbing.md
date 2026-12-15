@@ -29,6 +29,10 @@ curl http://localhost:8080/api/v2/users/auth0%7C123 \
 
 Note `%7C` is URL-encoded `|`, required because `|` is reserved in URLs.
 
+:::note
+Management calls are scope-checked. Mint the token for an audience that ends in `/api/v2/`: a `client_credentials` token for any other audience carries no scope, so the call gets `403 insufficient_scope`. See [the Management API answers 403](/auth0-mock/reference/troubleshooting/#the-management-api-answers-403-insufficient-scope).
+:::
+
 ## Stub multiple users at once
 
 Concrete URLs stub one entity; template URLs (containing `{id}`) stub a fallback for the whole endpoint pattern. Concrete wins over template.

@@ -146,12 +146,15 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 | `/admin0/expectations` | POST / GET / DELETE | Register, list, and clear canned Management API responses; an optional `then` list answers successive calls in sequence ([cookbook](/auth0-mock/guides/stubbing/#test-retries-429-then-200)) |
 | `/admin0/journal` | GET / DELETE | List (`?method=`, `?path=`; a `{template}` path matches by operation) or clear the journal of `/api/v2/*` calls the mock received: method, path, redacted headers, body, status, `matched` / `no_match` / `rejected` outcome. Independent store: `DELETE /admin0/expectations` doesn't touch it; `/admin0/reset` clears it |
 | `/admin0/journal/unmatched` | GET | Only the calls no stub matched, each with up to 3 `nearMisses` showing which fields differed |
+| `/admin0/traffic` | GET / DELETE | List (`?since=`, `?limit=`) or clear the record of every request the mock received, shown in the [Web UI](/auth0-mock/guides/web-ui/) |
+| `/admin0/traffic/stream` | GET | The same record as server-sent events; `Last-Event-ID` (or `?since=`) replays what was buffered first |
 | `/admin0/claims` | GET / PUT / DELETE | Custom claims merged into every minted access token (not ID tokens) |
 | `/admin0/claims/mappings` | GET / PUT / DELETE | Request-parameter → claim projection: map a token-request body parameter (form or JSON) to a claim name and `/oauth/token` stamps that parameter's value into the minted access token — per request, overriding `/admin0/claims` for that key. Allowlist semantics; empty map (default) = off. Independent store: `DELETE /admin0/claims` doesn't touch it |
 | `/admin0/authorize-errors` | POST / GET / DELETE | Make /authorize fail on purpose: rules with an optional match on /authorize query params return an OAuth error to redirect_uri; newest match wins; DELETE /admin0/authorize-errors/{id} removes one |
 | `/admin0/permissions` | GET / DELETE | All audiences and their permissions |
 | `/admin0/permissions/{audience}` | GET / PUT / DELETE | Per-audience RBAC injection (audience may be a URL, chi wildcard) |
 | `/admin0/mfa-required` | GET / PUT | Toggle MFA enforcement at runtime |
+| `/admin0/mfa/users` | GET | List the users with configured MFA authenticators. `/admin0/mfa/users/{user}` takes GET / PUT / DELETE for one user |
 | `/admin0/clock` | GET / PUT / DELETE | Freeze the clock at an instant (`{"now":"..."}`), set an offset (`{"offset":"25h"}`), or restore real time. Drives JWT `iat`/`exp` and bearer validation. |
 | `/admin0/clock/advance` | POST | Step the held clock by a Go duration (`{"by":"25h"}`). Negative durations allowed. |
 | `/admin0/events` | POST | Push an Auth0 event-stream envelope onto `GET /api/v2/events` so consumer SDKs see it live. Body is the full envelope `{type, offset, event:{...CloudEvent}}` — validated against the OpenAPI `text/event-stream` schema before fan-out. See [Event streams](#event-streams). |
@@ -169,3 +172,6 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 |---|---|
 | `/healthz` | Kubernetes-style liveness probe — `200 {"status":"ok"}` if the process is up. No auth. |
 | `/readyz`  | Kubernetes-style readiness probe — `200 {"status":"ready"}` once the JWKS signing key is materialised. The mock's only init dependency (RSA keygen) is synchronous and runs before the listener accepts, so today this is functionally equivalent to `/healthz`; the endpoint is exposed for orchestrator-convention parity (liveness vs readiness probe separation) and to leave room if future init grows. No auth. |
+| `/ui/` | The [Web UI](/auth0-mock/guides/web-ui/). `/` redirects to it with a 302 |
+| `/docs` | Redirects (302) to the API reference inside the Web UI |
+| `/openapi.json`, `/openapi.yaml` | The mock's own OpenAPI document, in JSON and YAML |
