@@ -39,7 +39,7 @@ function Signature({ token, ns }) {
 }
 
 function Value({ row }) {
-  if (row.time) return html`<span>${row.time.local} <span class="muted">(${row.time.relative})</span></span>`;
+  if (row.time) return html`<span>${row.time.local} <span class="muted">(${row.time.relative ?? '…'})</span></span>`;
   if (row.value !== null && typeof row.value === 'object') return html`<${JsonView} value=${row.value} />`;
   if (isLongValue(row.value)) return html`<span class="clamp3">${row.value}</span>`;
   return html`<span>${typeof row.value === 'string' ? row.value : JSON.stringify(row.value)}</span>`;
@@ -73,17 +73,24 @@ function ExpireButton({ exp, ns, onAdvanced }) {
 
 const CLOCK_REREAD_MS = 30000;
 
-// mockNow reads the mock's clock once; relative times use it so they follow the mock, not the browser.
+// useMockNow reads the mock's clock; relative times use it so they follow the mock, not the browser.
+// It returns null until the first read for this namespace finishes, then the mock time, or browser time if the read fails.
 function useMockNow(ns) {
   // mock time minus browser time, so the clock keeps ticking; a frozen clock does not tick, so pin its time.
   const [clock, setClock] = useState(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     let gone = false;
+    // A failed read falls back to browser time, but never replaces an earlier reading for this namespace.
+    const fallback = () => { if (!gone) setClock((c) => (c && c.ns === ns ? c : { ns, offset: 0, pinned: null })); };
     adminFetch('/admin0/clock', {}, ns)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { const t = j ? Date.parse(j.now) : NaN; if (!gone && !Number.isNaN(t)) setClock({ offset: t - Date.now(), pinned: j.mode === 'frozen' ? t : null }); })
-      .catch(() => {});
+      .then((j) => {
+        const t = j ? Date.parse(j.now) : NaN;
+        if (Number.isNaN(t)) fallback();
+        else if (!gone) setClock({ ns, offset: t - Date.now(), pinned: j.mode === 'frozen' ? t : null });
+      })
+      .catch(fallback);
     return () => { gone = true; };
   }, [ns, n]);
   // Re-read the clock when the tab regains focus and every 30 s, so a clock changed elsewhere does not leave this view stale.
@@ -93,14 +100,16 @@ function useMockNow(ns) {
     window.addEventListener('focus', bump);
     return () => { clearInterval(t); window.removeEventListener('focus', bump); };
   }, []);
+  // A reading for another namespace is not shown: wait for the new one.
+  const current = clock !== null && clock.ns === ns;
   const [, setTick] = useState(0);
-  const ticking = clock !== null && clock.pinned === null;
+  const ticking = current && clock.pinned === null;
   useEffect(() => {
     if (!ticking) return undefined;
     const t = setInterval(() => setTick((v) => v + 1), 1000);
     return () => clearInterval(t);
   }, [ticking]);
-  return [clock === null ? null : (clock.pinned ?? Date.now() + clock.offset), () => setN((v) => v + 1)];
+  return [current ? (clock.pinned ?? Date.now() + clock.offset) : null, () => setN((v) => v + 1)];
 }
 
 export function JwtView({ token, ctx = {}, label }) {
@@ -109,7 +118,7 @@ export function JwtView({ token, ctx = {}, label }) {
   const jwt = decodeJwt(String(token || '').trim());
   if (!jwt) return html`<p class="err" role="alert">Not a JWT</p>`;
   const { header, payload, parts } = jwt;
-  const rows = claimRows(payload, mockMs ?? Date.now());
+  const rows = claimRows(payload, mockMs);
   return html`<section class="token-card jwt-view">
     ${label ? html`<h3>${label}</h3>` : null}
     <div class="jwt-raw" aria-label="Token parts"><span class="jwt-h">${parts[0]}</span>.<span class="jwt-p">${parts[1]}</span>.<span class="jwt-s">${parts[2]}</span></div>

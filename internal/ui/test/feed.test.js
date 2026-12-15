@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KINDS, activeRowId, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, pushCapped, visibleEntries } from '../static/lib/feed.js';
+import { KINDS, activeRowId, matchesFilter, mergeEntries, isReset, eventBoot, bootChanged, isRestart, restartAction, pushCapped, visibleEntries } from '../static/lib/feed.js';
 
 const e = (seq, extra = {}) => ({ seq, kind: 'auth', method: 'POST', path: '/oauth/token', status: 200, namespace: '', ...extra });
 const all = { kinds: KINDS, errorsOnly: false, namespace: '*', text: '' };
@@ -65,8 +65,7 @@ test('isReset', () => {
   assert.equal(isReset({}), false);
 });
 
-test('isRestart', async () => {
-  const { isRestart } = await import('../static/lib/feed.js');
+test('isRestart', () => {
   assert.equal(isRestart(5, 5), true);
   assert.equal(isRestart(5, 1), true);
   assert.equal(isRestart(5, 6), false);
@@ -85,6 +84,17 @@ test('bootChanged detects a restart even when seqs continue', () => {
   assert.equal(bootChanged('aa', 'aa-101'), false);
   assert.equal(bootChanged('', 'bb-1'), false);
   assert.equal(bootChanged('aa', ''), false);
+});
+
+test('restartAction', () => {
+  // The first event has no known boot, so it is never a change.
+  assert.equal(restartAction('', 0, 'ab-1', 1), null);
+  assert.equal(restartAction('ab', 5, 'cd-1', 1), 'boot');
+  assert.equal(restartAction('ab', 5, 'ab-6', 6), null);
+  assert.equal(restartAction('', 5, '1', 1), 'seq');
+  assert.equal(restartAction('', 5, '6', 6), null);
+  assert.equal(restartAction('ab', 5, 'cd-6', 6), 'boot');
+  assert.equal(restartAction('ab', 5, 'ab-1', 1), null);
 });
 
 test('pushCapped drops the oldest entries beyond cap', () => {
