@@ -21,12 +21,16 @@ export function SnippetTabs({ req }) {
     }
   };
   return html`<div class="snippets">
-    <div class="subtabs" role="tablist">
-      ${TABS.map(([id, label]) => html`<button type="button" role="tab" key=${id} class=${'subtab' + (tab === id ? ' on' : '')} aria-selected=${tab === id} onClick=${() => setTab(id)}>${label}</button>`)}
+    <div class="snippet-head">
+      <div class="subtabs" role="tablist" aria-label="Snippet language">
+        ${TABS.map(([id, label]) => html`<button type="button" role="tab" key=${id} id=${'snippet-tab-' + id} aria-controls="snippet-panel" class=${'subtab' + (tab === id ? ' on' : '')} aria-selected=${tab === id} onClick=${() => setTab(id)}>${label}</button>`)}
+      </div>
       <button type="button" class="btn2 push" onClick=${copy}>Copy</button>
     </div>
-    ${manual
+    <div id="snippet-panel" role="tabpanel" aria-labelledby=${'snippet-tab-' + tab}>
+      ${manual
     ? html`<textarea ref=${area} class="stub-text snippet-area" readonly rows="8" aria-label="Snippet text, press Ctrl+C to copy" value=${text}></textarea>`
     : html`<pre class="curl">${text}</pre>`}
+    </div>
   </div>`;
 }

@@ -6,6 +6,13 @@ export function isReset(entry) {
   return entry.label === 'reset';
 }
 
+// The listbox may only point at a row that is actually rendered: a filtered-out
+// or reset-marker selection would leave aria-activedescendant dangling.
+export function activeRowId(rows, selected) {
+  const row = rows.find((r) => r.seq === selected);
+  return row && !isReset(row) ? 'feed-row-' + selected : undefined;
+}
+
 export function matchesFilter(entry, { kinds, errorsOnly, namespace, text }) {
   if (kinds && !kinds.includes(entry.kind)) return false;
   if (errorsOnly && !(entry.status >= 400 && !(entry.status === 403 && entry.error === 'mfa_required'))) return false;

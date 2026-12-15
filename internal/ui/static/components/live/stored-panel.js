@@ -35,14 +35,16 @@ export function StoredPanel({ ns, tick, open, confirm }) {
   if (data.tabs.length === 0) return html`<p class="rail-note">Nothing stored yet. If you expected data, check that MGMT_STORE=true.</p>`;
   const current = data.tabs.find((t) => t.key === tab) || data.tabs[0];
   return html`<div>
-    <div class="rail-tabs" role="tablist">
-      ${data.tabs.map((t) => html`<button key=${t.key} type="button" role="tab" aria-selected=${t.key === current.key} class=${'chip' + (t.key === current.key ? ' on' : '')} onClick=${() => setTab(t.key)}>${t.label} <span class="rail-count">${t.count}</span></button>`)}
+    <div class="rail-tabs" role="tablist" aria-label="Stored data">
+      ${data.tabs.map((t) => html`<button key=${t.key} type="button" role="tab" id=${'stored-tab-' + t.key} aria-controls="stored-panel" aria-selected=${t.key === current.key} class=${'chip' + (t.key === current.key ? ' on' : '')} onClick=${() => setTab(t.key)}>${t.label} <span class="rail-count">${t.count}</span></button>`)}
     </div>
+    <div id="stored-panel" role="tabpanel" aria-labelledby=${'stored-tab-' + current.key}>
     <ul class="rail-list">
       ${current.items.map((item) => html`<li key=${item.id} class="rail-item">
         <span class="rail-path" title=${item.id}>${item.name}</span>
         <button type="button" class="rail-x" aria-label=${'Delete ' + item.name} onClick=${() => remove(current.key, item)}>×</button>
       </li>`)}
     </ul>
+    </div>
   </div>`;
 }

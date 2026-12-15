@@ -59,11 +59,13 @@ export function Detail({ entry, onCreateStub }) {
       </div>
     </div>
     <${WhyBox} entry=${entry} onCreateStub=${onCreateStub} />
-    <div class="subtabs" role="tablist">
-      ${tabs.map(([id, label]) => html`<button type="button" role="tab" aria-selected=${active === id} class=${'subtab' + (active === id ? ' on' : '')} onClick=${() => setTab(id)}>${label}</button>`)}
+    <div class="subtabs" role="tablist" aria-label="Request details">
+      ${tabs.map(([id, label]) => html`<button type="button" role="tab" id=${'detail-tab-' + id} aria-controls="detail-panel" aria-selected=${active === id} class=${'subtab' + (active === id ? ' on' : '')} onClick=${() => setTab(id)}>${label}</button>`)}
     </div>
+    <div id="detail-panel" role="tabpanel" aria-labelledby=${'detail-tab-' + active}>
     ${active === 'request' ? html`<${Pane} headers=${entry.requestHeaders} body=${entry.requestBody} truncated=${entry.requestBodyTruncated} />` : null}
     ${active === 'response' ? html`<${Pane} headers=${entry.responseHeaders} body=${entry.responseBody} truncated=${entry.responseBodyTruncated} />` : null}
     ${active === 'token' ? html`<${TokenView} claims=${entry.tokenClaims} />` : null}
+    </div>
   </div>`;
 }
