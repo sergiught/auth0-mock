@@ -1,9 +1,12 @@
-import { html, useState, useEffect } from '/ui/vendor/preact-htm.js';
+import { html, useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
 import { statusClass, formatTime, formatDuration, formFields } from '/ui/lib/format.js';
 import { JsonView } from '/ui/components/json-view.js';
 import { WhyBox } from './why-box.js';
 import { HeadersTable } from './headers-table.js';
 import { TokenView } from './token-view.js';
+
+// Per-instance id prefix keeps tab and panel ids unique if two details mount.
+let seq = 0;
 
 function contentType(headers) {
   const name = Object.keys(headers || {}).find((n) => n.toLowerCase() === 'content-type');
@@ -35,6 +38,8 @@ function Pane({ headers, body, truncated }) {
 // glass panel, whose backdrop-filter would trap a fixed-position dialog.
 export function Detail({ entry, onCreateStub }) {
   const [tab, setTab] = useState('request');
+  const uid = useRef(0);
+  if (!uid.current) uid.current = ++seq;
   const seq = entry ? entry.seq : null;
   useEffect(() => { setTab('request'); }, [seq]);
   if (!entry) return html`<p class="muted center pad">Select a request to inspect it.</p>`;
@@ -60,12 +65,12 @@ export function Detail({ entry, onCreateStub }) {
     </div>
     <${WhyBox} entry=${entry} onCreateStub=${onCreateStub} />
     <div class="subtabs" role="tablist" aria-label="Request details">
-      ${tabs.map(([id, label]) => html`<button type="button" role="tab" id=${'detail-tab-' + id} aria-controls="detail-panel" aria-selected=${active === id} class=${'subtab' + (active === id ? ' on' : '')} onClick=${() => setTab(id)}>${label}</button>`)}
+      ${tabs.map(([id, label]) => html`<button type="button" role="tab" id=${'detail-' + uid.current + '-tab-' + id} aria-controls=${'detail-' + uid.current + '-panel'} aria-selected=${active === id} class=${'subtab' + (active === id ? ' on' : '')} onClick=${() => setTab(id)}>${label}</button>`)}
     </div>
-    <div id="detail-panel" role="tabpanel" aria-labelledby=${'detail-tab-' + active}>
-    ${active === 'request' ? html`<${Pane} headers=${entry.requestHeaders} body=${entry.requestBody} truncated=${entry.requestBodyTruncated} />` : null}
-    ${active === 'response' ? html`<${Pane} headers=${entry.responseHeaders} body=${entry.responseBody} truncated=${entry.responseBodyTruncated} />` : null}
-    ${active === 'token' ? html`<${TokenView} claims=${entry.tokenClaims} />` : null}
+    <div id=${'detail-' + uid.current + '-panel'} role="tabpanel" aria-labelledby=${'detail-' + uid.current + '-tab-' + active}>
+      ${active === 'request' ? html`<${Pane} headers=${entry.requestHeaders} body=${entry.requestBody} truncated=${entry.requestBodyTruncated} />` : null}
+      ${active === 'response' ? html`<${Pane} headers=${entry.responseHeaders} body=${entry.responseBody} truncated=${entry.responseBodyTruncated} />` : null}
+      ${active === 'token' ? html`<${TokenView} claims=${entry.tokenClaims} />` : null}
     </div>
   </div>`;
 }
