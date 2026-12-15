@@ -10,6 +10,8 @@ Real RS256 JWTs. 480+ Management API endpoints. Runtime claim and permission inj
 
 [Quick start](#-quick-start) · [What's mocked](https://sergiu.dev/auth0-mock/reference/whats-mocked/) · [Recipes](https://sergiu.dev/auth0-mock/guides/stubbing/) · [Architecture](https://sergiu.dev/auth0-mock/reference/architecture/) · [Contributing](CONTRIBUTING.md)
 
+<img src="docs/assets/demo.webp" alt="auth0-mock web UI: requests arrive in the Live feed, a rejected Management API call explains the missing scope, and the Playground mints a token and shows it decoded with a valid signature" width="100%">
+
 </div>
 
 [![CI](https://github.com/sergiught/auth0-mock/actions/workflows/ci.yml/badge.svg)](https://github.com/sergiught/auth0-mock/actions/workflows/ci.yml)
