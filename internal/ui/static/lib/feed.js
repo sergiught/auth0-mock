@@ -71,3 +71,12 @@ export function visibleEntries(entries, cap = 500) {
   const hidden = Math.max(0, entries.length - cap);
   return { shown: hidden ? entries.slice(hidden) : entries, hidden };
 }
+
+// restartAction says how to react to an incoming event: 'boot' for a new mock
+// start (full reset), 'seq' for a restart seen only through the seq going back
+// (ids without a boot part), or null for no action.
+export function restartAction(knownBoot, lastSeq, lastEventId, seq) {
+  if (bootChanged(knownBoot, lastEventId)) return 'boot';
+  if (!eventBoot(lastEventId) && isRestart(lastSeq, seq)) return 'seq';
+  return null;
+}

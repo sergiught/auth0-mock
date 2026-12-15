@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useRef, useContext, useMemo, useCallback } from '/ui/vendor/preact-htm.js';
 import { App } from '/ui/lib/context.js';
-import { matchesFilter, mergeEntries, isReset, isRestart, eventBoot, bootChanged, pushCapped, visibleEntries } from '/ui/lib/feed.js';
+import { matchesFilter, mergeEntries, isReset, restartAction, eventBoot, pushCapped, visibleEntries } from '/ui/lib/feed.js';
 import { loadFilters, saveFilters } from '/ui/lib/live.js';
 import { shouldRefresh, throttle } from '/ui/lib/panels.js';
 import { safeStorage } from '/ui/lib/storage.js';
@@ -98,7 +98,8 @@ export function LiveTab() {
         const entry = JSON.parse(ev.data);
         // After a mock restart seqs start over, so a kept selection would
         // point at a different request: drop it.
-        if (bootChanged(boot.current, ev.lastEventId)) {
+        const restart = restartAction(boot.current, lastSeq.current, ev.lastEventId, entry.seq);
+        if (restart === 'boot') {
           // The SSE id is "<boot>-<seq>"; a new boot is a restart even when the seqs look continuous.
           buffer.current = [];
           pendingTotal.current = 0;
@@ -106,7 +107,7 @@ export function LiveTab() {
           setEntries([]);
           setSelected(null);
           refreshRail();
-        } else if (!eventBoot(ev.lastEventId) && isRestart(lastSeq.current, entry.seq)) {
+        } else if (restart === 'seq') {
           setSelected(null);
           refreshRail();
         }
