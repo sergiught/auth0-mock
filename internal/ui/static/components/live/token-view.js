@@ -7,9 +7,16 @@ function LongText({ text }) {
   const [cut, setCut] = useState(false);
   const ref = useRef(null);
   // A long value can still fit in three lines, so offer "Show all" only when the clamp hides text.
+  // Re-measure when the pane is resized too, since a narrower pane can clip a value that fit before.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el && !open) setCut(el.scrollHeight > el.clientHeight + 1);
+    if (!el || open) return undefined;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [text, open]);
   const toggle = open || cut
     ? html` <button type="button" class="link-btn" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Show less' : 'Show all'}</button>`
