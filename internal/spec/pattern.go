@@ -11,6 +11,11 @@ import (
 // cannot hang a request.
 const patternTimeout = 100 * time.Millisecond
 
+// patternOption makes a schema check compile patterns with CompilePattern.
+// Every VisitJSON call needs it: kin-openapi falls back to Go's regexp
+// otherwise, which rejects the spec's lookaheads.
+var patternOption = openapi3.SetSchemaRegexCompiler(CompilePattern)
+
 // patternMatcher adapts regexp2 to kin-openapi's RegexMatcher.
 type patternMatcher struct{ re *regexp2.Regexp }
 
