@@ -72,4 +72,3 @@ Once it runs, open `http://localhost:8080/` to watch requests in the [Web UI](/a
 
 - Your language's quickstart: [Node.js](/auth0-mock/quickstarts/node/), [Python](/auth0-mock/quickstarts/python/) or [Go](/auth0-mock/quickstarts/go/)
 - [Stored data](/auth0-mock/guides/stored-data/): let the mock remember what you create
-- [Web UI](/auth0-mock/guides/web-ui/): watch requests live

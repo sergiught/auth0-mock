@@ -7,7 +7,7 @@ sidebar:
 
 Each section starts with what you see, then the cause and the fix.
 
-To see why a request failed, open the [Web UI](/auth0-mock/guides/web-ui/) at `http://localhost:8080/`. Its live feed explains each rejected request.
+To see why a request failed, open the [Web UI](/auth0-mock/guides/web-ui/) at `http://localhost:8080/`. Its "why it failed" box explains an error in plain words.
 
 ## The container exits at start: "can be reached from other machines"
 
