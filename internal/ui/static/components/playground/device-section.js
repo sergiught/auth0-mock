@@ -1,4 +1,5 @@
-import { html, useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
+import { html, useState, useEffect, useRef, useContext } from '/ui/vendor/preact-htm.js';
+import { App } from '/ui/lib/context.js';
 import { buildRequest, nsPath, sendRequest } from '/ui/lib/request.js';
 import { devicePollStep } from '/ui/lib/device.js';
 import { ClientFields, AudienceField, ScopeChips } from './fields.js';
@@ -9,6 +10,7 @@ const GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const LABELS = ['Request a device code', 'Approve it on the activation page', 'Collect the tokens'];
 
 export function DeviceSection({ ns, data, onToken }) {
+  const { toast } = useContext(App);
   const [f, setF] = useState({ clientId: '', secret: '', audience: '' });
   const [scopes, setScopes] = useState(['openid']);
   const [code, setCode] = useState(null); // device-code response body
@@ -71,7 +73,7 @@ export function DeviceSection({ ns, data, onToken }) {
     }
   };
 
-  const cancel = () => { stopPolling(); setRunning(false); setCode(null); setCodeRes(null); setErr(null); };
+  const cancel = () => { stopPolling(); setRunning(false); setCode(null); setCodeRes(null); setErr(null); toast('Device login cancelled'); };
 
   let at = 0;
   if (code) at = 1;
