@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTIONS, sectionFromHash, acceptCallback, loginStepError } from '../static/lib/playground.js';
+import { SECTIONS, sectionFromHash, acceptCallback, loginStepError, clientPick } from '../static/lib/playground.js';
 
 test('sections order', () => {
   assert.deepEqual(SECTIONS.map((s) => s.id), ['token', 'login', 'device', 'mfa', 'decode', 'exchange', 'settings']);
@@ -24,4 +24,14 @@ test('loginStepError copy', () => {
   assert.equal(loginStepError('blocked'), 'Popup blocked: allow popups for this page');
   assert.equal(loginStepError('closed'), 'Login window closed');
   assert.equal(loginStepError('state'), 'State mismatch');
+});
+
+test('clientPick', () => {
+  const cs = [{ client_id: 'a', client_secret: 'sa' }, { client_id: 'b', client_secret: 'sb' }, { client_id: 'spa' }];
+  assert.deepEqual(clientPick(cs, 'a', '', ''), { clientId: 'a', secret: 'sa' });
+  assert.deepEqual(clientPick(cs, 'b', 'sa', 'sa'), { clientId: 'b', secret: 'sb' });
+  assert.deepEqual(clientPick(cs, 'a', 'mine', ''), { clientId: 'a' });
+  assert.deepEqual(clientPick(cs, 'spa', 'sa', 'sa'), { clientId: 'spa' });
+  assert.deepEqual(clientPick(cs, 'x', 'sa', 'sa'), { clientId: 'x' });
+  assert.deepEqual(clientPick(cs, 'b', 'sa', ''), { clientId: 'b' });
 });
