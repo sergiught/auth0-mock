@@ -1,4 +1,4 @@
-import { useState, useEffect } from '/ui/vendor/preact-htm.js';
+import { useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
 import { adminFetch } from '/ui/lib/api.js';
 
 async function getJson(path, ns) {
@@ -16,9 +16,14 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export function usePlaygroundData(ns) {
   const [data, setData] = useState({ clients: [], audiences: [], ctx: {} });
   const [n, setN] = useState(0);
+  const held = useRef(ns); // namespace the lists on screen belong to
   useEffect(() => {
     let gone = false;
-    setData({ clients: [], audiences: [], ctx: {} });
+    // Only a new namespace empties the lists; a plain reload keeps them until fresh ones arrive.
+    if (held.current !== ns) {
+      held.current = ns;
+      setData({ clients: [], audiences: [], ctx: {} });
+    }
     Promise.all([
       getJson('/admin0/export', ns),
       getJson('/admin0/permissions', ns),

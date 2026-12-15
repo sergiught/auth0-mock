@@ -40,8 +40,13 @@ export function LoginSection({ ns, data, onToken }) {
   const [result, setResult] = useState(null);
   const alive = useRef(true);
   const stop = useRef(() => {});
+  const open = useRef(null); // the login popup, so leaving the tab can close it
   const run = useRef(0); // bumps on every start so a stale flow can never act
-  useEffect(() => () => { alive.current = false; stop.current(); }, []);
+  useEffect(() => () => {
+    alive.current = false;
+    stop.current();
+    if (open.current && !open.current.closed) open.current.close();
+  }, []);
   const set = (patch) => setF((s) => ({ ...s, ...patch }));
   const fail = (step, note) => { if (alive.current) { setAt(-1); setErr({ step, note }); } };
   const mine = (id) => alive.current && id === run.current;
@@ -72,6 +77,7 @@ export function LoginSection({ ns, data, onToken }) {
     // Open synchronously inside the click so browsers keep the user activation.
     const popup = window.open('about:blank', 'auth0-mock-login', 'width=480,height=640');
     if (!popup) { fail(0, loginStepError('blocked')); return; }
+    open.current = popup;
     go(id, popup);
   };
 
