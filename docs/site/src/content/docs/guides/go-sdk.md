@@ -2,7 +2,7 @@
 title: Go SDK
 description: Use the typed Go client and test helpers to drive auth0-mock from Go tests.
 sidebar:
-  order: 8
+  order: 15
 ---
 
 The typed Go client for the control plane, the example consumer, and booting the mock from a Go test.

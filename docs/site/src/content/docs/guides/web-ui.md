@@ -2,7 +2,7 @@
 title: Web UI
 description: Watch every request live, try the OAuth flows, tweak mock settings and browse the API reference in your browser.
 sidebar:
-  order: 1.05
+  order: 12
 ---
 
 ## Open the Web UI

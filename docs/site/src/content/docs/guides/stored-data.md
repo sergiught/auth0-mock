@@ -1,8 +1,8 @@
 ---
 title: Stored data
-description: Turn on MGMT_STORE so the mock remembers what you create through the Management API, instead of needing a stub for every call.
+description: A fake Auth0 Management API that keeps what you create (MGMT_STORE).
 sidebar:
-  order: 1.1
+  order: 1
 ---
 
 By default the Management API answers only what you stub. With `MGMT_STORE=true` the mock also remembers what your code creates. A role you POST can be read, listed, updated and deleted, with no stubs registered.

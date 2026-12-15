@@ -2,7 +2,7 @@
 title: Parallel tests
 description: Share one running mock between many tests, each with its own private state, using namespaces.
 sidebar:
-  order: 2.5
+  order: 10
 ---
 
 ## Share one mock between parallel tests

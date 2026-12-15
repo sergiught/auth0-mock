@@ -1,8 +1,8 @@
 ---
 title: "Configuration"
-description: "Every environment variable and flag that configures auth0-mock."
+description: "Every environment variable auth0-mock reads."
 sidebar:
-  order: 2
+  order: 1
 ---
 
 Environment variables (see [`.env.example`](https://github.com/sergiught/auth0-mock/blob/main/.env.example) for the full template):

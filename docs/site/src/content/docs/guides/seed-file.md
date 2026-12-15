@@ -2,7 +2,7 @@
 title: Seed file
 description: Start the mock with the same stubs, claims and permissions every time, and save a running mock's state as a seed file.
 sidebar:
-  order: 1.2
+  order: 2
 ---
 
 From release 0.234.0 the mock can load its starting state from a file. Without it, you register the same stubs by hand every time the compose stack starts. With it, the stubs are there when the container is healthy, and `POST /admin0/reset` puts them back after each test.

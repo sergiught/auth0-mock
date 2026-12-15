@@ -2,7 +2,7 @@
 title: "What's mocked"
 description: "What the mock implements: the Authentication API, supported OAuth grants, the Management API, event streams, the admin surface and operations endpoints."
 sidebar:
-  order: 1
+  order: 2
 ---
 
 ## Authentication API (hand-coded, fully functional)

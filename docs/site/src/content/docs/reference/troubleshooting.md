@@ -2,7 +2,7 @@
 title: "Troubleshooting"
 description: "Fixes for the errors people hit most often: refused connections, issuer and audience mismatches, 401 and 403 answers, stubs that do not match, and certificate errors."
 sidebar:
-  order: 5
+  order: 3
 ---
 
 Each section starts with what you see, then the cause and the fix.

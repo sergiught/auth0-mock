@@ -1,8 +1,8 @@
 ---
 title: Stubbing the Management API
-description: Stub Management API responses, errors and retries, and reset or inspect what is registered.
+description: 'Mock the Auth0 Management API: stub responses, errors and retries.'
 sidebar:
-  order: 1
+  order: 3
 ---
 
 ## Mint a token and call a stubbed Management API endpoint

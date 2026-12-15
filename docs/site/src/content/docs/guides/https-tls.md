@@ -2,7 +2,7 @@
 title: HTTPS / TLS
 description: Run auth0-mock over HTTPS and make clients trust its self-signed certificate.
 sidebar:
-  order: 5
+  order: 14
 ---
 
 The mock serves HTTPS with a self-signed cert by default; this guide covers trusting it, persisting it, and skipping verification.

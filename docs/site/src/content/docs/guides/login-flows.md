@@ -1,8 +1,8 @@
 ---
 title: Login flows
-description: Test PKCE, login errors, organizations, the login page and silent login.
+description: Test Auth0 login and PKCE without a tenant.
 sidebar:
-  order: 3
+  order: 5
 ---
 
 ## Test a PKCE flow end-to-end

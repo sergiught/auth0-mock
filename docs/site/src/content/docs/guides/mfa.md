@@ -2,7 +2,7 @@
 title: MFA challenges
 description: "Test Auth0 MFA challenges without a tenant: turn MFA on, answer it with OTP, OOB or recovery codes, and enroll authenticators."
 sidebar:
-  order: 3.1
+  order: 6
 ---
 
 This guide covers MFA in the mock: how a password grant returns an `mfa_token`, how to answer it with the `mfa-*` grants, per-user MFA settings, and how to enroll and manage authenticators. The other login flows are in [Login flows](/auth0-mock/guides/login-flows/).

@@ -2,7 +2,7 @@
 title: Device login, token exchange and other grants
 description: Test Auth0 device login, token exchange, the password-realm grant and strict token handling without a tenant.
 sidebar:
-  order: 3.2
+  order: 7
 ---
 
 This guide covers the grants that are not a browser login: device login, token exchange, the password-realm grant and strict token handling. The browser flows are in [Login flows](/auth0-mock/guides/login-flows/).

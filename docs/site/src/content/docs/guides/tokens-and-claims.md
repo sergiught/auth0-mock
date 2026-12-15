@@ -2,7 +2,7 @@
 title: Tokens and claims
 description: Test code that reads permissions or custom claims, and test token expiry without sleeping.
 sidebar:
-  order: 2
+  order: 4
 ---
 
 ## Test a code path that reads a specific `permissions` claim
