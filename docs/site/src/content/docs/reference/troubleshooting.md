@@ -7,6 +7,8 @@ sidebar:
 
 Each section starts with what you see, then the cause and the fix.
 
+To see why a request failed, open the [Web UI](/auth0-mock/guides/web-ui/) at `http://localhost:8080/`. Its live feed explains each rejected request.
+
 ## The container exits at start: "can be reached from other machines"
 
 The image listens on `0.0.0.0` so that Docker's port mapping can reach it. The mock refuses to start on a non-loopback address unless you accept that `/admin0` has no authentication. The log says:

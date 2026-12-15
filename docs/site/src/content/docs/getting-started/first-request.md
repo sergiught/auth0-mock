@@ -31,3 +31,10 @@ curl http://localhost:8080/api/v2/users/auth0%7C123 \
 
 Your code calls auth0-mock the same way it calls Auth0. No SDK shims, no monkey-patching.
 
+Open `http://localhost:8080/` to watch these requests arrive in the [Web UI](/auth0-mock/guides/web-ui/).
+
+## Next
+
+- Your language's quickstart: [Node.js](/auth0-mock/quickstarts/node/), [Python](/auth0-mock/quickstarts/python/) or [Go](/auth0-mock/quickstarts/go/)
+- [Stored data](/auth0-mock/guides/stored-data/): let the mock remember what you create
+- [Web UI](/auth0-mock/guides/web-ui/): watch requests live

@@ -62,7 +62,14 @@ docker compose up -d --build
 docker compose logs -f auth0-mock
 ```
 
-> **Changed:** the mock now refuses to listen on `0.0.0.0` (as it does inside Docker) unless `ADMIN_ALLOW_REMOTE=true`. `.env.example` sets it for the compose stack; add `-e ADMIN_ALLOW_REMOTE=true` to `docker run`, and add it to an existing `.env`.
+> In Docker the mock listens on `0.0.0.0`, so it needs `ADMIN_ALLOW_REMOTE=true` to start. `.env.example` sets it for the compose stack; add `-e ADMIN_ALLOW_REMOTE=true` to `docker run`, and add it to an existing `.env`.
 
 `docker compose` builds from the local dev `Dockerfile` (Go toolchain + source) for fast `--build` iteration. The release pipeline uses a separate slim `Dockerfile.release` (binary-only, fed by goreleaser) — `ghcr.io/sergiught/auth0-mock:X.Y.Z` and `docker.io/sergiught/auth0-mock:X.Y.Z` are what hits Docker Hub.
 
+Once it runs, open `http://localhost:8080/` to watch requests in the [Web UI](/auth0-mock/guides/web-ui/).
+
+## Next
+
+- Your language's quickstart: [Node.js](/auth0-mock/quickstarts/node/), [Python](/auth0-mock/quickstarts/python/) or [Go](/auth0-mock/quickstarts/go/)
+- [Stored data](/auth0-mock/guides/stored-data/): let the mock remember what you create
+- [Web UI](/auth0-mock/guides/web-ui/): watch requests live

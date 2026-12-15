@@ -1,6 +1,6 @@
 ---
 title: auth0-mock
-description: Drop-in mock of the Auth0 HTTP API for tests and local development, with real RS256 JWTs and 480+ Management API endpoints.
+description: Drop-in mock of the Auth0 HTTP API for tests and local development. Test Auth0 login without a tenant, with real RS256 JWTs and 480+ Management API endpoints.
 template: splash
 head:
   - tag: title
@@ -44,6 +44,18 @@ A self-contained Go service that looks and behaves like Auth0 to a calling clien
   </Card>
   <Card title="Ships as a single static binary" icon="rocket">
     About 13 MB, or a small Docker image. Sub-second boot, both HTTP (`:8080`) and HTTPS (`:8443`) by default.
+  </Card>
+  <Card title="Remembers what you create" icon="open-book">
+    Set `MGMT_STORE=true` and users, roles, clients and more created through the Management API can be read, listed, searched, updated and deleted, with Auth0's ids, defaults and error messages. See [Stored data](/auth0-mock/guides/stored-data/).
+  </Card>
+  <Card title="Web UI" icon="laptop">
+    Open `/ui/` (`/` redirects there) to watch every request live, with a box that explains why a request failed. A playground lets you try the OAuth flows. See [Web UI](/auth0-mock/guides/web-ui/).
+  </Card>
+  <Card title="Browser tests" icon="seti:checkbox">
+    The mock serves a login page, so Cypress or Playwright can log in through real redirects without an Auth0 tenant. See the [Cypress guide](/auth0-mock/guides/cypress/).
+  </Card>
+  <Card title="Parallel tests" icon="random">
+    Share one running mock between many tests, each with its own private state, using namespaces. See [Parallel tests](/auth0-mock/guides/parallel-tests/).
   </Card>
 </CardGrid>
 
@@ -108,6 +120,9 @@ $(go env GOPATH)/bin/api -version    # installs as `api`, not `auth0-mock`
 <LinkCard title="Node.js quickstart" description="Test a Node API and a Management API client." href="/auth0-mock/quickstarts/node/" />
 <LinkCard title="Python quickstart" description="Test a Python API and a Management API client." href="/auth0-mock/quickstarts/python/" />
 <LinkCard title="Go quickstart" description="Test a Go API and a Management API client." href="/auth0-mock/quickstarts/go/" />
+<LinkCard title="Stored data" description="Turn on MGMT_STORE so the mock remembers what you create." href="/auth0-mock/guides/stored-data/" />
+<LinkCard title="Web UI" description="Watch requests live and see why one failed." href="/auth0-mock/guides/web-ui/" />
+<LinkCard title="Cypress guide" description="Test Auth0 login in Cypress without a tenant." href="/auth0-mock/guides/cypress/" />
 <LinkCard title="Stubbing guide" description="Stub Management API responses, errors and retries in tests." href="/auth0-mock/guides/stubbing/" />
 <LinkCard title="Go SDK" description="Typed Go client and in-process test helpers." href="/auth0-mock/guides/go-sdk/" />
 <LinkCard title="Testcontainers and CI" description="Start the mock from your tests in Go, Node.js, Python or Java, or as a GitHub Actions service." href="/auth0-mock/guides/testcontainers-and-ci/" />
