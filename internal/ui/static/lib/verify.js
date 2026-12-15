@@ -6,6 +6,7 @@ const fromB64url = (s) => {
 const parse = (s) => JSON.parse(new TextDecoder().decode(fromB64url(s)));
 
 export const NOT_CHECKED = 'signature not checked (needs https or localhost)';
+export const KEYS_UNAVAILABLE = "signature not checked (couldn't load mock's keys)";
 
 export async function verifyJwt(token, jwks) {
   const parts = String(token || '').trim().split('.');
@@ -24,6 +25,8 @@ export async function verifyJwt(token, jwks) {
   if (alg !== 'RS256') return out(`unsupported alg ${alg}`);
   if (!kid) return out('no kid');
   if (!globalThis.crypto?.subtle) return { valid: false, reason: NOT_CHECKED };
+  // The mock's keys could not be fetched: say so instead of blaming the token.
+  if (jwks?.unavailable === true) return out(KEYS_UNAVAILABLE);
   const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
   const jwk = keys.find((k) => k?.kid === kid);
   if (!jwk) return out('unknown kid');

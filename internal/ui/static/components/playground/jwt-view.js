@@ -2,7 +2,7 @@ import { html, useState, useEffect, useContext } from '/ui/vendor/preact-htm.js'
 import { App } from '/ui/lib/context.js';
 import { adminFetch } from '/ui/lib/api.js';
 import { decodeJwt } from '/ui/lib/jwt.js';
-import { verifyWithRefresh, NOT_CHECKED } from '/ui/lib/verify.js';
+import { verifyWithRefresh, NOT_CHECKED, KEYS_UNAVAILABLE } from '/ui/lib/verify.js';
 import { claimRows, isLongValue } from '/ui/lib/claims.js';
 import { claimNote } from '/ui/lib/claim-notes.js';
 import { clockStep, secondsToExpire } from '/ui/lib/clock.js';
@@ -15,7 +15,7 @@ function loadJwks(ns) {
   if (!jwksCache.has(key)) {
     const p = adminFetch('/.well-known/jwks.json', {}, key)
       .then((r) => { if (!r.ok) throw new Error('jwks ' + r.status); return r.json(); })
-      .catch(() => { jwksCache.delete(key); return { keys: [] }; });
+      .catch(() => { jwksCache.delete(key); return { keys: [], unavailable: true }; });
     jwksCache.set(key, p);
   }
   return jwksCache.get(key);
@@ -32,6 +32,7 @@ function Signature({ token, ns }) {
   }, [token, ns]);
   if (!res) return html`<span class="sig-badge muted">Checking signature…</span>`;
   if (res.reason === NOT_CHECKED) return html`<span class="sig-badge muted">Signature not checked (needs https or localhost)</span>`;
+  if (res.reason === KEYS_UNAVAILABLE) return html`<span class="sig-badge muted">Signature not checked (couldn't load the mock's keys)</span>`;
   return res.valid
     ? html`<span class="sig-badge ok">✓ signature valid (kid ${res.kid})</span>`
     : html`<span class="sig-badge err">✗ Not signed by this mock: ${res.reason}</span>`;
@@ -70,6 +71,8 @@ function ExpireButton({ exp, ns, onAdvanced }) {
   return html`<button type="button" class="btn2" disabled=${busy} onClick=${run}>Advance clock to expire</button>`;
 }
 
+const CLOCK_REREAD_MS = 30000;
+
 // mockNow reads the mock's clock once; relative times use it so they follow the mock, not the browser.
 function useMockNow(ns) {
   // mock time minus browser time, so the clock keeps ticking; a frozen clock does not tick, so pin its time.
@@ -83,6 +86,13 @@ function useMockNow(ns) {
       .catch(() => {});
     return () => { gone = true; };
   }, [ns, n]);
+  // Re-read the clock when the tab regains focus and every 30 s, so a clock changed elsewhere does not leave this view stale.
+  useEffect(() => {
+    const bump = () => setN((v) => v + 1);
+    const t = setInterval(bump, CLOCK_REREAD_MS);
+    window.addEventListener('focus', bump);
+    return () => { clearInterval(t); window.removeEventListener('focus', bump); };
+  }, []);
   const [, setTick] = useState(0);
   const ticking = clock !== null && clock.pinned === null;
   useEffect(() => {
