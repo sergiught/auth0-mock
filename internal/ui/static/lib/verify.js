@@ -6,7 +6,7 @@ const fromB64url = (s) => {
 const parse = (s) => JSON.parse(new TextDecoder().decode(fromB64url(s)));
 
 export const NOT_CHECKED = 'signature not checked (needs https or localhost)';
-export const KEYS_UNAVAILABLE = "signature not checked (couldn't load mock's keys)";
+export const KEYS_UNAVAILABLE = "signature not checked (couldn't load the mock's keys)";
 
 export async function verifyJwt(token, jwks) {
   const parts = String(token || '').trim().split('.');
