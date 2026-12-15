@@ -77,11 +77,13 @@ cd examples/sdk && go run .                        # InsecureSkipVerify fallback
 
 Full godoc: [pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock](https://pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock).
 
+The SDK's API is **unstable until v1.0.0**. Pin a tagged version, this one or later, and treat any minor bump as potentially breaking:
+
 [//]: # (x-release-please-start-version)
 
-:::note
-The SDK's API is **unstable until v1.0.0**. Pin a tagged version (`go get github.com/sergiught/auth0-mock@v0.235.0` or later) and treat any minor bump as potentially breaking.
-:::
+```bash
+go get github.com/sergiught/auth0-mock@v0.235.0
+```
 
 [//]: # (x-release-please-end)
 
