@@ -47,6 +47,10 @@ test('matchFromPairs trims keys', () => {
   assert.deepEqual(matchFromPairs([{ k: ' a ', v: '1' }]).match, { a: '1' });
 });
 
+test('matchFromPairs flags a duplicate key, including one that only differs by spaces', () => {
+  assert.deepEqual(matchFromPairs([{ k: 'prompt', v: 'login' }, { k: ' prompt ', v: 'none' }]), { match: {}, error: 'Duplicate match key prompt' });
+});
+
 test('matchFromPairs keeps values exactly as typed', () => {
   assert.deepEqual(matchFromPairs([{ k: 'a', v: ' x y ' }]).match, { a: ' x y ' });
 });

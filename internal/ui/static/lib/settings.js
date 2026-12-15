@@ -46,6 +46,7 @@ export function matchFromPairs(pairs) {
     if (!k && blank) continue;
     if (!k) return { match: {}, error: 'Match key required' };
     if (blank) return { match: {}, error: 'Match value required for ' + k };
+    if (Object.hasOwn(match, k)) return { match: {}, error: 'Duplicate match key ' + k };
     match[k] = v;
   }
   return { match, error: '' };
