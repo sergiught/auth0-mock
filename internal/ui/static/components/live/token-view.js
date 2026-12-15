@@ -1,10 +1,20 @@
-import { html, useState } from '/ui/vendor/preact-htm.js';
+import { html, useState, useRef, useLayoutEffect } from '/ui/vendor/preact-htm.js';
 import { tokenCards, claimRows, isLongValue } from '/ui/lib/claims.js';
 import { JsonView } from '/ui/components/json-view.js';
 
 function LongText({ text }) {
   const [open, setOpen] = useState(false);
-  return html`<span><span class=${open ? '' : 'clamp3'}>${text}</span> <button type="button" class="link-btn" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Show less' : 'Show all'}</button></span>`;
+  const [cut, setCut] = useState(false);
+  const ref = useRef(null);
+  // A long value can still fit in three lines, so offer "Show all" only when the clamp hides text.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !open) setCut(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+  const toggle = open || cut
+    ? html` <button type="button" class="link-btn" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Show less' : 'Show all'}</button>`
+    : null;
+  return html`<span><span ref=${ref} class=${open ? '' : 'clamp3'}>${text}</span>${toggle}</span>`;
 }
 
 function Value({ row }) {
