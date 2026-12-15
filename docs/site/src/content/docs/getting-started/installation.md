@@ -7,16 +7,20 @@ sidebar:
 
 ## From a release (recommended)
 
+[//]: # (x-release-please-start-version)
+
 ```bash
 # latest stable
 curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash
 
 # pinned version
-curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash -s v0.227.0
+curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash -s v0.235.0
 
 # install to a user-writable dir (no sudo)
 BIN_DIR="$HOME/.local/bin" bash <(curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh)
 ```
+
+[//]: # (x-release-please-end)
 
 The script downloads the goreleaser-built archive, verifies its sha256 against
 the release's `checksums.txt`, and installs the binary as `auth0-mock`. Source

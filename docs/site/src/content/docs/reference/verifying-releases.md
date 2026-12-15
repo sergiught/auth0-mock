@@ -7,7 +7,11 @@ sidebar:
 
 Every tagged release ships with a Cosign signature on each Docker image and an SPDX-JSON SBOM per release archive. Both are produced by GitHub-hosted CI and uploaded as part of the same workflow that publishes the binaries.
 
-**Verify a Docker image** (keyless signing — no shared secret required). Replace `X.Y.Z` with the tag you want to verify, e.g. `0.227.0`:
+[//]: # (x-release-please-start-version)
+
+**Verify a Docker image** (keyless signing — no shared secret required). Replace `X.Y.Z` with the tag you want to verify, e.g. `0.235.0`:
+
+[//]: # (x-release-please-end)
 
 ```bash
 cosign verify \
