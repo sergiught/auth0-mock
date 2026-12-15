@@ -199,8 +199,11 @@ In the Go SDK, use `.Override()` on the builder. Delete the stub and the store a
 The `auth0` Terraform provider can manage the stored types against the mock. Start the mock with `MGMT_STORE=true`:
 
 ```bash
+mkdir -p tls
 docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
-  -e ADMIN_ALLOW_REMOTE=true -e MGMT_STORE=true ghcr.io/sergiught/auth0-mock:latest
+  -e ADMIN_ALLOW_REMOTE=true -e MGMT_STORE=true \
+  -e TLS_CACHE_DIR=/data/tls -v "$PWD/tls:/data/tls" --user "$(id -u):$(id -g)" \
+  ghcr.io/sergiught/auth0-mock:latest
 ```
 
 Leave the provider block empty and set its settings in the environment:
@@ -213,13 +216,13 @@ provider "auth0" {}
 export AUTH0_DOMAIN="localhost:8443"
 export AUTH0_CLIENT_ID="mock-client-id"
 export AUTH0_CLIENT_SECRET="mock-client-secret"
-export SSL_CERT_FILE=/path/to/tls.crt   # the mock's certificate
+export SSL_CERT_FILE="$PWD/tls/tls.crt"   # written by the mock on first start
 terraform init   # before setting SSL_CERT_FILE, which replaces the trust store
 terraform apply
 terraform plan
 ```
 
-The provider talks HTTPS, so it has to trust the mock's certificate: see [HTTPS / TLS](/auth0-mock/guides/https-tls/). The apply creates the objects in the store, and the plan that follows comes back empty. CI checks this on every change to the store. The working example (resource servers, clients, grants, connections, roles, users, organizations and their links) is in [`examples/terraform`](https://github.com/sergiught/auth0-mock/tree/main/examples/terraform).
+The provider talks HTTPS, so it has to trust the mock's certificate: see [HTTPS / TLS](/auth0-mock/guides/https-tls/). The provider is a Go binary, and on macOS Go ignores `SSL_CERT_FILE`; trust the certificate in the keychain instead, as [Trusting the self-signed cert](/auth0-mock/guides/https-tls/#trusting-the-self-signed-cert) describes. The apply creates the objects in the store, and the plan that follows comes back empty. CI checks this on every change to the store. The working example (resource servers, clients, grants, connections, roles, users, organizations and their links) is in [`examples/terraform`](https://github.com/sergiught/auth0-mock/tree/main/examples/terraform).
 
 ## Reset, seed and export
 
