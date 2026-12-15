@@ -46,3 +46,7 @@ test('matchFromPairs flags a value without a key', () => {
 test('matchFromPairs trims keys', () => {
   assert.deepEqual(matchFromPairs([{ k: ' a ', v: '1' }]).match, { a: '1' });
 });
+
+test('matchFromPairs keeps values exactly as typed', () => {
+  assert.deepEqual(matchFromPairs([{ k: 'a', v: ' x y ' }]).match, { a: ' x y ' });
+});

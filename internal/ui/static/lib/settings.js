@@ -40,10 +40,12 @@ export function matchFromPairs(pairs) {
   const match = {};
   for (const p of pairs) {
     const k = p.k.trim();
-    const v = p.v.trim();
-    if (!k && !v) continue;
+    // The value is kept as typed, since a match may depend on exact spaces; it only counts as blank when it is all whitespace.
+    const v = p.v;
+    const blank = !v.trim();
+    if (!k && blank) continue;
     if (!k) return { match: {}, error: 'Match key required' };
-    if (!v) return { match: {}, error: 'Match value required for ' + k };
+    if (blank) return { match: {}, error: 'Match value required for ' + k };
     match[k] = v;
   }
   return { match, error: '' };
