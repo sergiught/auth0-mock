@@ -76,19 +76,25 @@ Cypress returns to your app after the form is submitted, and the SDK finishes th
 Register the permissions an audience's tokens carry with the admin API. `cy.request` can do this from the test itself:
 
 ```js
-it('gets the permissions set for this test', () => {
-  cy.request('PUT', 'http://localhost:8080/admin0/permissions/https://api.example.test/', ['read:orders']);
+describe('permissions', () => {
+  const url = 'http://localhost:8080/admin0/permissions/https://api.example.test/';
 
-  cy.visit('http://localhost:5173/');
-  cy.get('#login').click();
-  cy.contains('#out', /^USER /);
-  // The access token for https://api.example.test/ now has permissions: ['read:orders'].
+  afterEach(() => {
+    cy.request('DELETE', url);
+  });
 
-  cy.request('DELETE', 'http://localhost:8080/admin0/permissions/https://api.example.test/');
+  it('gets the permissions set for this test', () => {
+    cy.request('PUT', url, ['read:orders']);
+
+    cy.visit('http://localhost:5173/');
+    cy.get('#login').click();
+    cy.contains('#out', /^USER /);
+    // The access token for https://api.example.test/ now has permissions: ['read:orders'].
+  });
 });
 ```
 
-Remove the permissions at the end (or in an `afterEach`) so the next test starts clean. The path after `/admin0/permissions/` is the audience, URL slashes included.
+The `afterEach` removes the permissions even when an assertion fails, so the next test starts clean. The path after `/admin0/permissions/` is the audience, URL slashes included.
 
 ## Get tokens for API tests
 
@@ -112,7 +118,7 @@ it('gets a token from the HTTPS port', () => {
 });
 ```
 
-`form: true` sends the body as `application/x-www-form-urlencoded`, which is what `/oauth/token` expects.
+`form: true` sends the body form-encoded. The mock also accepts JSON, like Auth0.
 
 ## Related
 
