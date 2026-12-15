@@ -31,11 +31,11 @@ export function loginStepError(kind) {
   return STEP_ERRORS[kind] || '';
 }
 
-// Picking a stored client fills its secret only over an empty box or a secret
-// that an earlier pick filled in; a secret the user typed is kept.
-export function clientPick(clients, id, secret) {
+// Picking a stored client fills its secret only over an empty box or over the
+// secret the UI last filled in (filled); a secret the user typed is kept.
+export function clientPick(clients, id, secret, filled) {
   const c = clients.find((x) => x.client_id === id);
-  if (c && c.client_secret && (!secret || clients.some((x) => x.client_secret === secret))) {
+  if (c && c.client_secret && (!secret || secret === filled)) {
     return { clientId: id, secret: c.client_secret };
   }
   return { clientId: id };

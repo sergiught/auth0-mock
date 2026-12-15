@@ -1,11 +1,16 @@
-import { html, useState } from '/ui/vendor/preact-htm.js';
+import { html, useRef, useState } from '/ui/vendor/preact-htm.js';
 import { clientPick } from '/ui/lib/playground.js';
 
 // Client id with a datalist of stored clients; picking one fills the secret
 // unless the box holds a secret the user typed.
 export function ClientFields({ idPrefix, clients, clientId, secret, onChange }) {
   const list = idPrefix + '-clients';
-  const pick = (v) => onChange(clientPick(clients, v, secret));
+  const filled = useRef('');
+  const pick = (v) => {
+    const r = clientPick(clients, v, secret, filled.current);
+    if ('secret' in r) filled.current = r.secret;
+    onChange(r);
+  };
   return html`<label class="fld">Client
       <input type="text" list=${list} value=${clientId} autocomplete="off" onInput=${(e) => pick(e.target.value)} />
       <datalist id=${list}>${clients.map((c) => html`<option key=${c.client_id} value=${c.client_id}>${c.name || ''}</option>`)}</datalist>
