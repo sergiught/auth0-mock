@@ -39,7 +39,7 @@ Then point the container at the host's address. Anyone who can reach the port ca
 
 The `iss` claim is the `ISSUER_URL` string, exactly as you set it. The default is `https://localhost:8443/`. Your API compares that string to the issuer it expects, character for character, so a missing trailing slash fails. The mock does not add or remove the slash.
 
-Set `ISSUER_URL` to the exact value your API expects. If the address changes (a random container port, or `localhost` from the host and a service name from another container), use `auto`:
+Set `ISSUER_URL` to the exact value your API expects. If the address changes (a random container port, mapping `8443` to another host port with Docker, or `localhost` from the host and a service name from another container), use `auto`:
 
 ```bash
 ISSUER_URL=auto
