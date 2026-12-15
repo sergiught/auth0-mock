@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-This guide covers the grants that are not a browser login: device login, token exchange, the password-realm grant and strict token handling. The browser flows are in [Login flows](/auth0-mock/guides/login-flows/).
+This guide covers the grants that are not a browser login: device login, token exchange, the password-realm grant, and strict checks on codes and refresh tokens. The browser flows are in [Login flows](/auth0-mock/guides/login-flows/).
 
 ## Test a device login
 

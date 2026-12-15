@@ -206,18 +206,32 @@ docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
   ghcr.io/sergiught/auth0-mock:latest
 ```
 
-Leave the provider block empty and set its settings in the environment:
+In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, and the version is pinned as in the example:
 
 ```hcl
+terraform {
+  required_providers {
+    auth0 = {
+      source  = "auth0/auth0"
+      version = "1.62.0"
+    }
+  }
+}
+
 provider "auth0" {}
 ```
 
+Then run:
+
 ```bash
+# Init first: SSL_CERT_FILE replaces the trust store, so the provider download would fail with it set.
+env -u SSL_CERT_FILE terraform init
+
 export AUTH0_DOMAIN="localhost:8443"
 export AUTH0_CLIENT_ID="mock-client-id"
 export AUTH0_CLIENT_SECRET="mock-client-secret"
 export SSL_CERT_FILE="$PWD/tls/tls.crt"   # written by the mock on first start
-terraform init   # before setting SSL_CERT_FILE, which replaces the trust store
+
 terraform apply
 terraform plan
 ```

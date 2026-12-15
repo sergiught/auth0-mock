@@ -1,6 +1,6 @@
 ---
 title: auth0-mock
-description: Drop-in mock of the Auth0 HTTP API for tests and local development. Test Auth0 login without a tenant, with real RS256 JWTs and 480+ Management API endpoints.
+description: "Drop-in mock of the Auth0 HTTP API for tests and local development: real RS256 JWTs, 480+ Management API endpoints, and Auth0 login without a tenant."
 template: splash
 head:
   - tag: title
@@ -52,7 +52,7 @@ A self-contained Go service that looks and behaves like Auth0 to a calling clien
     Open `/ui/` (`/` redirects there) to watch every request live, with a box that explains why a request failed. A playground lets you try the OAuth flows. See [Web UI](/auth0-mock/guides/web-ui/).
   </Card>
   <Card title="Browser tests" icon="list-format">
-    The mock serves a login page, so Cypress or Playwright can log in through real redirects without an Auth0 tenant. See the [Cypress guide](/auth0-mock/guides/cypress/).
+    With `LOGIN_PAGE=true` the mock serves a login page, so Cypress or Playwright can log in through real redirects without an Auth0 tenant. See the [Cypress guide](/auth0-mock/guides/cypress/).
   </Card>
   <Card title="Parallel tests" icon="random">
     Share one running mock between many tests, each with its own private state, using namespaces. See [Parallel tests](/auth0-mock/guides/parallel-tests/).

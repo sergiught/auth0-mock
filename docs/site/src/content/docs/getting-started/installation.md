@@ -70,5 +70,6 @@ Once it runs, open `http://localhost:8080/` to watch requests in the [Web UI](/a
 
 ## Next
 
+- [First request](/auth0-mock/getting-started/first-request/): mint a token and call a stub with curl
 - Your language's quickstart: [Node.js](/auth0-mock/quickstarts/node/), [Python](/auth0-mock/quickstarts/python/) or [Go](/auth0-mock/quickstarts/go/)
 - [Stored data](/auth0-mock/guides/stored-data/): let the mock remember what you create

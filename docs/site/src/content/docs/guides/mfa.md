@@ -52,7 +52,7 @@ The accepted factor values are constants:
 
 Wrong factors return `403 invalid_grant`. The minted token carries `gty=mfa-otp` (or `mfa-oob` / `mfa-recovery-code`) so downstream services can identify stepped-up sessions.
 
-### Per-user MFA
+## Per-user MFA
 
 Set MFA for one user, no matter what the global switch says. The key is the `username` the password grant receives (or the subject of the user).
 
@@ -85,7 +85,7 @@ curl -s -X POST http://localhost:8080/mfa/challenge \
 
 A strict user with no active otp or oob authenticator gets `400 association_required`.
 
-#### Enroll and manage authenticators
+### Enroll and manage authenticators
 
 A client holding an `mfa_token` can enroll a factor with `POST /mfa/associate`. Send `Authorization: Bearer <mfa_token>` and a JSON or form body with `authenticator_types` (`otp` or `oob`), plus `oob_channels` (`sms`, `voice`, `email`, `auth0`) for oob, `phone_number` (E.164, such as `+15551234567`) for sms and voice, and `email` for the email channel.
 

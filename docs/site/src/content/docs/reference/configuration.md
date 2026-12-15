@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Environment variables (see [`.env.example`](https://github.com/sergiught/auth0-mock/blob/main/.env.example) for the full template):
+Environment variables (see [`.env.example`](https://github.com/sergiught/auth0-mock/blob/main/.env.example) for the full template).
 
 ## Listeners and TLS
 

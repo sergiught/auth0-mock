@@ -154,7 +154,7 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 | `/admin0/permissions` | GET / DELETE | All audiences and their permissions |
 | `/admin0/permissions/{audience}` | GET / PUT / DELETE | Per-audience RBAC injection (audience may be a URL, chi wildcard) |
 | `/admin0/mfa-required` | GET / PUT | Toggle MFA enforcement at runtime |
-| `/admin0/mfa/users` | GET | List the users with configured MFA authenticators. `/admin0/mfa/users/{user}` takes GET / PUT / DELETE for one user |
+| `/admin0/mfa/users` | GET | List the users with a per-user MFA setting. `/admin0/mfa/users/{user}` takes GET / PUT / DELETE for one user |
 | `/admin0/clock` | GET / PUT / DELETE | Freeze the clock at an instant (`{"now":"..."}`), set an offset (`{"offset":"25h"}`), or restore real time. Drives JWT `iat`/`exp` and bearer validation. |
 | `/admin0/clock/advance` | POST | Step the held clock by a Go duration (`{"by":"25h"}`). Negative durations allowed. |
 | `/admin0/events` | POST | Push an Auth0 event-stream envelope onto `GET /api/v2/events` so consumer SDKs see it live. Body is the full envelope `{type, offset, event:{...CloudEvent}}` — validated against the OpenAPI `text/event-stream` schema before fan-out. See [Event streams](#event-streams). |
