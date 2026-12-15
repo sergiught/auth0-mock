@@ -8,7 +8,7 @@ sidebar:
 → See the [tokens and claims](/auth0-mock/guides/tokens-and-claims/) and [login flows](/auth0-mock/guides/login-flows/) guides for the full versions. Highlights:
 
 ```bash
-# Inject a custom claim into every token
+# Inject a custom claim into every access token
 curl -X PUT http://localhost:8080/admin0/claims \
   -H 'Content-Type: application/json' \
   -d '{"role":"admin","org_id":"o-42"}'

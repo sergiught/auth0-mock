@@ -9,8 +9,8 @@ tags:
       routes are global and ignore the namespace header and prefix.
   - name: Claims
     description: |
-      Global custom-claim overlay. Claims set here are merged into every token
-      the mock mints, so tests can assert on claims without a real rule/action.
+      Global custom-claim overlay. Claims set here are merged into every access
+      token the mock mints (ID tokens never carry them), so tests can assert on claims without a real rule/action.
   - name: Claim Mappings
     description: |
       Request-parameter → claim-name projection. When a mapping is registered,
