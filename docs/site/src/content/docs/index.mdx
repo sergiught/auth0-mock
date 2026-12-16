@@ -6,123 +6,49 @@ head:
   - tag: title
     content: "auth0-mock: drop-in Auth0 API mock for tests and local dev"
 hero:
-  tagline: Drop-in mock of the Auth0 HTTP API for tests and local dev. Real RS256 JWTs, 480+ Management API endpoints, no code changes required.
+  title: 'Auth0, minus the tenant.<br><span class="au-g">A drop-in mock for tests &amp; local dev.</span>'
+  tagline: Real RS256 JWTs, 480+ Management API endpoints, login, device and MFA flows, plus a live web UI that shows every call. No code changes required.
   actions:
     - text: Get started
       link: /auth0-mock/getting-started/installation/
       icon: right-arrow
-    - text: View on GitHub
-      link: https://github.com/sergiught/auth0-mock
-      icon: external
-      variant: minimal
+    - text: Open the Web UI guide
+      link: /auth0-mock/guides/web-ui/
+      variant: secondary
 ---
 
-import { Card, CardGrid, Tabs, TabItem, LinkCard } from '@astrojs/starlight/components';
+<div class="au-home">
 
-<video
-  class="command-demo"
-  autoplay
-  loop
-  muted
-  playsinline
-  preload="metadata"
-  controls
-  src="/auth0-mock/recordings/home.webm"
-  aria-label="Demo of auth0-mock: stub a Management API response, mint a token, and call the stub with it"></video>
+<div class="au-stats">
+  <div class="au-stat glass"><div class="au-n">480+</div><div class="au-l">Management API operations</div></div>
+  <div class="au-stat glass"><div class="au-n">RS256</div><div class="au-l">Real signed JWTs + JWKS</div></div>
+  <div class="au-stat glass"><div class="au-n">~13 MB</div><div class="au-l">Single static binary</div></div>
+  <div class="au-stat glass"><div class="au-n">&lt;1 s</div><div class="au-l">Boot to first request</div></div>
+</div>
 
-A self-contained Go service that looks and behaves like Auth0 to a calling client.
+<div class="au-label">Why auth0-mock</div>
+<h2 class="au-h2">Behaves like the Auth0 your client points at</h2>
 
-<CardGrid>
-  <Card title="Mints real RS256 JWTs" icon="approve-check">
-    Signed with an in-process key, and the matching JWKS is published at `/.well-known/jwks.json`. Consumer SDKs validate signatures normally — no `InsecureSkipVerify`, no fake-token kludges.
-  </Card>
-  <Card title="Covers the whole Management API" icon="puzzle">
-    It embeds a stripped skeleton of Auth0's OpenAPI 3.1 document (~480 operations: paths, methods, and schemas; Auth0's prose removed) and routes every endpoint through one generic handler. You stub responses by POSTing `{method, path, response}` to `/admin0/expectations`, and the OpenAPI schema validates the stubbed body at registration time. An optional `request` matcher lets you register multiple responses per operation; resolution is 4-tier (exact-path beats template-path; within a path, a request-matched expectation beats a catch-all; newest wins within a tier).
-  </Card>
-  <Card title="Shapes runtime state over HTTP" icon="setting">
-    Custom JWT claims, per-audience permissions, and the MFA-required flag are mutable mid-test through `/admin0/*` endpoints. No restart, no config-file juggling.
-  </Card>
-  <Card title="Ships as a single static binary" icon="rocket">
-    About 13 MB, or a small Docker image. Sub-second boot, both HTTP (`:8080`) and HTTPS (`:8443`) by default.
-  </Card>
-  <Card title="Remembers what you create" icon="open-book">
-    Set `MGMT_STORE=true` and users, roles, clients and more created through the Management API can be read, listed, searched, updated and deleted, with Auth0's ids, defaults and error messages. See [Stored data](/auth0-mock/guides/stored-data/).
-  </Card>
-  <Card title="Web UI" icon="laptop">
-    Open `/ui/` (`/` redirects there) to watch every request live, with a box that explains why a request failed. A playground lets you try the OAuth flows. See [Web UI](/auth0-mock/guides/web-ui/).
-  </Card>
-  <Card title="Browser tests" icon="list-format">
-    With `LOGIN_PAGE=true` the mock serves a login page, so Cypress or Playwright can log in through real redirects without an Auth0 tenant. See the [Cypress guide](/auth0-mock/guides/cypress/).
-  </Card>
-  <Card title="Parallel tests" icon="random">
-    Share one running mock between many tests, each with its own private state, using namespaces. See [Parallel tests](/auth0-mock/guides/parallel-tests/).
-  </Card>
-</CardGrid>
+<div class="au-feats">
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">JWT</div><h3>Mints real tokens</h3><p>Signed with an in-process key; SDKs validate signatures normally. No InsecureSkipVerify.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">API</div><h3>The whole Management API</h3><p>Stub any of ~480 operations; bodies are checked against Auth0's OpenAPI schema when you register them.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">DB</div><h3>Stored data</h3><p>Users, roles, clients and more persist across calls, so CRUD flows work without stubs.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">⏱</div><h3>Clock control</h3><p>Freeze or jump time to test token expiry and refresh paths deterministically.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">UI</div><h3>Live web UI</h3><p>Watch every request, see why a stub didn't match, and run login flows in the Playground.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">∥</div><h3>Parallel-safe</h3><p>Namespaces isolate each test's state, so suites run in parallel against one container.</p></div>
+</div>
 
-## Who is this for?
+<div class="au-label">Quickstarts</div>
+<h2 class="au-h2">Pick your stack</h2>
 
-Anyone whose service talks to Auth0 in tests or local dev:
+<div class="au-stack">
+  <a class="glass" href="/auth0-mock/quickstarts/http/">curl <span aria-hidden="true">→</span></a>
+  <a class="glass" href="/auth0-mock/quickstarts/node/">Node.js <span aria-hidden="true">→</span></a>
+  <a class="glass" href="/auth0-mock/quickstarts/python/">Python <span aria-hidden="true">→</span></a>
+  <a class="glass" href="/auth0-mock/quickstarts/go/">Go <span aria-hidden="true">→</span></a>
+  <a class="glass" href="/auth0-mock/guides/testcontainers-and-ci/">Testcontainers <span aria-hidden="true">→</span></a>
+</div>
 
-<CardGrid>
-  <Card title="CI pipelines" icon="random">
-    Deterministic Auth0 responses without burning rate limit on a real tenant.
-  </Card>
-  <Card title="Local dev loops" icon="laptop">
-    You don't want to share an Auth0 tenant or wait on its latency.
-  </Card>
-  <Card title="Integration test suites" icon="approve-check-circle">
-    For Auth0 SPA / native / API SDKs (auth0-react, auth0-js, auth0-spa-js, auth0-android, auth0-swift, auth0-react-native, etc.).
-  </Card>
-  <Card title="Resilience tests" icon="warning">
-    For code paths that hit `/api/v2/users`, `/api/v2/clients`, `/api/v2/roles`, etc.
-  </Card>
-  <Card title="Service-to-service" icon="forward-slash">
-    Flows using `client_credentials`, with realistic scopes and `permissions` claim shapes.
-  </Card>
-</CardGrid>
+<div class="au-foot"><span>auth0-mock · MIT</span><span>Not affiliated with Okta / Auth0</span></div>
 
-It is not for: production traffic, replacing your IdP, or anything that needs a real RBAC engine.
-
-## Install
-
-<Tabs>
-  <TabItem label="Release">
-{/* x-release-please-start-version */}
-```bash
-# latest stable
-curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash
-
-# pinned version
-curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash -s v0.235.0
-
-# install to a user-writable dir (no sudo)
-BIN_DIR="$HOME/.local/bin" bash <(curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh)
-```
-{/* x-release-please-end */}
-  </TabItem>
-  <TabItem label="Docker">
-```bash
-docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest
-```
-  </TabItem>
-  <TabItem label="go install">
-```bash
-go install github.com/sergiught/auth0-mock/cmd/api@latest
-$(go env GOPATH)/bin/api -version    # installs as `api`, not `auth0-mock`
-```
-  </TabItem>
-</Tabs>
-
-## Next steps
-
-<LinkCard title="Installation" description="All the ways to install and run the mock." href="/auth0-mock/getting-started/installation/" />
-<LinkCard title="curl quickstart" description="Call the mock with plain curl." href="/auth0-mock/quickstarts/http/" />
-<LinkCard title="Node.js quickstart" description="Test a Node API and a Management API client." href="/auth0-mock/quickstarts/node/" />
-<LinkCard title="Python quickstart" description="Test a Python API and a Management API client." href="/auth0-mock/quickstarts/python/" />
-<LinkCard title="Go quickstart" description="Test a Go API and a Management API client." href="/auth0-mock/quickstarts/go/" />
-<LinkCard title="Stored data" description="Turn on MGMT_STORE so the mock remembers what you create." href="/auth0-mock/guides/stored-data/" />
-<LinkCard title="Web UI" description="Watch requests live and see why one failed." href="/auth0-mock/guides/web-ui/" />
-<LinkCard title="Cypress guide" description="Test Auth0 login in Cypress without a tenant." href="/auth0-mock/guides/cypress/" />
-<LinkCard title="Stubbing guide" description="Stub Management API responses, errors and retries in tests." href="/auth0-mock/guides/stubbing/" />
-<LinkCard title="Go SDK" description="Typed Go client and in-process test helpers." href="/auth0-mock/guides/go-sdk/" />
-<LinkCard title="Testcontainers and CI" description="Start the mock from your tests in Go, Node.js, Python or Java, or as a GitHub Actions service." href="/auth0-mock/guides/testcontainers-and-ci/" />
+</div>

@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - "docs/site/**"
+      - ".release-please-manifest.json"
       - ".github/workflows/pages.yml"
       - "examples/testcontainers/**"
       - ".github/workflows/example-service-container.yml"
   pull_request:
     paths:
       - "docs/site/**"
+      - ".release-please-manifest.json"
       - ".github/workflows/pages.yml"
       - "examples/testcontainers/**"
       - ".github/workflows/example-service-container.yml"

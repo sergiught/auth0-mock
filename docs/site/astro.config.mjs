@@ -15,8 +15,8 @@ export default defineConfig({
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/sergiught/auth0-mock' },
 			],
-			customCss: ['./src/styles/custom.css'],
-			components: { Header: './src/components/Header.astro' },
+			customCss: ['./src/styles/custom.css', './src/styles/home.css'],
+			components: { Header: './src/components/Header.astro', Hero: './src/components/Hero.astro' },
 			editLink: {
 				baseUrl: 'https://github.com/sergiught/auth0-mock/edit/main/docs/site/',
 			},

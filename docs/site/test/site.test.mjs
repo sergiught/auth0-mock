@@ -107,3 +107,33 @@ test('guides sidebar is grouped', () => {
     assert.equal(sidebar.split(href).length - 1, 1, s);
   }
 });
+
+test('homepage shows the current version', () => {
+  const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../.release-please-manifest.json'), 'utf8'));
+  const html = readDist('index.html');
+  const re = new RegExp(`class="[^"]*\\bau-pill\\b[^"]*"[^>]*>[\\s\\S]*?v${manifest['.'].replace(/\./g, '\\.')}`);
+  assert.match(html, re);
+});
+
+test('homepage install command is the working one', () => {
+  assert.ok(readDist('index.html').includes('docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest'));
+});
+
+test('homepage has screenshot, no demo video', () => {
+  const html = readDist('index.html');
+  assert.ok(!html.includes('<video'));
+  const img = [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]).find((t) => /src="\/auth0-mock\/_astro\//.test(t));
+  assert.ok(img, 'screenshot img');
+  assert.match(img, /alt="[^"]*web UI/);
+});
+
+test('homepage sections and links', () => {
+  const html = readDist('index.html');
+  for (const t of ['480+', 'RS256', '~13 MB', '&lt;1 s', 'Why auth0-mock', 'Pick your stack', 'Not affiliated with Okta / Auth0']) {
+    assert.ok(html.includes(t), t);
+  }
+  for (const h of ['getting-started/installation/', 'guides/web-ui/', 'quickstarts/http/', 'quickstarts/node/', 'quickstarts/python/', 'quickstarts/go/', 'guides/testcontainers-and-ci/']) {
+    assert.ok(html.includes(`href="/auth0-mock/${h}"`), h);
+  }
+  assert.ok(!/98\/98|conformance/i.test(html));
+});
