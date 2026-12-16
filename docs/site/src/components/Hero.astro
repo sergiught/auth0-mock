@@ -1,0 +1,73 @@
+---
+import { Image } from 'astro:assets';
+import { LinkButton } from '@astrojs/starlight/components';
+import screenshot from '../assets/web-ui.webp';
+import { siteVersion } from '../lib/version';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+const isHome = Astro.locals.starlightRoute.id === '';
+const command =
+	'docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest';
+---
+
+<div class="au-hero">
+	{isHome && <span class="au-pill glass"><b aria-hidden="true">●</b> {siteVersion()}</span>}
+	<h1 id="_top" data-page-title set:html={title} />
+	{tagline && <p class="au-lede" set:html={tagline} />}
+	{
+		actions.length > 0 && (
+			<div class="au-cta">
+				{actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+				<LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+					{text}
+					{icon?.html && <Fragment set:html={icon.html} />}
+				</LinkButton>
+				))}
+			</div>
+		)
+	}
+	{
+		isHome && (
+			<>
+				<div class="au-install glass">
+					<span aria-hidden="true">$</span>
+					<code>{command}</code>
+					<button type="button" class="au-copy" title="Copy the docker command" data-command={command}>Copy</button>
+				</div>
+				<div class="au-shot glass">
+					<div class="au-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+					<Image
+						src={screenshot}
+						widths={[800, 1200, 1600]}
+						sizes="(min-width: 1100px) 1064px, 92vw"
+						loading="eager"
+						fetchpriority="high"
+						alt="auth0-mock web UI: Live tab showing requests, with a no-match explanation and mock controls"
+					/>
+				</div>
+			</>
+		)
+	}
+</div>
+
+<script>
+	document.querySelectorAll<HTMLButtonElement>('.au-copy').forEach((btn) => {
+		btn.addEventListener('click', async () => {
+			try {
+				await navigator.clipboard.writeText(btn.dataset.command ?? '');
+				btn.textContent = 'Copied';
+			} catch {
+				const code = btn.parentElement?.querySelector('code');
+				if (code) {
+				const range = document.createRange();
+				range.selectNodeContents(code);
+				const selection = window.getSelection();
+				selection?.removeAllRanges();
+				selection?.addRange(range);
+				}
+			}
+			setTimeout(() => (btn.textContent = 'Copy'), 2000);
+		});
+	});
+</script>

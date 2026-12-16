@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - "docs/site/**"
+      - ".release-please-manifest.json"
       - ".github/workflows/pages.yml"
       - "examples/testcontainers/**"
       - ".github/workflows/example-service-container.yml"
   pull_request:
     paths:
       - "docs/site/**"
+      - ".release-please-manifest.json"
       - ".github/workflows/pages.yml"
       - "examples/testcontainers/**"
       - ".github/workflows/example-service-container.yml"
@@ -40,6 +42,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          npm test
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:

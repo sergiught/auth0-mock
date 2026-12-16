@@ -5,6 +5,18 @@ sidebar:
   order: 1
 ---
 
+## Who is this for?
+
+Anyone whose service talks to Auth0 in tests or local dev:
+
+- **CI pipelines:** deterministic Auth0 responses without burning rate limit on a real tenant.
+- **Local dev loops:** you don't want to share an Auth0 tenant or wait on its latency.
+- **Integration test suites:** for Auth0 SPA / native / API SDKs (auth0-react, auth0-js, auth0-spa-js, auth0-android, auth0-swift, auth0-react-native, etc.).
+- **Resilience tests:** for code paths that hit `/api/v2/users`, `/api/v2/clients`, `/api/v2/roles`, etc.
+- **Service-to-service:** flows using `client_credentials`, with realistic scopes and `permissions` claim shapes.
+
+It is not for: production traffic, replacing your IdP, or anything that needs a real RBAC engine.
+
 ## From a release (recommended)
 
 [//]: # (x-release-please-start-version)

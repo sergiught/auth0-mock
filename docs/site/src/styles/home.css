@@ -1,0 +1,234 @@
+/* Homepage (splash) styles, aurora glass look. Scoped to [data-has-hero]. */
+
+[data-has-hero] .au-hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 3rem 0 1rem;
+}
+
+[data-has-hero] .au-pill {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 20px;
+  color: var(--au-muted);
+}
+[data-has-hero] .au-pill b { color: var(--au-ok); font-weight: 600; }
+
+[data-has-hero] .au-hero h1 {
+  font-size: clamp(2.25rem, 6vw, 3.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  margin: 1.1rem 0 1rem;
+  font-weight: 700;
+  color: var(--au-text);
+}
+[data-has-hero] .au-g {
+  background: var(--au-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-has-hero] .au-lede {
+  font-size: 1.125rem;
+  color: var(--au-muted);
+  max-width: 640px;
+  margin: 0 0 1.6rem;
+}
+
+[data-has-hero] .au-cta {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+[data-has-hero] .au-cta .sl-link-button {
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0.6rem 1.1rem;
+}
+[data-has-hero] .au-cta .sl-link-button.primary {
+  background: var(--au-accent);
+  border-color: transparent;
+  color: #111;
+  box-shadow: var(--au-shadow);
+}
+:root[data-theme='light'][data-has-hero] .au-cta .sl-link-button.primary { color: #fff; }
+[data-has-hero] .au-cta .sl-link-button.secondary {
+  background: var(--au-panel);
+  border: 1px solid var(--au-panel-border);
+  color: var(--au-text);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+[data-has-hero] .au-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: 1.1rem;
+  font-family: var(--sl-font-mono);
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: var(--au-muted);
+}
+[data-has-hero] .au-install > span { color: var(--au-accent-2); }
+[data-has-hero] .au-install code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: var(--au-muted);
+  min-width: 0;
+  font-family: inherit;
+  overflow-x: auto;
+  white-space: nowrap;
+  text-align: left;
+}
+[data-has-hero] .au-copy {
+  flex: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--au-text);
+  background: var(--au-tab-on);
+  border: 1px solid var(--au-panel-border);
+  border-radius: 6px;
+  padding: 0.1rem 0.55rem;
+}
+
+[data-has-hero] .au-shot {
+  width: 100%;
+  max-width: 1080px;
+  margin-top: 2.5rem;
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: 0 30px 80px rgba(124, 92, 255, 0.25);
+}
+[data-has-hero] .au-shot img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 9px;
+}
+[data-has-hero] .au-bar { display: flex; gap: 6px; padding: 4px 6px 10px; }
+[data-has-hero] .au-bar i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--au-panel-border);
+}
+
+[data-has-hero] .au-home { max-width: 1180px; margin: 0 auto; }
+
+[data-has-hero] .au-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 1.75rem 0 4rem;
+}
+[data-has-hero] .au-stat { padding: 18px 20px; }
+[data-has-hero] .au-n { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; color: var(--au-text); }
+[data-has-hero] .au-l { font-size: 0.85rem; color: var(--au-muted); }
+
+[data-has-hero] .au-label {
+  font-family: var(--sl-font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--au-accent-2);
+  margin-bottom: 0.5rem;
+}
+[data-has-hero] .au-h2 {
+  font-size: 2rem;
+  letter-spacing: -0.025em;
+  margin: 0 0 1.5rem;
+  color: var(--au-text);
+  border: 0;
+}
+
+[data-has-hero] .au-feats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 4.5rem;
+}
+[data-has-hero] .au-feat {
+  padding: 22px;
+  transition: border-color 0.2s, transform 0.2s;
+}
+[data-has-hero] .au-feat:hover {
+  border-color: color-mix(in srgb, var(--au-accent) 50%, transparent);
+  transform: translateY(-2px);
+}
+[data-has-hero] .au-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, var(--au-accent) 15%, transparent);
+  color: var(--au-accent);
+  font: 600 0.85rem var(--sl-font-mono);
+}
+[data-has-hero] .au-feat h3 { margin: 0 0 6px; font-size: 1rem; color: var(--au-text); }
+[data-has-hero] .au-feat p { margin: 0; font-size: 0.875rem; color: var(--au-muted); }
+[data-has-hero] .au-feat p code { font-family: var(--sl-font-mono); font-size: 0.8125rem; color: var(--au-text); }
+
+[data-has-hero] .au-stack {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-bottom: 4.5rem;
+}
+[data-has-hero] .au-stack a {
+  padding: 16px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--au-text);
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 0.2s;
+}
+[data-has-hero] .au-stack a:hover { border-color: color-mix(in srgb, var(--au-accent) 50%, transparent); }
+[data-has-hero] .au-stack a span { color: var(--au-muted); }
+
+[data-has-hero] .au-foot a { color: inherit; text-decoration: none; }
+[data-has-hero] .au-foot a:hover { color: var(--au-text); text-decoration: underline; }
+
+[data-has-hero] .au-foot {
+  border-top: 1px solid var(--au-panel-border);
+  padding: 1.75rem 0;
+  color: var(--au-muted);
+  font-size: 0.8rem;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 64rem) {
+  [data-has-hero] .au-feats { grid-template-columns: repeat(2, 1fr); }
+  [data-has-hero] .au-stats { grid-template-columns: repeat(2, 1fr); }
+  [data-has-hero] .au-stack { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 40rem) {
+  [data-has-hero] .au-feats { grid-template-columns: 1fr; }
+  [data-has-hero] .au-stack { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-has-hero] .au-feat,
+  [data-has-hero] .au-stack a { transition: none; }
+  [data-has-hero] .au-feat:hover { transform: none; }
+}

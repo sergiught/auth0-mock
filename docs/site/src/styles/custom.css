@@ -1,17 +1,244 @@
-/* Accents taken from the cyan in docs/assets/banner.webp. */
-:root {
-  --sl-color-accent-low: #052f46;
-  --sl-color-accent: #1a8fc0;
-  --sl-color-accent-high: #5ed5f8;
-}
-:root[data-theme='light'] {
-  --sl-color-accent-low: #d6f1fb;
-  --sl-color-accent: #0a7aa8;
-  --sl-color-accent-high: #052f46;
+/* Aurora glass theme, matching the web UI (internal/ui/static/css/aurora.css). */
+
+@font-face {
+  font-family: "Geist";
+  src: url("/auth0-mock/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-.command-demo {
-  width: 100%;
-  border-radius: 0.5rem;
-  margin-top: 1rem;
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/auth0-mock/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --au-bg: #07070c;
+  --au-glow-a: #2a1f5c;
+  --au-glow-b: #0e4a5c;
+  --au-panel: rgba(255, 255, 255, 0.04);
+  --au-panel-border: rgba(255, 255, 255, 0.08);
+  --au-text: #eeeeff;
+  --au-muted: rgba(238, 238, 255, 0.6);
+  --au-accent: #c4b5ff;
+  --au-accent-2: #67e8f9;
+  --au-ok: #4ade80;
+  --au-tab-on: rgba(255, 255, 255, 0.08);
+  --au-shadow: 0 0 30px rgba(124, 92, 255, 0.15);
+  --au-code-bg: rgba(0, 0, 0, 0.35);
+  --au-grad: linear-gradient(90deg, #c4b5ff, #67e8f9);
+
+  --sl-font: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --sl-color-bg: var(--au-bg);
+  --au-nav-solid: #12121c;
+  --sl-color-bg-nav: var(--au-nav-solid);
+  --sl-color-bg-sidebar: transparent;
+  --sl-color-text: var(--au-text);
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #eeeeff;
+  --sl-color-gray-2: rgba(238, 238, 255, 0.82);
+  --sl-color-gray-3: rgba(238, 238, 255, 0.6);
+  --sl-color-gray-4: rgba(238, 238, 255, 0.4);
+  --sl-color-gray-5: rgba(255, 255, 255, 0.12);
+  --sl-color-gray-6: rgba(255, 255, 255, 0.06);
+  --sl-color-hairline: var(--au-panel-border);
+  --sl-color-hairline-light: var(--au-panel-border);
+  --sl-color-accent-low: #2a1f5c;
+  --sl-color-accent: #8b73f0;
+  --sl-color-accent-high: var(--au-accent);
+}
+
+:root[data-theme='light'] {
+  --au-bg: #f7f7fb;
+  --au-glow-a: #e4dcff;
+  --au-glow-b: #cdeff6;
+  --au-panel: rgba(255, 255, 255, 0.7);
+  --au-panel-border: rgba(24, 24, 40, 0.1);
+  --au-text: #18181b;
+  --au-muted: #5b5b6b;
+  --au-accent: #6d28d9;
+  --au-accent-2: #155e75;
+  --au-ok: #15803d;
+  --au-tab-on: rgba(109, 40, 217, 0.1);
+  --au-nav-solid: #ffffff;
+  --au-shadow: 0 4px 24px rgba(60, 40, 120, 0.08);
+  --au-code-bg: rgba(24, 24, 40, 0.04);
+  --au-grad: linear-gradient(90deg, #6d28d9, #0891b2);
+
+  --sl-color-white: #18181b;
+  --sl-color-gray-1: #18181b;
+  --sl-color-gray-2: #3a3a48;
+  --sl-color-gray-3: #5b5b6b;
+  --sl-color-gray-4: #8a8a98;
+  --sl-color-gray-5: rgba(24, 24, 40, 0.14);
+  --sl-color-gray-6: rgba(24, 24, 40, 0.06);
+  --sl-color-accent-low: #e4dcff;
+  --sl-color-accent: #6d28d9;
+  --sl-color-accent-high: #4c1d95;
+}
+
+/* Fixed aurora glow behind everything. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 10% 0%, var(--au-glow-a) 0%, transparent 55%),
+    radial-gradient(90% 70% at 100% 10%, var(--au-glow-b) 0%, transparent 50%);
+  animation: drift 40s ease-in-out infinite alternate;
+}
+
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-2%, 3%, 0) scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
+}
+
+.glass {
+  background: var(--au-panel);
+  border: 1px solid var(--au-panel-border);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-radius: 12px;
+}
+
+/* Header */
+header.header {
+  background: var(--au-panel);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--au-panel-border);
+}
+
+/* Left sidebar as a glass card (desktop). */
+@media (min-width: 50rem) {
+  .sidebar-pane {
+    background: transparent;
+    border-inline-end: 0;
+  }
+  .sidebar-content {
+    margin: 0.75rem 0.5rem;
+    padding: 0.875rem 0.625rem;
+    background: var(--au-panel);
+    border: 1px solid var(--au-panel-border);
+    border-radius: 12px;
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+}
+
+.sidebar-content summary,
+.sidebar-content .large {
+  font-family: var(--sl-font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--au-muted);
+}
+
+.sidebar-content a {
+  border-radius: 7px;
+  color: var(--au-muted);
+}
+
+.sidebar-content a:hover {
+  color: var(--au-text);
+}
+
+.sidebar-content a[aria-current='page'] {
+  color: var(--au-text);
+  background: var(--au-tab-on);
+  box-shadow: inset 2px 0 0 var(--au-accent);
+}
+
+/* Asides: note = cyan bar, tip = accent bar. */
+.starlight-aside {
+  background: var(--au-panel);
+  border: 1px solid var(--au-panel-border);
+  border-inline-start: 0.25rem solid var(--sl-color-asides-border);
+  border-radius: 10px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.starlight-aside--note {
+  --sl-color-asides-border: var(--au-accent-2);
+  --sl-color-asides-text-accent: var(--au-accent-2);
+}
+
+.starlight-aside--tip {
+  --sl-color-asides-border: var(--au-accent);
+  --sl-color-asides-text-accent: var(--au-accent);
+}
+
+/* Code blocks: frame look comes from expressiveCode styleOverrides in ec.config.mjs. */
+.expressive-code .frame pre {
+  background: var(--au-code-bg);
+}
+.expressive-code .frame .header,
+.expressive-code .frame.has-title .header {
+  font-family: var(--sl-font-mono);
+}
+
+/* Pagination as glass cards */
+.pagination-links a {
+  background: var(--au-panel);
+  border: 1px solid var(--au-panel-border);
+  border-radius: 12px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.pagination-links a:hover {
+  border-color: var(--au-accent);
+}
+
+/* Right table of contents */
+.right-sidebar-panel a {
+  border-inline-start: 1px solid var(--au-panel-border);
+  padding-inline-start: calc(0.75rem + 1rem * var(--depth, 0));
+  border-radius: 0;
+}
+
+.right-sidebar-panel a[aria-current='true'] {
+  color: var(--au-text);
+  border-inline-start: 2px solid;
+  border-image: var(--au-grad) 1;
+}
+
+/* Header row (language label) on untitled, non-terminal code blocks. */
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal)::before {
+  content: attr(data-aurora-lang);
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--au-muted);
+  background: var(--au-panel);
+  border: var(--ec-brdWd) solid var(--ec-brdCol);
+  border-bottom-color: var(--au-panel-border);
+  border-radius: calc(var(--ec-brdRad) + var(--ec-brdWd)) calc(var(--ec-brdRad) + var(--ec-brdWd)) 0 0;
+}
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal) pre {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal) .copy {
+  inset-block-start: 0;
+  height: 2.5rem;
+  display: flex;
+  align-items: center;
 }
