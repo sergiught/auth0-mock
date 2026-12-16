@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+
+export function readDist(relPath) {
+  return readFileSync(join(dist, relPath), 'utf8');
+}
+
+export function allBuiltCss() {
+  const dir = join(dist, '_astro');
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.css'))
+    .map((f) => readFileSync(join(dir, f), 'utf8'))
+    .join('\n');
+}
+
+function walk(dir, exts) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) return walk(p, exts);
+    return exts.some((x) => e.name.endsWith(x)) ? [p] : [];
+  });
+}
+
+test('search index and llms.txt are built', () => {
+  assert.ok(existsSync(join(dist, 'pagefind', 'pagefind.js')));
+  assert.ok(existsSync(join(dist, 'llms.txt')));
+});
+
+test('no conformance-probe claims', () => {
+  for (const f of walk(dist, ['.html'])) {
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /98\/98|conformance probe/i, f);
+  }
+});
+
+test('aurora fonts and tokens are in the built CSS', () => {
+  const css = allBuiltCss();
+  for (const s of ['Geist-Variable.woff2', 'GeistMono-Variable.woff2', '--au-accent', 'prefers-reduced-motion']) {
+    assert.ok(css.includes(s), `missing ${s}`);
+  }
+});
+
+test('fonts are self-hosted', () => {
+  assert.ok(existsSync(join(dist, 'fonts', 'Geist-Variable.woff2')));
+  for (const f of walk(dist, ['.html', '.css'])) {
+    assert.ok(!readFileSync(f, 'utf8').includes('fonts.googleapis.com'), f);
+  }
+});
