@@ -4,6 +4,7 @@
   display: grid;
   justify-items: center;
   text-align: center;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   padding: 3rem 0 1rem;
 }
@@ -73,7 +74,9 @@
   align-items: center;
   gap: 0.75rem;
   max-width: 100%;
+  min-width: 0;
   margin-top: 1.1rem;
+  font-family: var(--sl-font-mono);
   padding: 0.5rem 0.75rem;
   border-radius: 10px;
   font-size: 0.8rem;
@@ -86,6 +89,8 @@
   padding: 0;
   font-size: inherit;
   color: var(--au-muted);
+  min-width: 0;
+  font-family: inherit;
   overflow-x: auto;
   white-space: nowrap;
   text-align: left;
@@ -136,7 +141,7 @@
 [data-has-hero] .au-l { font-size: 0.85rem; color: var(--au-muted); }
 
 [data-has-hero] .au-label {
-  font-family: var(--sl-font-system-mono);
+  font-family: var(--sl-font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -174,7 +179,7 @@
   margin-bottom: 14px;
   background: color-mix(in srgb, var(--au-accent) 15%, transparent);
   color: var(--au-accent);
-  font: 600 0.85rem var(--sl-font-system-mono);
+  font: 600 0.85rem var(--sl-font-mono);
 }
 [data-has-hero] .au-feat h3 { margin: 0 0 6px; font-size: 1rem; color: var(--au-text); }
 [data-has-hero] .au-feat p { margin: 0; font-size: 0.875rem; color: var(--au-muted); }
@@ -196,6 +201,9 @@
 }
 [data-has-hero] .au-stack a:hover { border-color: color-mix(in srgb, var(--au-accent) 50%, transparent); }
 [data-has-hero] .au-stack a span { color: var(--au-muted); }
+
+[data-has-hero] .au-foot a { color: inherit; text-decoration: none; }
+[data-has-hero] .au-foot a:hover { color: var(--au-text); text-decoration: underline; }
 
 [data-has-hero] .au-foot {
   border-top: 1px solid var(--au-panel-border);

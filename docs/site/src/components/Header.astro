@@ -67,6 +67,7 @@ const active = activeSection(Astro.locals.starlightRoute.id);
   }
   .au-tabs {
     display: none;
+    align-items: center;
     gap: 4px;
   }
   .au-tab {
@@ -77,6 +78,7 @@ const active = activeSection(Astro.locals.starlightRoute.id);
     font-weight: 500;
     font-size: 14px;
     text-decoration: none;
+    white-space: nowrap;
   }
   .au-tab:hover {
     color: var(--au-text);
@@ -110,14 +112,18 @@ const active = activeSection(Astro.locals.starlightRoute.id);
   }
   .au-right {
     align-items: center;
+    flex-shrink: 0;
     gap: 1rem;
   }
-  @media (min-width: 50rem) {
+  @media (min-width: 72rem) {
     .au-tabs {
       display: flex;
     }
+  }
+  @media (min-width: 50rem) {
     .au-search {
       width: 240px;
+      flex-shrink: 0;
     }
     .au-search :global(button[data-open-modal]) {
       background: var(--au-panel);

@@ -61,7 +61,7 @@
   --au-text: #18181b;
   --au-muted: #5b5b6b;
   --au-accent: #6d28d9;
-  --au-accent-2: #0891b2;
+  --au-accent-2: #155e75;
   --au-ok: #15803d;
   --au-tab-on: rgba(109, 40, 217, 0.1);
   --au-nav-solid: #ffffff;
@@ -180,7 +180,7 @@ header.header {
   --sl-color-asides-text-accent: var(--au-accent);
 }
 
-/* Code blocks: frame look comes from expressiveCode styleOverrides in astro.config.mjs. */
+/* Code blocks: frame look comes from expressiveCode styleOverrides in ec.config.mjs. */
 .expressive-code .frame pre {
   background: var(--au-code-bg);
 }
@@ -218,14 +218,27 @@ header.header {
 /* Header row (language label) on untitled, non-terminal code blocks. */
 .expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal)::before {
   content: attr(data-aurora-lang);
-  display: block;
-  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  padding: 0 1rem;
   font-family: var(--sl-font-mono);
   font-size: 0.75rem;
   color: var(--au-muted);
   background: var(--au-panel);
-  border-bottom: 1px solid var(--au-panel-border);
+  border: var(--ec-brdWd) solid var(--ec-brdCol);
+  border-bottom-color: var(--au-panel-border);
+  border-radius: calc(var(--ec-brdRad) + var(--ec-brdWd)) calc(var(--ec-brdRad) + var(--ec-brdWd)) 0 0;
+}
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal) pre {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 .expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal) .copy {
-  inset-block-start: 0.25rem;
+  inset-block-start: 0;
+  height: 2.5rem;
+  display: flex;
+  align-items: center;
 }

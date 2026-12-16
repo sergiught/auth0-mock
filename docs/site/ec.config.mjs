@@ -5,7 +5,7 @@ export default defineEcConfig({
 	// Both themes: muted comments, violet keywords, cyan strings (all >= 4.5:1 on the code background).
 	customizeTheme: (theme) => {
 		const p = theme.type === 'light'
-			? { comment: '#5b5b6b', keyword: '#6d28d9', string: '#0e7490' }
+			? { comment: '#5b5b6b', keyword: '#6d28d9', string: '#155e75' }
 			: { comment: '#9a9ab4', keyword: '#c4b5ff', string: '#67e8f9' };
 		const rule = (scope, foreground) => ({ scope, settings: { foreground } });
 		theme.settings.push(

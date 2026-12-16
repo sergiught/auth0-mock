@@ -101,7 +101,9 @@ test('guides sidebar is grouped', () => {
   const observing = pos('Observing');
   assert.ok(mocking >= 0 && tokens >= 0 && testing >= 0 && observing >= 0, 'group labels present');
   assert.ok(mocking < tokens && tokens < testing && testing < observing, 'labels in order');
-  const slugs = ['stubbing', 'stored-data', 'seed-file', 'common-recipes', 'tokens-and-claims', 'login-flows', 'browser-apps', 'https-tls', 'testcontainers-and-ci', 'parallel-tests', 'cypress', 'go-sdk', 'postman', 'web-ui', 'event-streams'];
+  const guidesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'content', 'docs', 'guides');
+  const slugs = readdirSync(guidesDir).filter((f) => /\.mdx?$/.test(f)).map((f) => f.replace(/\.mdx?$/, ''));
+  assert.ok(slugs.length >= 15, 'guide files found');
   for (const s of slugs) {
     const href = `href="/auth0-mock/guides/${s}/"`;
     assert.equal(sidebar.split(href).length - 1, 1, s);
@@ -170,4 +172,28 @@ test('untitled code blocks carry a language header and dark theme uses cyan stri
   assert.ok(allBuiltCss().includes('content:attr(data-aurora-lang)'));
   assert.ok(/--0:#67E8F9/i.test(html), 'dark cyan string colour');
   assert.ok(/--0:#C4B5FF/i.test(html), 'dark violet keyword colour');
+});
+
+test('404 has no homepage hero extras', () => {
+  const html = readDist('404.html');
+  assert.doesNotMatch(html, /\bau-install\b|\bau-shot\b|\bau-pill\b/);
+});
+
+test('homepage wrapper opts out of markdown styles and footer links to the repo', () => {
+  const html = readDist('index.html');
+  assert.match(html, /class="au-home not-content"/);
+  assert.match(html, /<a href="https:\/\/github\.com\/sergiught\/auth0-mock">auth0-mock · MIT<\/a>/);
+});
+
+test('light-mode accent and code strings reach AA', () => {
+  const css = allBuiltCss();
+  assert.match(css, /--au-accent-2:#155e75/i);
+  assert.ok(!/--au-accent-2:#0891b2/i.test(css));
+  const ec = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'ec.config.mjs'), 'utf8');
+  assert.match(ec, /string: '#155e75'/);
+});
+
+test('homepage mono labels use Geist Mono', () => {
+  const home = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'styles', 'home.css'), 'utf8');
+  assert.ok(!home.includes('system-mono'));
 });
