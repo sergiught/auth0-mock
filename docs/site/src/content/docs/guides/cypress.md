@@ -75,7 +75,7 @@ Cypress returns to your app after the form is submitted, and the SDK finishes th
 
 ## Set permissions per test
 
-Register the permissions an audience's tokens carry with the admin API. `cy.request` can do this from the test itself:
+Register the permissions an audience's tokens carry with the admin API. `cy.request` can do this from the test itself. This test logs in with the login page off, so run it against the mock from [Start the mock](#start-the-mock); with `LOGIN_PAGE=true`, add the form steps from the previous section after the click:
 
 ```js
 describe('permissions', () => {
