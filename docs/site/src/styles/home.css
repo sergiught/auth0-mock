@@ -60,7 +60,7 @@
   color: #111;
   box-shadow: var(--au-shadow);
 }
-:root[data-theme='light'] [data-has-hero] .au-cta .sl-link-button.primary { color: #fff; }
+:root[data-theme='light'][data-has-hero] .au-cta .sl-link-button.primary { color: #fff; }
 [data-has-hero] .au-cta .sl-link-button.secondary {
   background: var(--au-panel);
   border: 1px solid var(--au-panel-border);

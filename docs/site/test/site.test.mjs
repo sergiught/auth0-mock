@@ -203,3 +203,16 @@ test('homepage mono labels use Geist Mono', () => {
   const home = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'styles', 'home.css'), 'utf8');
   assert.ok(!home.includes('system-mono'));
 });
+
+test('light-mode primary hero button gets white text on the root element', () => {
+  // Starlight puts data-has-hero on <html>, the same element as :root, so the
+  // light rule must combine both attributes instead of using a descendant.
+  const css = allBuiltCss().replace(/['"]/g, '');
+  assert.match(css, /:root\[data-theme=light\]\[data-has-hero\] \.au-cta \.sl-link-button\.primary\{color:#fff\}/);
+});
+
+test('installation page keeps the "Who is this for?" section', () => {
+  const html = readDist('getting-started/installation/index.html');
+  assert.match(html, /Who is this for\?/);
+  assert.match(html, /not for: production traffic, replacing your IdP/);
+});
