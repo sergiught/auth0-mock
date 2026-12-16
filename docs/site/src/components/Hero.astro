@@ -7,13 +7,22 @@ import { siteVersion } from '../lib/version';
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, actions = [] } = data.hero || {};
 const isHome = Astro.locals.starlightRoute.id === '';
+// The frontmatter title stays plain text (llms-full.txt uses it as a heading);
+// on the homepage the second sentence gets the gradient line.
+const [lead, rest] = isHome ? title.split(/(?<=\.) /, 2) : [title];
 const command =
 	'docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest';
 ---
 
 <div class="au-hero">
 	{isHome && <span class="au-pill glass"><b aria-hidden="true">●</b> {siteVersion()}</span>}
-	<h1 id="_top" data-page-title set:html={title} />
+	{
+		rest ? (
+			<h1 id="_top" data-page-title>{lead}<br /><span class="au-g">{rest}</span></h1>
+		) : (
+			<h1 id="_top" data-page-title set:html={title} />
+		)
+	}
 	{tagline && <p class="au-lede" set:html={tagline} />}
 	{
 		actions.length > 0 && (
@@ -66,6 +75,7 @@ const command =
 				selection?.removeAllRanges();
 				selection?.addRange(range);
 				}
+				btn.textContent = 'Copy failed';
 			}
 			setTimeout(() => (btn.textContent = 'Copy'), 2000);
 		});
