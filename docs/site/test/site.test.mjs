@@ -76,6 +76,13 @@ test('header shows the wordmark and DOCS badge', () => {
   assert.match(html, /class="[^"]*\bau-badge\b[^"]*"[^>]*>\s*DOCS\s*</);
 });
 
+test('header search button gets the glass styling', () => {
+  const css = allBuiltCss();
+  const m = css.match(/\.au-search[^{}]*button\[data-open-modal\][^{}]*\{[^}]*\}/g) || [];
+  assert.ok(m.some((r) => r.includes('--au-panel)') && r.includes('backdrop-filter')), 'glass search rule');
+  assert.ok(m.some((r) => r.includes('> kbd') || r.includes('>kbd')), 'kbd rule');
+});
+
 test('tab hrefs carry the base path', () => {
   const hrefs = [...tabsHtml('index.html').matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
   assert.equal(hrefs.length, 4);
