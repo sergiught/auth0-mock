@@ -50,3 +50,34 @@ test('fonts are self-hosted', () => {
     assert.ok(!readFileSync(f, 'utf8').includes('fonts.googleapis.com'), f);
   }
 });
+
+function tabsHtml(rel) {
+  const html = readDist(rel);
+  const m = html.match(/<nav[^>]*class="[^"]*\bau-tabs\b[^"]*"[^>]*>[\s\S]*?<\/nav>/);
+  assert.ok(m, `no au-tabs in ${rel}`);
+  return m[0];
+}
+
+test('guide page marks the Guides tab active', () => {
+  const tabs = tabsHtml('guides/stubbing/index.html');
+  assert.match(tabs, /<a\b(?=[^>]*href="\/auth0-mock\/guides\/stubbing\/")(?=[^>]*aria-current="page")[^>]*>\s*Guides\s*<\/a>/);
+  assert.equal((tabs.match(/aria-current="page"/g) || []).length, 1);
+});
+
+test('homepage and 404 have no active tab', () => {
+  for (const f of ['index.html', '404.html']) {
+    assert.doesNotMatch(tabsHtml(f), /aria-current/, f);
+  }
+});
+
+test('header shows the wordmark and DOCS badge', () => {
+  const html = readDist('index.html');
+  assert.match(html, /class="[^"]*\bau-wordmark\b[^"]*"[^>]*>\s*auth0-mock\s*</);
+  assert.match(html, /class="[^"]*\bau-badge\b[^"]*"[^>]*>\s*DOCS\s*</);
+});
+
+test('tab hrefs carry the base path', () => {
+  const hrefs = [...tabsHtml('index.html').matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 4);
+  for (const h of hrefs) assert.ok(h.startsWith('/auth0-mock/'), h);
+});

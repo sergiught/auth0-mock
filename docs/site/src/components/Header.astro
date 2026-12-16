@@ -1,0 +1,114 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import { SECTIONS, activeSection } from '../lib/sections';
+
+const active = activeSection(Astro.locals.starlightRoute.id);
+---
+
+<div class="au-header">
+  <a class="au-brand" href="/auth0-mock/">
+    <span class="au-wordmark">auth0-mock</span>
+    <span class="au-badge">DOCS</span>
+  </a>
+  <nav class="au-tabs" aria-label="Sections">
+    {
+      SECTIONS.map((s) => (
+        <a
+          class:list={['au-tab', { on: s.dir === active }]}
+          href={s.href}
+          aria-current={s.dir === active ? 'page' : undefined}
+        >
+          {s.label}
+        </a>
+      ))
+    }
+  </nav>
+  <div class="au-search print:hidden"><Search /></div>
+  <div class="au-right sl-hidden md:sl-flex print:hidden">
+    <SocialIcons />
+    <ThemeSelect />
+  </div>
+</div>
+
+<style>
+  .au-header {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    height: 100%;
+    min-width: 0;
+  }
+  .au-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    flex-shrink: 0;
+  }
+  .au-wordmark {
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+    background: var(--au-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .au-badge {
+    font: 10px var(--sl-font-mono, monospace);
+    letter-spacing: 0.08em;
+    padding: 1px 7px;
+    border-radius: 20px;
+    color: var(--au-accent-2);
+    border: 1px solid var(--au-panel-border);
+    background: var(--au-panel);
+  }
+  .au-tabs {
+    display: none;
+    gap: 4px;
+  }
+  .au-tab {
+    position: relative;
+    padding: 6px 12px;
+    border-radius: 8px;
+    color: var(--au-muted);
+    font-weight: 500;
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .au-tab:hover {
+    color: var(--au-text);
+  }
+  .au-tab.on {
+    color: var(--au-text);
+    background: var(--au-tab-on);
+  }
+  .au-tab.on::after {
+    content: '';
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--au-grad);
+  }
+  .au-search {
+    margin-left: auto;
+    min-width: 0;
+  }
+  .au-right {
+    align-items: center;
+    gap: 1rem;
+  }
+  @media (min-width: 50rem) {
+    .au-tabs {
+      display: flex;
+    }
+    .au-search {
+      width: 240px;
+    }
+  }
+</style>
