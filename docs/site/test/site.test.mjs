@@ -115,6 +115,17 @@ test('homepage shows the current version', () => {
   assert.match(html, re);
 });
 
+test('homepage pill is only the version and the features heading is exact', () => {
+  const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../.release-please-manifest.json'), 'utf8'));
+  const html = readDist('index.html');
+  const m = html.match(/<span[^>]*class="[^"]*\bau-pill\b[^"]*"[^>]*>([\s\S]*?)<\/span>/);
+  assert.ok(m, 'pill present');
+  const text = m[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  assert.equal(text, `● v${manifest['.']}`);
+  assert.ok(!/MIT|single binary/.test(text));
+  assert.ok(html.includes('Behaves like Auth0 to every client you point at it'));
+});
+
 test('homepage install command is the working one', () => {
   assert.ok(readDist('index.html').includes('docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest'));
 });
