@@ -11,7 +11,6 @@
       "draft": false,
       "prerelease": false,
       "extra-files": [
-        { "type": "generic", "path": "docs/site/src/content/docs/index.mdx" },
         { "type": "generic", "path": "docs/site/src/content/docs/getting-started/installation.md" },
         { "type": "generic", "path": "docs/site/src/content/docs/guides/go-sdk.md" },
         { "type": "generic", "path": "docs/site/src/content/docs/reference/verifying-releases.md" }

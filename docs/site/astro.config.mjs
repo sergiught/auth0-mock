@@ -34,7 +34,7 @@ export default defineConfig({
 						},
 						{
 							label: 'Tokens & login',
-							items: ['guides/tokens-and-claims', 'guides/login-flows', 'guides/browser-apps', 'guides/https-tls'],
+							items: ['guides/tokens-and-claims', 'guides/login-flows', 'guides/mfa', 'guides/other-grants', 'guides/browser-apps', 'guides/https-tls'],
 						},
 						{
 							label: 'Testing',
