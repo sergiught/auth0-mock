@@ -1,8 +1,8 @@
 ---
 title: Browser apps
-description: Call the mock from a browser app.
+description: 'Test SPAs against a local Auth0 mock: CORS, HTTPS trust and issuer setup.'
 sidebar:
-  order: 7
+  order: 9
 ---
 
 ## Call the mock from a browser app

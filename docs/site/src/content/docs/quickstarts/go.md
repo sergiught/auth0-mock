@@ -28,8 +28,7 @@ Add `.auth0-mock/` to your own `.gitignore`: it holds the mock's private key.
 
 ## Different port
 
-If you map a different host port (for example `-p 127.0.0.1:9443:8443`), also set `-e ISSUER_URL=https://localhost:9443/` and `AUTH0_MOCK_URL=https://localhost:9443/`. Otherwise the `iss` claim in tokens will not match the URL you call. Use that port in the commands below too.
-From release 0.234.0 you can set `-e ISSUER_URL=auto` instead of the fixed `ISSUER_URL`. The mock then builds the issuer from the address of each request, so any mapped port works. `AUTH0_MOCK_URL` still has to match the port you mapped.
+If you map a different host port (for example `-p 127.0.0.1:9443:8443`), set `-e ISSUER_URL=https://localhost:9443/` (or `-e ISSUER_URL=auto`) and point `AUTH0_MOCK_URL` at the new port; see [My API rejects the token](/auth0-mock/reference/troubleshooting/#my-api-rejects-the-token-invalid-issuer).
 
 ## Trust its certificate
 

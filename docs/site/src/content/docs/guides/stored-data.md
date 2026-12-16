@@ -1,8 +1,8 @@
 ---
 title: Stored data
-description: Turn on MGMT_STORE so the mock remembers what you create through the Management API, instead of needing a stub for every call.
+description: A fake Auth0 Management API that keeps what you create (MGMT_STORE).
 sidebar:
-  order: 1.1
+  order: 1
 ---
 
 By default the Management API answers only what you stub. With `MGMT_STORE=true` the mock also remembers what your code creates. A role you POST can be read, listed, updated and deleted, with no stubs registered.
@@ -193,6 +193,55 @@ curl -X POST http://localhost:8080/admin0/expectations \
 ```
 
 In the Go SDK, use `.Override()` on the builder. Delete the stub and the store answers again. `override` is ignored when the store is off. The journal marks calls the store answered with the outcome `stored`.
+
+## Terraform
+
+The `auth0` Terraform provider can manage the stored types against the mock. Start the mock with `MGMT_STORE=true`:
+
+```bash
+mkdir -p tls
+docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
+  -e ADMIN_ALLOW_REMOTE=true -e MGMT_STORE=true \
+  -e TLS_CACHE_DIR=/data/tls -v "$PWD/tls:/data/tls" --user "$(id -u):$(id -g)" \
+  ghcr.io/sergiught/auth0-mock:latest
+```
+
+In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, the version is pinned as in the example, and the role is something for the apply to create:
+
+```hcl
+terraform {
+  required_providers {
+    auth0 = {
+      source  = "auth0/auth0"
+      version = "1.62.0"
+    }
+  }
+}
+
+provider "auth0" {}
+
+resource "auth0_role" "editor" {
+  name        = "editor"
+  description = "Can edit items"
+}
+```
+
+Then run:
+
+```bash
+# Init first: SSL_CERT_FILE replaces the trust store, so the provider download would fail with it set.
+env -u SSL_CERT_FILE terraform init
+
+export AUTH0_DOMAIN="localhost:8443"
+export AUTH0_CLIENT_ID="mock-client-id"
+export AUTH0_CLIENT_SECRET="mock-client-secret"
+export SSL_CERT_FILE="$PWD/tls/tls.crt"   # written by the mock on first start
+
+terraform apply
+terraform plan
+```
+
+The provider talks HTTPS, so it has to trust the mock's certificate: see [HTTPS / TLS](/auth0-mock/guides/https-tls/). The provider is a Go binary, and on macOS Go ignores `SSL_CERT_FILE`; trust the certificate in the keychain instead, as [Trusting the self-signed cert](/auth0-mock/guides/https-tls/#trusting-the-self-signed-cert) describes. The apply creates the role in the store, and the plan that follows comes back empty, because the provider reads back what it wrote. CI checks this on every change to the store. The working example (resource servers, clients, grants, connections, roles, users, organizations and their links) is in [`examples/terraform`](https://github.com/sergiught/auth0-mock/tree/main/examples/terraform).
 
 ## Reset, seed and export
 

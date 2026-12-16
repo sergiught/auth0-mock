@@ -2,10 +2,12 @@
 title: "Troubleshooting"
 description: "Fixes for the errors people hit most often: refused connections, issuer and audience mismatches, 401 and 403 answers, stubs that do not match, and certificate errors."
 sidebar:
-  order: 5
+  order: 3
 ---
 
 Each section starts with what you see, then the cause and the fix.
+
+To see why a request failed, open the [Web UI](/auth0-mock/guides/web-ui/) at `http://localhost:8080/`. Its "why it failed" box explains an error in plain words.
 
 ## The container exits at start: "can be reached from other machines"
 
@@ -37,7 +39,7 @@ Then point the container at the host's address. Anyone who can reach the port ca
 
 The `iss` claim is the `ISSUER_URL` string, exactly as you set it. The default is `https://localhost:8443/`. Your API compares that string to the issuer it expects, character for character, so a missing trailing slash fails. The mock does not add or remove the slash.
 
-Set `ISSUER_URL` to the exact value your API expects. If the address changes (a random container port, or `localhost` from the host and a service name from another container), use `auto`:
+Set `ISSUER_URL` to the exact value your API expects. If the address changes (a random container port, mapping `8443` to another host port with Docker, or `localhost` from the host and a service name from another container), use `auto`:
 
 ```bash
 ISSUER_URL=auto
@@ -158,7 +160,7 @@ With `TOKEN_ENDPOINT_STRICT=true` the mock behaves like Auth0. A code works once
 
 Using an old refresh token again also revokes the newest one. Always keep the `refresh_token` from the latest response.
 
-No refresh token in the response at all? In strict mode one is issued only when the scope includes `offline_access`. Add it to the `/authorize` scope. Without strict mode, any code works and a refresh token is always issued. See [Test strict token handling](/auth0-mock/guides/login-flows/#test-strict-token-handling).
+No refresh token in the response at all? In strict mode one is issued only when the scope includes `offline_access`. Add it to the `/authorize` scope. Without strict mode, any code works and a refresh token is always issued. See [Test strict token handling](/auth0-mock/guides/other-grants/#test-strict-token-handling).
 
 ## /u/login or /activate returns 404
 
@@ -185,7 +187,7 @@ curl http://localhost:8080/admin0/mfa-required
 curl -X PUT http://localhost:8080/admin0/mfa-required -d '{"required":false}'
 ```
 
-A per-user setting beats the global switch, so also check `GET /admin0/mfa/users/{user}`. To finish the challenge instead, trade the `mfa_token` with one of the `mfa-*` grants. See [Test an MFA challenge flow](/auth0-mock/guides/login-flows/#test-an-mfa-challenge-flow).
+A per-user setting beats the global switch, so also check `GET /admin0/mfa/users/{user}`. To finish the challenge instead, trade the `mfa_token` with one of the `mfa-*` grants. See [Test an MFA challenge flow](/auth0-mock/guides/mfa/#test-an-mfa-challenge-flow).
 
 ## A browser app gets a CORS error
 

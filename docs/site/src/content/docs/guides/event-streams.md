@@ -1,8 +1,8 @@
 ---
 title: Event streams
-description: Drive an event-stream consumer from a test.
+description: Test Auth0 event streams (SSE) in CI.
 sidebar:
-  order: 4
+  order: 13
 ---
 
 ## Drive an event-stream consumer from a test

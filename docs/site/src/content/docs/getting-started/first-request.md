@@ -29,5 +29,15 @@ curl http://localhost:8080/api/v2/users/auth0%7C123 \
 # => {"user_id":"auth0|123","email":"alice@example.com"}
 ```
 
+:::note
+Management calls are scope-checked. Mint the token for an audience that ends in `/api/v2/`: a `client_credentials` token for any other audience carries no scope (unless you request one or register `/admin0/permissions` for it), so the call gets `403 insufficient_scope`. See [the Management API answers 403](/auth0-mock/reference/troubleshooting/#the-management-api-answers-403-insufficient-scope).
+:::
+
 Your code calls auth0-mock the same way it calls Auth0. No SDK shims, no monkey-patching.
 
+Open `http://localhost:8080/` to watch these requests arrive in the [Web UI](/auth0-mock/guides/web-ui/).
+
+## Next
+
+- Your language's quickstart: [Node.js](/auth0-mock/quickstarts/node/), [Python](/auth0-mock/quickstarts/python/) or [Go](/auth0-mock/quickstarts/go/)
+- [Stored data](/auth0-mock/guides/stored-data/): let the mock remember what you create

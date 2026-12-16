@@ -40,7 +40,7 @@ This page moved to <https://sergiu.dev/auth0-mock/guides/stubbing/>.
 
 ## Test an MFA challenge flow
 
-<https://sergiu.dev/auth0-mock/guides/login-flows/#test-an-mfa-challenge-flow>
+<https://sergiu.dev/auth0-mock/guides/mfa/#test-an-mfa-challenge-flow>
 
 ## Test token expiry without sleeps
 
@@ -48,7 +48,7 @@ This page moved to <https://sergiu.dev/auth0-mock/guides/stubbing/>.
 
 ## Test the password-realm grant
 
-<https://sergiu.dev/auth0-mock/guides/login-flows/#test-the-password-realm-grant>
+<https://sergiu.dev/auth0-mock/guides/other-grants/#test-the-password-realm-grant>
 
 ## Stub an error response (400, 429, 500)
 

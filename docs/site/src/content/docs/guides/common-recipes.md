@@ -2,10 +2,10 @@
 title: Common recipes
 description: Short curl recipes for claims, permissions, MFA and the clock.
 sidebar:
-  order: 9
+  order: 17
 ---
 
-→ See the [tokens and claims](/auth0-mock/guides/tokens-and-claims/) and [login flows](/auth0-mock/guides/login-flows/) guides for the full versions. Highlights:
+→ See the [tokens and claims](/auth0-mock/guides/tokens-and-claims/), [login flows](/auth0-mock/guides/login-flows/) and [MFA](/auth0-mock/guides/mfa/) guides for the full versions. Highlights:
 
 ```bash
 # Inject a custom claim into every access token

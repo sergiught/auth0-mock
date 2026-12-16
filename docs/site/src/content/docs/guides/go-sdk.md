@@ -2,7 +2,7 @@
 title: Go SDK
 description: Use the typed Go client and test helpers to drive auth0-mock from Go tests.
 sidebar:
-  order: 8
+  order: 15
 ---
 
 The typed Go client for the control plane, the example consumer, and booting the mock from a Go test.
@@ -77,9 +77,15 @@ cd examples/sdk && go run .                        # InsecureSkipVerify fallback
 
 Full godoc: [pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock](https://pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock).
 
-:::note
-The SDK's API is **unstable until v1.0.0**. Pin a tagged version (`go get github.com/sergiught/auth0-mock@v0.227.0` or later) and treat any minor bump as potentially breaking.
-:::
+The SDK's API is **unstable until v1.0.0**. Pin a tagged version, this one or later, and treat any minor bump as potentially breaking:
+
+[//]: # (x-release-please-start-version)
+
+```bash
+go get github.com/sergiught/auth0-mock@v0.235.0
+```
+
+[//]: # (x-release-please-end)
 
 ## Example consumer
 

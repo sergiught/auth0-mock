@@ -2,7 +2,7 @@
 title: Calling the API from Postman or Insomnia
 description: Import the merged OpenAPI document into Postman or Insomnia, and regenerate it after spec changes.
 sidebar:
-  order: 6
+  order: 16
 ---
 
 :::tip
