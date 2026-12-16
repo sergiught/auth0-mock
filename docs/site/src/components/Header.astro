@@ -5,6 +5,8 @@ import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
 import { SECTIONS, activeSection } from '../lib/sections';
 
 const active = activeSection(Astro.locals.starlightRoute.id);
+// "page" only on the tab's own destination; elsewhere in the section, "true".
+const here = Astro.url.pathname.replace(/\/?$/, '/');
 ---
 
 <div class="au-header">
@@ -18,7 +20,7 @@ const active = activeSection(Astro.locals.starlightRoute.id);
         <a
           class:list={['au-tab', { on: s.dir === active }]}
           href={s.href}
-          aria-current={s.dir === active ? 'page' : undefined}
+          aria-current={s.dir === active ? (s.href === here ? 'page' : 'true') : undefined}
         >
           {s.label}
         </a>

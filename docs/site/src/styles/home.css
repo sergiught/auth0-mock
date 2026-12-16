@@ -183,6 +183,7 @@
 }
 [data-has-hero] .au-feat h3 { margin: 0 0 6px; font-size: 1rem; color: var(--au-text); }
 [data-has-hero] .au-feat p { margin: 0; font-size: 0.875rem; color: var(--au-muted); }
+[data-has-hero] .au-feat p code { font-family: var(--sl-font-mono); font-size: 0.8125rem; color: var(--au-text); }
 
 [data-has-hero] .au-stack {
   display: grid;

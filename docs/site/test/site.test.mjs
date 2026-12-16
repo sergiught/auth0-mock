@@ -64,6 +64,12 @@ test('guide page marks the Guides tab active', () => {
   assert.equal((tabs.match(/aria-current="page"/g) || []).length, 1);
 });
 
+test('other pages in a section mark its tab with aria-current="true", not "page"', () => {
+  const tabs = tabsHtml('guides/login-flows/index.html');
+  assert.match(tabs, /<a\b(?=[^>]*href="\/auth0-mock\/guides\/stubbing\/")(?=[^>]*aria-current="true")[^>]*>\s*Guides\s*<\/a>/);
+  assert.doesNotMatch(tabs, /aria-current="page"/);
+});
+
 test('homepage and 404 have no active tab', () => {
   for (const f of ['index.html', '404.html']) {
     assert.doesNotMatch(tabsHtml(f), /aria-current/, f);

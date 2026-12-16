@@ -32,7 +32,7 @@ hero:
 <div class="au-feats">
   <div class="au-feat glass"><div class="au-ic" aria-hidden="true">JWT</div><h3>Mints real tokens</h3><p>Signed with an in-process key; SDKs validate signatures normally. No InsecureSkipVerify.</p></div>
   <div class="au-feat glass"><div class="au-ic" aria-hidden="true">API</div><h3>The whole Management API</h3><p>Stub any of ~480 operations; bodies are checked against Auth0's OpenAPI schema when you register them.</p></div>
-  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">DB</div><h3>Stored data</h3><p>Users, roles, clients and more persist across calls, so CRUD flows work without stubs.</p></div>
+  <div class="au-feat glass"><div class="au-ic" aria-hidden="true">DB</div><h3>Stored data</h3><p>Set <code>MGMT_STORE=true</code> and users, roles, clients and more persist across calls, so CRUD flows work without stubs.</p></div>
   <div class="au-feat glass"><div class="au-ic" aria-hidden="true">⏱</div><h3>Clock control</h3><p>Freeze or jump time to test token expiry and refresh paths deterministically.</p></div>
   <div class="au-feat glass"><div class="au-ic" aria-hidden="true">UI</div><h3>Live web UI</h3><p>Watch every request, see why a stub didn't match, and run login flows in the Playground.</p></div>
   <div class="au-feat glass"><div class="au-ic" aria-hidden="true">∥</div><h3>Parallel-safe</h3><p>Namespaces isolate each test's state, so suites run in parallel against one container.</p></div>
