@@ -206,7 +206,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
   ghcr.io/sergiught/auth0-mock:latest
 ```
 
-In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, and the version is pinned as in the example:
+In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, the version is pinned as in the example, and the role is something for the apply to create:
 
 ```hcl
 terraform {
@@ -219,6 +219,11 @@ terraform {
 }
 
 provider "auth0" {}
+
+resource "auth0_role" "editor" {
+  name        = "editor"
+  description = "Can edit items"
+}
 ```
 
 Then run:
@@ -236,7 +241,7 @@ terraform apply
 terraform plan
 ```
 
-The provider talks HTTPS, so it has to trust the mock's certificate: see [HTTPS / TLS](/auth0-mock/guides/https-tls/). The provider is a Go binary, and on macOS Go ignores `SSL_CERT_FILE`; trust the certificate in the keychain instead, as [Trusting the self-signed cert](/auth0-mock/guides/https-tls/#trusting-the-self-signed-cert) describes. The apply creates the objects in the store, and the plan that follows comes back empty. CI checks this on every change to the store. The working example (resource servers, clients, grants, connections, roles, users, organizations and their links) is in [`examples/terraform`](https://github.com/sergiught/auth0-mock/tree/main/examples/terraform).
+The provider talks HTTPS, so it has to trust the mock's certificate: see [HTTPS / TLS](/auth0-mock/guides/https-tls/). The provider is a Go binary, and on macOS Go ignores `SSL_CERT_FILE`; trust the certificate in the keychain instead, as [Trusting the self-signed cert](/auth0-mock/guides/https-tls/#trusting-the-self-signed-cert) describes. The apply creates the role in the store, and the plan that follows comes back empty, because the provider reads back what it wrote. CI checks this on every change to the store. The working example (resource servers, clients, grants, connections, roles, users, organizations and their links) is in [`examples/terraform`](https://github.com/sergiught/auth0-mock/tree/main/examples/terraform).
 
 ## Reset, seed and export
 
