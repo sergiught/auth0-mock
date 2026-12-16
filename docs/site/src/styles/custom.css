@@ -34,7 +34,8 @@
   --sl-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --sl-color-bg: var(--au-bg);
-  --sl-color-bg-nav: var(--au-panel);
+  --au-nav-solid: #12121c;
+  --sl-color-bg-nav: var(--au-nav-solid);
   --sl-color-bg-sidebar: transparent;
   --sl-color-text: var(--au-text);
   --sl-color-white: #ffffff;
@@ -63,7 +64,8 @@
   --au-accent-2: #0891b2;
   --au-ok: #15803d;
   --au-tab-on: rgba(109, 40, 217, 0.1);
-  --au-shadow: 0 0 30px rgba(60, 40, 120, 0.08);
+  --au-nav-solid: #ffffff;
+  --au-shadow: 0 4px 24px rgba(60, 40, 120, 0.08);
   --au-code-bg: rgba(24, 24, 40, 0.04);
   --au-grad: linear-gradient(90deg, #6d28d9, #0891b2);
 
@@ -99,10 +101,6 @@ body::before {
 
 @media (prefers-reduced-motion: reduce) {
   body::before { animation: none; }
-}
-
-body {
-  background: var(--au-bg);
 }
 
 .glass {
@@ -182,9 +180,13 @@ header.header {
   --sl-color-asides-text-accent: var(--au-accent);
 }
 
-/* Code blocks */
+/* Code blocks: frame look comes from expressiveCode styleOverrides in astro.config.mjs. */
 .expressive-code .frame pre {
   background: var(--au-code-bg);
+}
+.expressive-code .frame .header,
+.expressive-code .frame.has-title .header {
+  font-family: var(--sl-font-mono);
 }
 
 /* Pagination as glass cards */
@@ -203,7 +205,7 @@ header.header {
 /* Right table of contents */
 .right-sidebar-panel a {
   border-inline-start: 1px solid var(--au-panel-border);
-  padding-inline-start: 0.75rem;
+  padding-inline-start: calc(0.75rem + 1rem * var(--depth, 0));
   border-radius: 0;
 }
 

@@ -148,3 +148,18 @@ test('homepage sections and links', () => {
   }
   assert.ok(!/98\/98|conformance/i.test(html));
 });
+
+test('code blocks use aurora frame', () => {
+  const css = allBuiltCss();
+  assert.ok(css.includes('var(--au-code-bg)'), 'code background token');
+  assert.ok(/--ec-brdRad:\s*12px/.test(css), 'expressive code radius 12px');
+  assert.ok(/--ec-brdCol:\s*var\(--au-panel-border\)/.test(css), 'expressive code border token');
+});
+
+test('light shadow, TOC nesting and opaque mobile surfaces', () => {
+  const css = allBuiltCss();
+  assert.ok(css.includes('--au-shadow:0 4px 24px #3c287814'), 'light shadow');
+  assert.match(css, /\.right-sidebar-panel a\{[^}]*padding-inline-start:calc\(\.75rem \+ 1rem \* var\(--depth/);
+  assert.ok(css.includes('--sl-color-bg-nav:var(--au-nav-solid)'));
+  assert.match(css, /--au-nav-solid:#[0-9a-f]{6}/i);
+});
