@@ -88,3 +88,22 @@ test('tab hrefs carry the base path', () => {
   assert.equal(hrefs.length, 4);
   for (const h of hrefs) assert.ok(h.startsWith('/auth0-mock/'), h);
 });
+
+test('guides sidebar is grouped', () => {
+  const html = readDist('guides/stubbing/index.html');
+  const start = html.indexOf('id="starlight__sidebar"');
+  assert.ok(start >= 0, 'sidebar present');
+  const sidebar = html.slice(start, html.indexOf('</nav>', start));
+  const pos = (l) => sidebar.indexOf(`>${l}<`);
+  const mocking = pos('Mocking');
+  const tokens = Math.max(pos('Tokens &#38; login'), pos('Tokens &amp; login'));
+  const testing = pos('Testing');
+  const observing = pos('Observing');
+  assert.ok(mocking >= 0 && tokens >= 0 && testing >= 0 && observing >= 0, 'group labels present');
+  assert.ok(mocking < tokens && tokens < testing && testing < observing, 'labels in order');
+  const slugs = ['stubbing', 'stored-data', 'seed-file', 'common-recipes', 'tokens-and-claims', 'login-flows', 'browser-apps', 'https-tls', 'testcontainers-and-ci', 'parallel-tests', 'cypress', 'go-sdk', 'postman', 'web-ui', 'event-streams'];
+  for (const s of slugs) {
+    const href = `href="/auth0-mock/guides/${s}/"`;
+    assert.equal(sidebar.split(href).length - 1, 1, s);
+  }
+});
