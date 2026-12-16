@@ -214,3 +214,18 @@ header.header {
   border-inline-start: 2px solid;
   border-image: var(--au-grad) 1;
 }
+
+/* Header row (language label) on untitled, non-terminal code blocks. */
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal)::before {
+  content: attr(data-aurora-lang);
+  display: block;
+  padding: 0.5rem 1rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--au-muted);
+  background: var(--au-panel);
+  border-bottom: 1px solid var(--au-panel-border);
+}
+.expressive-code .frame[data-aurora-lang]:not(.has-title):not(.is-terminal) .copy {
+  inset-block-start: 0.25rem;
+}

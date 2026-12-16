@@ -163,3 +163,11 @@ test('light shadow, TOC nesting and opaque mobile surfaces', () => {
   assert.ok(css.includes('--sl-color-bg-nav:var(--au-nav-solid)'));
   assert.match(css, /--au-nav-solid:#[0-9a-f]{6}/i);
 });
+
+test('untitled code blocks carry a language header and dark theme uses cyan strings', () => {
+  const html = readDist('guides/event-streams/index.html');
+  assert.match(html, /<figure class="frame not-content" data-aurora-lang="go">/);
+  assert.ok(allBuiltCss().includes('content:attr(data-aurora-lang)'));
+  assert.ok(/--0:#67E8F9/i.test(html), 'dark cyan string colour');
+  assert.ok(/--0:#C4B5FF/i.test(html), 'dark violet keyword colour');
+});
