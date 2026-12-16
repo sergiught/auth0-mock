@@ -36,6 +36,8 @@
   --sl-color-bg: var(--au-bg);
   --au-nav-solid: #12121c;
   --sl-color-bg-nav: var(--au-nav-solid);
+  /* Starlight paints the mobile menu, mobile TOC and search dialog with this. */
+  --sl-color-black: var(--au-nav-solid);
   --sl-color-bg-sidebar: transparent;
   --sl-color-text: var(--au-text);
   --sl-color-white: #ffffff;

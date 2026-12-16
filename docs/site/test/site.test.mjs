@@ -216,3 +216,25 @@ test('installation page keeps the "Who is this for?" section', () => {
   assert.match(html, /Who is this for\?/);
   assert.match(html, /not for: production traffic, replacing your IdP/);
 });
+
+test('mobile menu and search dialog use the aurora solid surface', () => {
+  // Starlight paints the mobile menu, mobile TOC and search dialog with --sl-color-black.
+  assert.ok(allBuiltCss().includes('--sl-color-black:var(--au-nav-solid)'));
+});
+
+test('llms-full.txt homepage heading is plain text', () => {
+  const llms = readDist('llms-full.txt');
+  const heading = llms.split('\n').find((l) => l.startsWith('# '));
+  assert.equal(heading, '# Auth0, minus the tenant. A drop-in mock for tests & local dev.');
+});
+
+test('homepage hero keeps the gradient second line', () => {
+  const html = readDist('index.html');
+  assert.match(html, /<h1[^>]*>Auth0, minus the tenant\.<br><span class="au-g">A drop-in mock for tests &amp; local dev\.<\/span><\/h1>/);
+});
+
+test('copy button says so when copying fails', () => {
+  const dir = join(dist, '_astro');
+  const scripts = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(join(dir, f), 'utf8'));
+  assert.ok([readDist('index.html'), ...scripts].some((s) => s.includes('Copy failed')));
+});
