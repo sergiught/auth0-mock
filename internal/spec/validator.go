@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -45,7 +46,7 @@ func NewValidator(s *Spec) (*Validator, error) {
 // ValidateRequest checks an incoming request against the operation it routed
 // to. It returns nil on success or an error suitable for a 400 response body.
 func (v *Validator) ValidateRequest(r *http.Request, _ Operation) error {
-	route, pathParams, err := v.router.FindRoute(r)
+	route, pathParams, err := v.findRoute(r)
 	if err != nil {
 		return fmt.Errorf("route: %w", err)
 	}
@@ -59,6 +60,46 @@ func (v *Validator) ValidateRequest(r *http.Request, _ Operation) error {
 		},
 	}
 	return openapi3filter.ValidateRequest(r.Context(), input)
+}
+
+// encodedSlash matches an escaped slash, in either case.
+var encodedSlash = regexp.MustCompile(`(?i)%2f`)
+
+// FindRoute needs a workaround here: kin-openapi v0.154.0 changed
+// openapi3.Servers.MatchURL to clear URL.RawPath and match the decoded path,
+// so an encoded slash inside a segment (the Terraform provider looks an API up
+// as resource-servers/https:%2F%2Fapi.mock.example) became a real separator
+// and no longer matched /resource-servers/{id}. To keep the segment whole it
+// routes a copy of the request whose path holds a placeholder rune where each
+// %2F was, then maps the placeholder back in the returned path parameters. The
+// values come back in the escaped form kin-openapi has always produced (%2F
+// for the slash, as for every other escaped character); r is not modified.
+func (v *Validator) findRoute(r *http.Request) (*routers.Route, map[string]string, error) {
+	escaped := r.URL.EscapedPath()
+	if !encodedSlash.MatchString(escaped) {
+		return v.router.FindRoute(r)
+	}
+	// Any private-use rune absent from the request will do as the placeholder.
+	placeholder := '\ue000'
+	for strings.ContainsRune(escaped, placeholder) || strings.ContainsRune(r.URL.Path, placeholder) {
+		placeholder++
+	}
+	// EscapedPath always returns a valid encoding, so this cannot fail.
+	path, _ := url.PathUnescape(encodedSlash.ReplaceAllString(escaped, string(placeholder)))
+	u := *r.URL
+	u.Path, u.RawPath = path, ""
+	rc := *r
+	rc.URL = &u
+	route, params, err := v.router.FindRoute(&rc)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The router sees the placeholder in the form URL.String() escapes it to.
+	marker := (&url.URL{Path: string(placeholder)}).EscapedPath()
+	for k, val := range params {
+		params[k] = strings.ReplaceAll(val, marker, "%2F")
+	}
+	return route, params, nil
 }
 
 // Resolve finds the spec Operation that a (method, path) pair routes to. The

@@ -9,6 +9,9 @@ on:
       - '.github/workflows/terraform.yml'
       - 'api/auth0-management-api.openapi.json'
       - 'internal/mgmtstore/**'
+      - 'internal/spec/**'
+      - 'go.mod'
+      - 'go.sum'
       - 'examples/terraform/**'
 
 permissions:

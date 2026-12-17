@@ -509,3 +509,50 @@ func TestValidateRegistrationSkipping_Union(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+// kin-openapi v0.154.0 decodes %2F before matching, so a path segment that
+// carries an encoded slash (e.g. an API identifier URL) stopped routing.
+// These tests pin the behaviour the validator restores.
+func TestValidator_FindRoute_EncodedSlash(t *testing.T) {
+	s, err := Load([]byte(minSpec))
+	require.NoError(t, err)
+	v, err := NewValidator(s)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		target string
+		wantID string
+	}{
+		{"colon literal", "/api/v2/widgets/https:%2F%2Fapi.mock.example", "https:%2F%2Fapi.mock.example"},
+		{"colon encoded", "/api/v2/widgets/https%3A%2F%2Fapi.mock.example", "https:%2F%2Fapi.mock.example"},
+		{"lowercase", "/api/v2/widgets/https:%2f%2fapi.mock.example", "https:%2F%2Fapi.mock.example"},
+		{"literal percent kept", "/api/v2/widgets/100%25%2Fx", "100%25%2Fx"},
+		{"placeholder rune in request kept", "/api/v2/widgets/%EE%80%80%2Fx", "%EE%80%80%2Fx"},
+		{"no encoded slash", "/api/v2/widgets/auth0%7C1", "auth0%7C1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", tc.target, nil)
+			origPath, origRaw := r.URL.Path, r.URL.RawPath
+
+			route, params, err := v.findRoute(r)
+			require.NoError(t, err)
+			assert.Equal(t, "/widgets/{id}", route.Path)
+			assert.Equal(t, tc.wantID, params["id"])
+			require.NoError(t, v.ValidateRequest(r, Operation{}))
+
+			// The caller's request is untouched.
+			assert.Equal(t, origPath, r.URL.Path)
+			assert.Equal(t, origRaw, r.URL.RawPath)
+		})
+	}
+
+	// A real extra segment still does not match.
+	for _, target := range []string{"/api/v2/widgets/a/b", "/api/v2/widgets/a%2Fb/c"} {
+		r := httptest.NewRequest("GET", target, nil)
+		err := v.ValidateRequest(r, Operation{})
+		require.Error(t, err, target)
+		assert.Contains(t, err.Error(), "route: no matching operation was found")
+	}
+}
