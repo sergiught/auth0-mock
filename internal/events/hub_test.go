@@ -193,9 +193,6 @@ func TestHub_Handler_FilterlessSubscriberSeesAllEvents(t *testing.T) {
 	r, cancel := subscribe(t, srv, "")
 	defer cancel()
 
-	// Give the subscription a moment to register before publishing.
-	time.Sleep(50 * time.Millisecond)
-
 	require.NoError(t, h.Publish(events.Event{
 		Type:    "user.created",
 		ID:      "evt-1",
@@ -221,7 +218,6 @@ func TestHub_Handler_TypelessEventBroadcastsToFilterlessSubscriber(t *testing.T)
 
 	r, cancel := subscribe(t, srv, "")
 	defer cancel()
-	time.Sleep(50 * time.Millisecond)
 
 	require.NoError(t, h.Publish(events.Event{
 		ID:      "evt-typeless",
@@ -248,7 +244,6 @@ func TestHub_Handler_ErrorFrameReachesFilteredSubscriberAndCloses(t *testing.T) 
 	// still receives the error control frame.
 	r, cancel := subscribe(t, srv, "?event_type=user.created")
 	defer cancel()
-	time.Sleep(50 * time.Millisecond)
 
 	require.NoError(t, h.Publish(events.Event{
 		Type:    "error",
@@ -304,7 +299,6 @@ func TestHub_Handler_OffsetOnlyReachesFilteredSubscriber(t *testing.T) {
 	// type, yet must still receive it.
 	r, cancel := subscribe(t, srv, "?event_type=user.created")
 	t.Cleanup(cancel)
-	time.Sleep(50 * time.Millisecond)
 
 	require.NoError(t, h.Publish(events.Event{
 		Type:    "offset-only",
@@ -356,7 +350,6 @@ func TestHub_Handler_EventTypeFilterSelectsMatchingOnly(t *testing.T) {
 
 	r, cancel := subscribe(t, srv, "?event_type=user.created")
 	defer cancel()
-	time.Sleep(50 * time.Millisecond)
 
 	// Publish two events; only user.created should reach the
 	// filtered subscriber.
@@ -552,7 +545,6 @@ func TestHub_Handler_FromTimestampWithEmptyBufferReplaysNothing(t *testing.T) {
 	r, cancel := subscribe(t, srv, "?from_timestamp="+old)
 	defer cancel()
 
-	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, h.Publish(events.Event{
 		Type: "x.y", ID: "live-1",
 		Payload: json.RawMessage(`{"type":"x.y","id":"live-1"}`),
@@ -1026,7 +1018,6 @@ func TestHub_Reset_RebuildsHub(t *testing.T) {
 
 	// Open a subscriber, prove it works.
 	r1, cancel1 := subscribe(t, srv, "")
-	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, h.Publish(events.Event{
 		Type: "x.y", ID: "before-reset",
 		Payload: json.RawMessage(`{"type":"x.y","id":"before-reset"}`),
@@ -1040,7 +1031,6 @@ func TestHub_Reset_RebuildsHub(t *testing.T) {
 
 	r2, cancel2 := subscribe(t, srv, "")
 	defer cancel2()
-	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, h.Publish(events.Event{
 		Type: "x.y", ID: "after-reset",
 		Payload: json.RawMessage(`{"type":"x.y","id":"after-reset"}`),
@@ -1062,7 +1052,6 @@ func TestHub_Reset_DoesNotLeakErrorTextToWire(t *testing.T) {
 
 	r, cancel := subscribe(t, srv, "")
 	defer cancel()
-	time.Sleep(50 * time.Millisecond)
 
 	// Drain ANY buffered content from the connection up to this point.
 	doneInit := make(chan struct{})
@@ -1143,7 +1132,6 @@ func TestHub_Handler_FromTimestampUnencodedPlus_Accepted(t *testing.T) {
 
 	r, cancel := subscribe(t, srv, "?from_timestamp="+rawTS)
 	defer cancel()
-	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, h.Publish(events.Event{
 		Type: "x.y", ID: "after",
 		Payload: json.RawMessage(`{"type":"x.y","id":"after"}`),
@@ -1377,11 +1365,6 @@ func TestHub_Expire_LeavesConnectedSubscribersStreaming(t *testing.T) {
 
 	r, cancel := subscribe(t, srv, "")
 	defer cancel()
-	// Give the subscription a moment to register with Joe: subscribe()
-	// returns once the :connected frame lands, which the handler writes
-	// before it delegates to the server.
-	time.Sleep(50 * time.Millisecond)
-
 	publishSeq(t, h, "evt-1")
 	assert.Contains(t, readOneEvent(t, r, 2*time.Second), "id: evt-1")
 
@@ -1407,7 +1390,6 @@ func TestHub_Expire_FromTimestampJoinsLive(t *testing.T) {
 
 	r, cancel := subscribe(t, srv, "?from_timestamp=2020-01-01T00:00:00Z")
 	defer cancel()
-	time.Sleep(50 * time.Millisecond) // Let the subscription register; see above.
 
 	publishSeq(t, h, "evt-3")
 	assert.Contains(t, readOneEvent(t, r, 2*time.Second), "id: evt-3")
@@ -1615,4 +1597,28 @@ func TestHub_Expire_BeforeThenFromTimestampResumesSurvivingWindow(t *testing.T) 
 	// the buffer predates the requested instant.
 	assert.Contains(t, readOneEvent(t, r, 2*time.Second), "id: evt-2")
 	assert.Contains(t, readOneEvent(t, r, 2*time.Second), "id: evt-3")
+}
+
+// The :connected frame is the readiness signal: once a client has read
+// it, the subscriber must already be registered, so an event published
+// immediately afterwards is delivered, not lost in the gap between the
+// frame and registration.
+func TestHub_Handler_ConnectedMeansRegistered(t *testing.T) {
+	for name, buffer := range map[string]int{"buffered": 10, "unbuffered": 0} {
+		t.Run(name, func(t *testing.T) {
+			h, err := events.NewHub(buffer, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = h.Shutdown(context.Background()) })
+			srv := httptest.NewServer(h.Handler())
+			t.Cleanup(srv.Close)
+
+			for i := range 200 {
+				id := fmt.Sprintf("evt-%d", i)
+				r, cancel := subscribe(t, srv, "")
+				publishSeq(t, h, id)
+				assert.Contains(t, readOneEvent(t, r, 2*time.Second), "id: "+id)
+				cancel()
+			}
+		})
+	}
 }

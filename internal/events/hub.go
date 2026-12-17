@@ -229,17 +229,23 @@ func buildConnectFrame(reconnectHint time.Duration) []byte {
 // can observe the Hub).
 func (h *Hub) build() error {
 	joe := &sse.Joe{}
+	var inner sse.Replayer
 	if h.bufferSize > 0 {
 		rr, err := newRecordingReplayer(h.bufferSize, h.now)
 		if err != nil {
 			return err
 		}
-		joe.Replayer = rr
+		inner = rr
 		h.replayer = rr
 	} else {
 		h.replayer = nil
 	}
-	srv := &sse.Server{Provider: joe}
+	// Always install the wrapper: it is what sends :connected at
+	// registration time, with or without a replay buffer.
+	// Inner stays a nil interface, not a nil *recordingReplayer, when
+	// there is no buffer.
+	joe.Replayer = readyReplayer{inner: inner}
+	srv := &sse.Server{Provider: readyProvider{Joe: joe}}
 	srv.OnSession = h.onSession
 	h.server = srv
 	return nil
