@@ -64,3 +64,15 @@ func TestOpenAPIYAMLRoundTripsToJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(jsonBytes), `"/healthz"`)
 }
+
+func TestOpenAPIYAMLServesContentType(t *testing.T) {
+	h := newOpenAPIRouter(t)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/yaml", rec.Header().Get("Content-Type"))
+	var doc map[string]any
+	require.NoError(t, yaml.Unmarshal(rec.Body.Bytes(), &doc))
+	assert.Contains(t, doc, "paths")
+}
