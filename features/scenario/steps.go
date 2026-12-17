@@ -897,6 +897,9 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 // On 2xx the open response is stashed in c.SSEResp so the matching
 // "delivers" step reads frames from there — separate from c.LastResp,
 // which subsequent push / assert steps overwrite.
+// On 2xx it also waits for the ":connected" frame (sent only once the
+// server has registered the subscriber), so events pushed by later
+// steps cannot be lost. c.SSEReader owns the body from then on.
 // On non-2xx the response is drained into LastResp / LastBody for
 // "I receive a N response" + "the response body contains" assertions.
 func subscribeEvents(c *Context, query, header string, bearer, expect2xx bool) error {
@@ -919,6 +922,11 @@ func subscribeEvents(c *Context, query, header string, bearer, expect2xx bool) e
 	}
 	if resp.StatusCode/100 == 2 {
 		c.SSEResp = resp
+		c.SSEReader = bufio.NewReader(resp.Body)
+		if err := awaitConnected(c.SSEReader, resp.Body, 5*time.Second); err != nil {
+			_ = resp.Body.Close()
+			return err
+		}
 		return nil
 	}
 	c.LastResp = resp
@@ -928,6 +936,43 @@ func subscribeEvents(c *Context, query, header string, bearer, expect2xx bool) e
 		return fmt.Errorf("subscribe: status %d body %s", resp.StatusCode, string(c.LastBody))
 	}
 	return nil
+}
+
+// awaitConnected reads r until it has consumed the ":connected" frame
+// (the ":connected" line through the blank line that ends the frame).
+// The reads run in a goroutine so a silent server cannot block past
+// timeout; on timeout the body is closed, which unblocks the goroutine.
+func awaitConnected(r *bufio.Reader, body io.Closer, timeout time.Duration) error {
+	res := make(chan error, 1)
+	go func() {
+		seen := false
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				res <- fmt.Errorf("subscribe: read :connected frame: %w", err)
+				return
+			}
+			line = strings.TrimRight(line, "\r\n")
+			switch {
+			case line == ":connected":
+				seen = true
+			case line == "" && seen:
+				res <- nil
+				return
+			}
+		}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-res:
+		return err
+	case <-timer.C:
+		_ = body.Close()
+		err := <-res // Wait for the reader goroutine to exit.
+		_ = err
+		return fmt.Errorf("subscribe: no :connected frame within %s", timeout)
+	}
 }
 
 // expireEvents POSTs /admin0/events/expire, optionally scoped to a
@@ -981,7 +1026,7 @@ func pushEvent(c *Context, body string, expect202 bool) error {
 // entry and stopped".
 func streamDeliversIDs(c *Context, wantIDs []string, within time.Duration) error {
 	deadline := time.After(within)
-	r := bufio.NewReader(c.SSEResp.Body)
+	r := c.SSEReader
 	defer func() { _ = c.SSEResp.Body.Close() }()
 	// Closed on return so the reader cannot park forever on a send
 	// nobody will receive: closing the body wakes a reader blocked
@@ -1031,7 +1076,7 @@ func streamDeliversID(c *Context, wantID string, within time.Duration) error {
 
 func streamDeliversNothing(c *Context, within time.Duration) error {
 	deadline := time.After(within)
-	r := bufio.NewReader(c.SSEResp.Body)
+	r := c.SSEReader
 	defer func() { _ = c.SSEResp.Body.Close() }()
 	// Same reason as streamDeliversIDs: closing the body wakes a reader
 	// inside ReadString, but not one parked on a send nobody receives.

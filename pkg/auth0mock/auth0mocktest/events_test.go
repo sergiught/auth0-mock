@@ -31,7 +31,7 @@ func fakeSSEServer(t *testing.T, body string, statusCode int, contentType string
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
-		_, _ = w.Write([]byte(body))
+		_, _ = w.Write([]byte(":connected\n\n" + body))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -86,6 +86,25 @@ func TestNextEvent_TimeoutFatals(t *testing.T) {
 	assert.True(t, ft.fatalCalled.Load(), "NextEvent must fatal on timeout")
 }
 
+func TestSubscribeEvents_NoConnectedFrame_Fatals(t *testing.T) {
+	// A 200 event-stream that never sends ":connected" must fatal
+	// rather than hand back a stream that may not be registered.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	c, _ := auth0mock.NewClient(srv.URL)
+
+	ft := &fakeT{}
+	start := time.Now()
+	auth0mocktest.SubscribeEvents(ft, c, "bearer", "")
+	assert.True(t, ft.fatalCalled.Load(), "missing :connected must fatal")
+	assert.GreaterOrEqual(t, time.Since(start), 4*time.Second)
+}
+
 func TestSubscribeEvents_NonOKStatus_Fatals(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -112,7 +131,7 @@ func TestSubscribeEvents_QueryStringForwarded(t *testing.T) {
 		gotQuery = r.URL.RawQuery
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("id: e\nevent: t\ndata: d\n\n"))
+		_, _ = w.Write([]byte(":connected\n\nid: e\nevent: t\ndata: d\n\n"))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
