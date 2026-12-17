@@ -528,6 +528,7 @@ func TestValidator_FindRoute_EncodedSlash(t *testing.T) {
 		{"colon encoded", "/api/v2/widgets/https%3A%2F%2Fapi.mock.example", "https:%2F%2Fapi.mock.example"},
 		{"lowercase", "/api/v2/widgets/https:%2f%2fapi.mock.example", "https:%2F%2Fapi.mock.example"},
 		{"literal percent kept", "/api/v2/widgets/100%25%2Fx", "100%25%2Fx"},
+		{"placeholder rune in request kept", "/api/v2/widgets/%EE%80%80%2Fx", "%EE%80%80%2Fx"},
 		{"no encoded slash", "/api/v2/widgets/auth0%7C1", "auth0%7C1"},
 	}
 	for _, tc := range tests {

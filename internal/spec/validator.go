@@ -84,10 +84,8 @@ func (v *Validator) findRoute(r *http.Request) (*routers.Route, map[string]strin
 	for strings.ContainsRune(escaped, placeholder) || strings.ContainsRune(r.URL.Path, placeholder) {
 		placeholder++
 	}
-	path, err := url.PathUnescape(encodedSlash.ReplaceAllString(escaped, string(placeholder)))
-	if err != nil {
-		return nil, nil, fmt.Errorf("unescape path: %w", err)
-	}
+	// EscapedPath always returns a valid encoding, so this cannot fail.
+	path, _ := url.PathUnescape(encodedSlash.ReplaceAllString(escaped, string(placeholder)))
 	u := *r.URL
 	u.Path, u.RawPath = path, ""
 	rc := *r
