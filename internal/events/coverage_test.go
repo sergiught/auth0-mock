@@ -1,6 +1,9 @@
 package events
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -8,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tmaxmax/go-sse"
 )
 
 type deadlineWriter struct {
@@ -55,4 +59,34 @@ func TestDrainableWriter_UnwrapReachesUnderlyingWriter(t *testing.T) {
 	want := time.Unix(1700000002, 0)
 	require.NoError(t, http.NewResponseController(d).SetWriteDeadline(want))
 	assert.Equal(t, want, dw.deadline)
+}
+
+func TestFlattenShutdownErr(t *testing.T) {
+	other := errors.New("boom")
+	assert.NoError(t, flattenShutdownErr(nil))
+	assert.NoError(t, flattenShutdownErr(context.Canceled))
+	assert.NoError(t, flattenShutdownErr(fmt.Errorf("wrapped: %w", context.Canceled)))
+	assert.NoError(t, flattenShutdownErr(sse.ErrProviderClosed))
+	assert.NoError(t, flattenShutdownErr(fmt.Errorf("wrapped: %w", sse.ErrProviderClosed)))
+	assert.Same(t, other, flattenShutdownErr(other))
+}
+
+func TestHub_Reset_AfterShutdownIsNoop(t *testing.T) {
+	h, err := NewHub(10, nil)
+	require.NoError(t, err)
+	require.NoError(t, h.Shutdown(context.Background()))
+	assert.NoError(t, h.Reset(context.Background()))
+}
+
+func TestNewRingIndex_FloorsCapacityAtOne(t *testing.T) {
+	for _, capacity := range []int{0, -4} {
+		idx := newRingIndex(capacity)
+		base := time.Unix(1700000000, 0)
+		assert.NotPanics(t, func() {
+			idx.put("a", base, nil, nil)
+			idx.put("b", base.Add(time.Second), nil, nil)
+		})
+		assert.Equal(t, -1, idx.firstIndex("a"), "oldest evicted at capacity 1")
+		assert.Equal(t, 0, idx.firstIndex("b"))
+	}
 }
