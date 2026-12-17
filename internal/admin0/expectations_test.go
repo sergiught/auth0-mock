@@ -355,3 +355,12 @@ func TestPostExpectation_AcceptsOverride(t *testing.T) {
 	m := store.FindOverride("GET", "/api/v2/widgets/abc", "/api/v2/widgets/{id}", matches.MatchableRequest{})
 	require.NotNil(t, m)
 }
+
+func TestPostExpectation_RejectsMalformedJSON(t *testing.T) {
+	r, store := newExpectationsRouter(t)
+	rec := do(t, r, http.MethodPost, "/admin0/expectations", `{"method":`)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "decode body: ")
+	assert.Contains(t, rec.Body.String(), "invalid_body")
+	assert.Empty(t, store.List())
+}

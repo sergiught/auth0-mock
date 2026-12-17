@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/tlscert"
 	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
@@ -89,5 +92,74 @@ func TestStdServer_RegisterOnShutdownEndsOpenStream(t *testing.T) {
 	begin := time.Now()
 	require.NoError(t, srv.Shutdown(ctx))
 	assert.Less(t, time.Since(begin), time.Second)
+	assert.True(t, srv.IsExpectedStopErr(<-serveErr))
+}
+
+func TestOrchestrator_StartReturnsListenError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	srv := NewHTTP(ln.Addr().String(), http.NotFoundHandler(), Timeouts{})
+	err = NewOrchestrator(srv).Start(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address already in use")
+}
+
+// blockingServer serves until Shutdown is called, and Shutdown itself waits
+// for its context, so only the orchestrator's shutdown timeout ends it.
+type blockingServer struct{ released chan struct{} }
+
+func (s *blockingServer) ListenAndServe() error { <-s.released; return http.ErrServerClosed }
+func (s *blockingServer) Shutdown(ctx context.Context) error {
+	defer close(s.released)
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (s *blockingServer) IsExpectedStopErr(err error) bool {
+	return errors.Is(err, http.ErrServerClosed)
+}
+func (s *blockingServer) RegisterOnShutdown(func()) {}
+
+func TestOrchestrator_WithShutdownTimeout(t *testing.T) {
+	srv := &blockingServer{released: make(chan struct{})}
+	orc := NewOrchestrator(srv).WithShutdownTimeout(20 * time.Millisecond)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := orc.Start(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestNewHTTPS_ServesTLS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+	require.NoError(t, ln.Close())
+
+	tlsCfg, err := tlscert.Load(tlscert.Config{Hostnames: []string{"127.0.0.1"}})
+	require.NoError(t, err)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	srv := NewHTTPS(addr, handler, tlsCfg, Timeouts{ReadHeader: time.Second, Write: 5 * time.Second, Idle: 30 * time.Second})
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+
+	client := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}, //nolint:gosec // self-signed cert from tlscert
+	}}
+	t.Cleanup(client.CloseIdleConnections)
+	require.Eventually(t, func() bool {
+		resp, err := client.Get("https://" + addr + "/") //nolint:noctx // bounded by Eventually
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusTeapot
+	}, 2*time.Second, 20*time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, srv.Shutdown(ctx))
 	assert.True(t, srv.IsExpectedStopErr(<-serveErr))
 }

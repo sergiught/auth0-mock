@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -749,4 +750,75 @@ func TestLateDeleteCallbackKeepsRecreatedUsersProfile(t *testing.T) {
 	assert.Equal(t, "auth0|x", info["sub"])
 	assert.Contains(t, info, "name", "full profile, not only sub")
 	assert.Contains(t, info, "email")
+}
+
+func TestProbesAndJWKSEndpoints(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouter(t, 0, "")
+
+	for path, want := range map[string]string{
+		"/healthz": `{"status":"ok"}`,
+		"/readyz":  `{"status":"ready"}`,
+	} {
+		rec := nsDo(t, h, http.MethodGet, path, "", "")
+		assert.Equal(t, http.StatusOK, rec.Code, path)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"), path)
+		assert.Equal(t, want, rec.Body.String(), path)
+	}
+
+	rec := nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	var set struct {
+		Keys []map[string]any `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &set))
+	require.Len(t, set.Keys, 1)
+	assert.Equal(t, "RSA", set.Keys[0]["kty"])
+}
+
+func TestReadyzReportsNotReadyWithoutKeys(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) { d.Keys = nil })
+	rec := nsDo(t, h, http.MethodGet, "/readyz", "", "")
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, `{"status":"not_ready","reason":"jwks key not initialised"}`, rec.Body.String())
+}
+
+func TestNamespaces_RequireSigningKeys(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 5, "", func(d *router.Deps) { d.Keys = nil })
+	rec := nsDo(t, h, http.MethodGet, "/api/v2/users", "a", "")
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), "namespaces require signing keys")
+	assert.Contains(t, rec.Body.String(), "namespace_build_failed")
+}
+
+// failingWriter is a ResponseWriter whose body writes always fail, like a
+// client that hung up mid-response.
+type failingWriter struct {
+	header http.Header
+	code   int
+}
+
+func (w *failingWriter) Header() http.Header       { return w.header }
+func (w *failingWriter) WriteHeader(code int)      { w.code = code }
+func (w *failingWriter) Write([]byte) (int, error) { return 0, errors.New("client gone") }
+
+func TestProbesLogFailedWrites(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/healthz", "/readyz", "/.well-known/jwks.json"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			h := newNamespaceRouterWith(t, 0, "", func(d *router.Deps) {
+				d.Log = zerolog.New(&logs).Level(zerolog.DebugLevel)
+			})
+			logs.Reset()
+			w := &failingWriter{header: http.Header{}}
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			assert.Contains(t, logs.String(), "write failed (client likely gone)")
+			assert.Contains(t, logs.String(), "client gone")
+		})
+	}
 }

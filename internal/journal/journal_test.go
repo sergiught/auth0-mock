@@ -111,3 +111,10 @@ func TestJournal_Size(t *testing.T) {
 	assert.Equal(t, 7, New(7).Size())
 	assert.Equal(t, 0, New(0).Size())
 }
+
+func TestNew_NegativeSizeDisablesRecording(t *testing.T) {
+	j := New(-3)
+	assert.Equal(t, 0, j.Size())
+	j.add(entry("1", "GET", "/x", "op", OutcomeStored))
+	assert.Empty(t, j.List(Filter{}))
+}

@@ -1,6 +1,7 @@
 package bearer
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -193,4 +194,12 @@ func TestMiddlewareAutoIssuer(t *testing.T) {
 			assert.Contains(t, w.Body.String(), "invalid_bearer")
 		}
 	}
+}
+
+func TestClaimsFromContext_AbsentAndPresent(t *testing.T) {
+	assert.Nil(t, ClaimsFromContext(context.Background()))
+
+	want := &jwks.Claims{Subject: "u1"}
+	ctx := context.WithValue(context.Background(), claimsKey{}, want)
+	assert.Same(t, want, ClaimsFromContext(ctx))
 }

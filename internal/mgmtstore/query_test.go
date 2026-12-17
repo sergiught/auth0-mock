@@ -138,6 +138,8 @@ func TestParseUnsupported(t *testing.T) {
 		{`email:a* || name:x`, "symbolic operator (&&, ||, !)"},
 		{`!blocked:true`, "symbolic operator (&&, ||, !)"},
 		{`+email:jo*`, "required operator (+)"},
+		{`jo*hn`, "wildcard in a bare term"},
+		{`name:jo*hn`, "wildcard inside a term"},
 		{`email:jo\@x.co`, "escape character (\\)"},
 		{`a AND`, "empty expression"},
 		{`AND a`, "operator without operand"},

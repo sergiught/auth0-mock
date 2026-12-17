@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -270,5 +271,229 @@ func TestBundleAppliesTagGroupsForSidebar(t *testing.T) {
 	for tag := range grouped {
 		_, isUsed := used[tag]
 		assert.Truef(t, isUsed, "x-tagGroups references tag %q that no operation uses", tag)
+	}
+}
+
+func TestRunWritesMergedSpec(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "merged.json")
+
+	require.NoError(t, run(out, "http://example.test:9999"))
+
+	body, err := os.ReadFile(out)
+	require.NoError(t, err)
+	var doc struct {
+		Servers []struct {
+			URL string `json:"url"`
+		} `json:"servers"`
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	require.NoError(t, json.Unmarshal(body, &doc))
+	require.NotEmpty(t, doc.Servers)
+	assert.Equal(t, "http://example.test:9999", doc.Servers[0].URL)
+	assert.Contains(t, doc.Paths, "/oauth/token")
+	assert.Equal(t, byte('\n'), body[len(body)-1], "output ends with a newline")
+}
+
+func TestRunReportsWriteError(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "no-such-dir", "merged.json")
+
+	err := run(out, "http://localhost:8080")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "write "+out)
+}
+
+func TestRunStripBlanksProseAcrossComponents(t *testing.T) {
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "raw.json")
+	out := filepath.Join(dir, "out.json")
+	require.NoError(t, os.WriteFile(raw, []byte(`{
+  "openapi": "3.1.0",
+  "info": {"title": "Auth0 Management API", "version": "2.0", "description": "PROSE-info",
+           "termsOfService": "https://example.test/tos", "contact": {"name": "PROSE-contact"},
+           "license": {"name": "PROSE-license"}},
+  "servers": [{"url": "https://{tenant}/api/v2", "description": "PROSE-server",
+               "variables": {"tenant": {"default": "x", "description": "PROSE-var"}}}],
+  "paths": {},
+  "components": {
+    "securitySchemes": {"oauth": {"type": "oauth2", "description": "PROSE-scheme",
+      "flows": {"clientCredentials": {"tokenUrl": "https://example.test/t", "scopes": {}}}}},
+    "parameters": {"P": {"name": "p", "in": "query", "description": "PROSE-param", "schema": {"type": "string", "description": "PROSE-pschema"}}},
+    "headers": {"H": {"description": "PROSE-header", "schema": {"type": "string", "description": "PROSE-hschema"}}},
+    "requestBodies": {"B": {"description": "PROSE-body", "content": {"application/json": {"schema": {"type": "object", "description": "PROSE-bschema"}}}}},
+    "responses": {"R": {"description": "PROSE-response",
+      "headers": {"X-Rate": {"description": "PROSE-rhdr", "schema": {"type": "integer", "description": "PROSE-rhschema"}}},
+      "content": {"application/json": {"schema": {"type": "object", "description": "PROSE-rschema"}}}}}
+  }
+}`), 0o600))
+
+	require.NoError(t, runStrip(raw, out))
+
+	body, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "PROSE-", "every authored description must be gone")
+	assert.Contains(t, string(body), "https://{tenant}/api/v2", "server URL is structural and kept")
+	assert.Contains(t, string(body), "X-Rate", "structure survives")
+}
+
+func TestStripResponseRefBlanksButKeepsDescriptionField(t *testing.T) {
+	stripResponseRef(nil) // Must not panic.
+
+	desc := "prose"
+	ref := &openapi3.ResponseRef{
+		Extensions: map[string]any{"x-a": 1},
+		Value: &openapi3.Response{
+			Description: &desc,
+			Extensions:  map[string]any{"x-b": 1},
+			Headers: openapi3.Headers{
+				"nil":     nil,
+				"novalue": &openapi3.HeaderRef{},
+				"full": &openapi3.HeaderRef{
+					Extensions: map[string]any{"x-c": 1},
+					Value: &openapi3.Header{Parameter: openapi3.Parameter{
+						Description: "prose",
+						Extensions:  map[string]any{"x-d": 1},
+					}},
+				},
+			},
+		},
+	}
+	stripResponseRef(ref)
+
+	assert.Empty(t, ref.Extensions)
+	assert.Empty(t, ref.Value.Extensions)
+	require.NotNil(t, ref.Value.Description, "Response.description is required, so it is blanked, not dropped")
+	assert.Equal(t, "", *ref.Value.Description)
+	full := ref.Value.Headers["full"]
+	assert.Empty(t, full.Extensions)
+	assert.Empty(t, full.Value.Description)
+	assert.Empty(t, full.Value.Extensions)
+
+	// A ref with no resolved value only loses its extensions.
+	bare := &openapi3.ResponseRef{Extensions: map[string]any{"x": 1}}
+	stripResponseRef(bare)
+	assert.Empty(t, bare.Extensions)
+}
+
+func TestMergeConflictsAndMismatches(t *testing.T) {
+	scheme := func(typ, sch, format string) *openapi3.SecuritySchemeRef {
+		return &openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: typ, Scheme: sch, BearerFormat: format}}
+	}
+	schemaDoc := func(names ...string) *openapi3.T {
+		d := &openapi3.T{Components: &openapi3.Components{Schemas: openapi3.Schemas{}}}
+		for _, n := range names {
+			d.Components.Schemas[n] = &openapi3.SchemaRef{Value: &openapi3.Schema{}}
+		}
+		return d
+	}
+	secDoc := func(name string, ref *openapi3.SecuritySchemeRef) *openapi3.T {
+		return &openapi3.T{Components: &openapi3.Components{SecuritySchemes: openapi3.SecuritySchemes{name: ref}}}
+	}
+
+	t.Run("duplicate schema", func(t *testing.T) {
+		err := mergeSchemas(schemaDoc("User"), schemaDoc("User"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `schema "User"`)
+	})
+	t.Run("schemas initialise a bare base", func(t *testing.T) {
+		base := &openapi3.T{}
+		require.NoError(t, mergeSchemas(base, schemaDoc("User")))
+		assert.Contains(t, base.Components.Schemas, "User")
+	})
+	t.Run("schemas with a nil base map", func(t *testing.T) {
+		base := &openapi3.T{Components: &openapi3.Components{}}
+		require.NoError(t, mergeSchemas(base, schemaDoc("User")))
+		assert.Contains(t, base.Components.Schemas, "User")
+	})
+	t.Run("fragment without schemas is a no-op", func(t *testing.T) {
+		base := schemaDoc("A")
+		require.NoError(t, mergeSchemas(base, &openapi3.T{}))
+		assert.Len(t, base.Components.Schemas, 1)
+	})
+	t.Run("different security scheme shape conflicts", func(t *testing.T) {
+		err := mergeSecuritySchemes(secDoc("bearerAuth", scheme("http", "bearer", "JWT")),
+			secDoc("bearerAuth", scheme("apiKey", "", "")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `security scheme "bearerAuth"`)
+	})
+	t.Run("equivalent security scheme is skipped", func(t *testing.T) {
+		base := secDoc("bearerAuth", scheme("http", "bearer", "jwt"))
+		require.NoError(t, mergeSecuritySchemes(base, secDoc("bearerAuth", scheme("HTTP", "Bearer", "JWT"))))
+		assert.Len(t, base.Components.SecuritySchemes, 1)
+		assert.Equal(t, "jwt", base.Components.SecuritySchemes["bearerAuth"].Value.BearerFormat, "the base value is not overwritten")
+		assert.Equal(t, "http", base.Components.SecuritySchemes["bearerAuth"].Value.Type)
+	})
+	t.Run("security schemes initialise a bare base", func(t *testing.T) {
+		base := &openapi3.T{}
+		require.NoError(t, mergeSecuritySchemes(base, secDoc("a", scheme("http", "bearer", ""))))
+		assert.Contains(t, base.Components.SecuritySchemes, "a")
+	})
+	t.Run("security schemes with a nil base map", func(t *testing.T) {
+		base := &openapi3.T{Components: &openapi3.Components{}}
+		require.NoError(t, mergeSecuritySchemes(base, secDoc("a", scheme("http", "bearer", ""))))
+		assert.Contains(t, base.Components.SecuritySchemes, "a")
+	})
+	t.Run("fragment without security schemes is a no-op", func(t *testing.T) {
+		require.NoError(t, mergeSecuritySchemes(&openapi3.T{}, &openapi3.T{}))
+	})
+
+	t.Run("mergeFragment propagates each conflict", func(t *testing.T) {
+		pathDoc := func() *openapi3.T {
+			p := openapi3.NewPaths()
+			p.Set("/x", &openapi3.PathItem{Get: &openapi3.Operation{}})
+			return &openapi3.T{Paths: p}
+		}
+		withTag := func() *openapi3.T { return &openapi3.T{Tags: openapi3.Tags{{Name: "t"}}} }
+
+		tests := []struct {
+			name       string
+			base, frag *openapi3.T
+			wantErr    string
+		}{
+			{"path", pathDoc(), pathDoc(), "GET /x"},
+			{"schema", schemaDoc("S"), schemaDoc("S"), `schema "S"`},
+			{"security scheme",
+				secDoc("s", scheme("http", "bearer", "")), secDoc("s", scheme("apiKey", "", "")), `security scheme "s"`},
+			{"tag", withTag(), withTag(), `tag "t"`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if tt.base.Paths == nil {
+					tt.base.Paths = openapi3.NewPaths()
+				}
+				err := mergeFragment(tt.base, tt.frag)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+			})
+		}
+	})
+}
+
+func TestSecuritySchemesEqual(t *testing.T) {
+	ref := func(typ string) *openapi3.SecuritySchemeRef {
+		return &openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: typ}}
+	}
+	tests := []struct {
+		name string
+		a, b *openapi3.SecuritySchemeRef
+		want bool
+	}{
+		{"both nil", nil, nil, true},
+		{"one nil", ref("http"), nil, false},
+		{"both nil values", &openapi3.SecuritySchemeRef{}, &openapi3.SecuritySchemeRef{}, true},
+		{"one nil value", ref("http"), &openapi3.SecuritySchemeRef{}, false},
+		{"type differs", ref("http"), ref("apiKey"), false},
+		{"case-insensitive match", ref("http"), ref("HTTP"), true},
+		{"scheme differs",
+			&openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: "http", Scheme: "bearer"}},
+			&openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: "http", Scheme: "basic"}}, false},
+		{"bearer format differs",
+			&openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: "http", BearerFormat: "JWT"}},
+			&openapi3.SecuritySchemeRef{Value: &openapi3.SecurityScheme{Type: "http", BearerFormat: "opaque"}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, securitySchemesEqual(tt.a, tt.b))
+		})
 	}
 }

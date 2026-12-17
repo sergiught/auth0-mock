@@ -334,3 +334,46 @@ func TestMark_AlsoWritesTrafficOutcome(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.Equal(t, "stored", es[0].Outcome)
 }
+
+func TestRecorder_CommitsOnceOnFirstWriteAndPassesThrough(t *testing.T) {
+	rec := httptest.NewRecorder()
+	var statuses []int
+	r := &recorder{ResponseWriter: rec, commit: func(s int) { statuses = append(statuses, s) }}
+
+	n, err := r.Write([]byte("body"))
+	require.NoError(t, err)
+	assert.Equal(t, 4, n)
+	_, err = r.Write([]byte("more"))
+	require.NoError(t, err)
+	r.Flush()
+
+	assert.Equal(t, []int{http.StatusOK}, statuses, "commit fires once, as 200")
+	assert.Equal(t, "bodymore", rec.Body.String())
+	assert.True(t, rec.Flushed)
+}
+
+func TestRecorder_FlushFirstCommits200AndUnwrapReachesWriter(t *testing.T) {
+	rec := httptest.NewRecorder()
+	var statuses []int
+	r := &recorder{ResponseWriter: rec, commit: func(s int) { statuses = append(statuses, s) }}
+
+	require.NoError(t, http.NewResponseController(r).Flush())
+	assert.Equal(t, []int{http.StatusOK}, statuses)
+	assert.True(t, rec.Flushed)
+	assert.Same(t, rec, r.Unwrap())
+
+	r.WriteHeader(http.StatusTeapot)
+	assert.Equal(t, []int{http.StatusOK}, statuses, "later header does not recommit")
+}
+
+func TestTrackStored_ReportsMarkStored(t *testing.T) {
+	ctx, stored := TrackStored(context.Background())
+	assert.False(t, stored())
+
+	MarkStored(ctx)
+	assert.True(t, stored())
+
+	ctx2, stored2 := TrackStored(context.Background())
+	MarkRedact(ctx2)
+	assert.True(t, stored2())
+}
