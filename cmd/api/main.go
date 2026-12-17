@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -195,6 +196,10 @@ func parseFlags(args []string, stdout io.Writer) (exit bool, err error) {
 	flags := flag.NewFlagSet("auth0-mock", flag.ContinueOnError)
 	showVersion := flags.Bool("version", false, "print version and exit")
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			// The flag package already printed usage; asking for help succeeds.
+			return true, nil
+		}
 		return true, err
 	}
 	if *showVersion {

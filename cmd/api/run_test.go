@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +34,12 @@ func TestRun_Version(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, version.String()+"\n", out.String())
+}
+
+func TestRun_Help(t *testing.T) {
+	err := run(context.Background(), []string{"-h"}, &bytes.Buffer{})
+
+	require.NoError(t, err)
 }
 
 func TestRun_UnknownFlag(t *testing.T) {
@@ -75,42 +84,117 @@ func TestRun_BadTLSFiles(t *testing.T) {
 	assert.ErrorContains(t, err, "tls init: ")
 }
 
-func TestRun_StartsAndShutsDownOnCancel(t *testing.T) {
-	listenOnLoopback(t)
+// freeAddr returns a loopback address that was free a moment ago.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := l.Addr().String()
+	require.NoError(t, l.Close())
+	return addr
+}
+
+// startRun serves run on addr until the returned stop func is called, which
+// cancels the context and asserts run returned nil.
+func startRun(t *testing.T, addr string) (stop func()) {
+	t.Helper()
+	t.Setenv("HTTP_ADDR", addr)
+	t.Setenv("HTTPS_ADDR", "off")
 	t.Setenv("SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "key.pem"))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- run(ctx, nil, &bytes.Buffer{}) }()
-
-	cancel()
-
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("run did not return after context cancel")
+	stopped := false
+	stop = func() {
+		stopped = true
+		cancel()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("run did not return after context cancel")
+		}
 	}
+	t.Cleanup(func() {
+		if !stopped {
+			stop()
+		}
+	})
+	return stop
 }
 
-func TestRun_SeedFileLoadedAndWatched(t *testing.T) {
+// get fetches path from addr, returning the status and body, or 0 while
+// the server is not up yet.
+func get(addr, path string) (int, []byte) {
+	resp, err := http.Get("http://" + addr + path) //nolint:noctx // short-lived test request
+	if err != nil {
+		return 0, nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, body
+}
+
+func TestRun_ServesAndShutsDownOnCancel(t *testing.T) {
+	addr := freeAddr(t)
+	stop := startRun(t, addr)
+
+	var body []byte
+	require.Eventually(t, func() bool {
+		var status int
+		status, body = get(addr, "/.well-known/jwks.json")
+		return status == http.StatusOK
+	}, 30*time.Second, 20*time.Millisecond)
+	assert.Contains(t, string(body), `"keys"`)
+
+	stop()
+
+	status, _ := get(addr, "/.well-known/jwks.json")
+	assert.Zero(t, status, "listener must be closed after shutdown")
+}
+
+func TestRun_ListenerInUse(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+	t.Setenv("HTTP_ADDR", l.Addr().String())
+	t.Setenv("HTTPS_ADDR", "off")
+	t.Setenv("SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "key.pem"))
+
+	err = run(context.Background(), nil, &bytes.Buffer{})
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "server: ")
+	assert.ErrorContains(t, err, "address already in use")
+}
+
+func TestRun_SeedFileIsServed(t *testing.T) {
+	seedFile := filepath.Join(t.TempDir(), "seed.yaml")
+	require.NoError(t, os.WriteFile(seedFile, []byte("claims:\n  tier: gold\n"), 0o600))
+	t.Setenv("SEED_FILE", seedFile)
+	addr := freeAddr(t)
+	startRun(t, addr)
+
+	var body []byte
+	require.Eventually(t, func() bool {
+		var status int
+		status, body = get(addr, "/admin0/claims")
+		return status == http.StatusOK
+	}, 30*time.Second, 20*time.Millisecond)
+	assert.Contains(t, string(body), `"tier":"gold"`)
+}
+
+func TestRun_InvalidSeedFile(t *testing.T) {
 	listenOnLoopback(t)
 	seedFile := filepath.Join(t.TempDir(), "seed.yaml")
-	require.NoError(t, os.WriteFile(seedFile, []byte("{}\n"), 0o600))
+	require.NoError(t, os.WriteFile(seedFile, []byte("bogus_key: 1\n"), 0o600))
 	t.Setenv("SEED_FILE", seedFile)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- run(ctx, nil, &bytes.Buffer{}) }()
+	err := run(context.Background(), nil, &bytes.Buffer{})
 
-	cancel()
-
-	select {
-	case err := <-done:
-		require.NoError(t, err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("run did not return after context cancel")
-	}
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "bogus_key")
 }
 
 func TestLoadSeed_EmptyPath(t *testing.T) {
