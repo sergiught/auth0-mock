@@ -456,8 +456,9 @@ func TestStreamTraffic_InitialFlushIsBoundedByWriteDeadline(t *testing.T) {
 
 // scriptedWriter is a ResponseWriter for driving the stream into its
 // writer-failure branches. Write deadline calls are numbered from 1: the
-// first lifts the server deadline, the second bounds the initial flush, and
-// each frame or heartbeat then adds a set and a clear.
+// first lifts the server deadline, the second bounds the initial flush, the
+// third clears it after that flush, and each frame or heartbeat then adds a
+// set and a clear (so the first frame or heartbeat is call 4).
 type scriptedWriter struct {
 	hdr        http.Header
 	mu         sync.Mutex
@@ -556,15 +557,19 @@ func TestStreamTraffic_WriterFailures(t *testing.T) {
 		l := traffic.New(10)
 		seedTraffic(l, 1)
 		w := newScriptedWriter()
-		w.deadlineAt = 3
+		w.deadlineAt = 4 // The set before the replayed frame; 3 is the initial flush's clear.
 		serveStream(t.Context(), t, l, time.Hour, w, "/admin0/traffic/stream?since=0")
+		assert.Equal(t, 200, w.code, "the stream headers went out before the frame was refused")
+		assert.Equal(t, 4, w.calls, "the handler got past the initial flush and stopped at the frame's deadline")
 		assert.NotContains(t, w.text(), "event: entry")
 	})
 
 	t.Run("bounding a heartbeat fails", func(t *testing.T) {
 		w := newScriptedWriter()
-		w.deadlineAt = 3
+		w.deadlineAt = 4 // The set before the first heartbeat; 3 is the initial flush's clear.
 		serveStream(t.Context(), t, traffic.New(10), time.Millisecond, w, "/admin0/traffic/stream")
+		assert.Equal(t, 200, w.code, "the stream headers went out before the heartbeat was refused")
+		assert.Equal(t, 4, w.calls, "the handler got past the initial flush and stopped at the heartbeat's deadline")
 		assert.NotContains(t, w.text(), ": ping")
 	})
 
