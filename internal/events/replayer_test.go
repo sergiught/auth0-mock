@@ -569,9 +569,9 @@ func TestRecordingReplayer_Replay_NewestCursorDoesNotTouchClient(t *testing.T) {
 // This path used to flush — after reports ok=true and the loop simply
 // wrote nothing — and dropping that is deliberate, not inherited from
 // the whole-buffer path. Nothing depended on it: serveHTTP has already
-// flushed the headers and the :connected frame before delegating, and
-// go-sse's own FiniteReplayer does not touch the client at all when it
-// has nothing to replay.
+// flushed the headers, the readyReplayer writes the :connected
+// frame just before delegating here, and go-sse's own FiniteReplayer does
+// not touch the client at all when it has nothing to replay.
 func TestRecordingReplayer_Replay_EmptyAfterTopicFilterDoesNotFlush(t *testing.T) {
 	r, err := newRecordingReplayer(10, nil)
 	require.NoError(t, err)

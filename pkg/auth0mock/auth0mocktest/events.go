@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -41,11 +43,16 @@ type SSEStream struct {
 // leading `?`). The stream filters out keep-alive comment frames and
 // emits one SSEEvent per server frame.
 //
+// It returns once the server has sent its ":connected" frame, which
+// it only does after registering the subscription, so any event pushed
+// after SubscribeEvents returns is delivered to the stream.
+//
 // The subscription is canceled on t.Cleanup. On t.Failed, the cleanup
 // is still respected.
 //
 // Calls t.Fatalf if the subscription fails to open (non-200 status,
-// transport error, or missing text/event-stream content type).
+// transport error, or missing text/event-stream content type) or the
+// ":connected" frame does not arrive within 5s.
 func SubscribeEvents(t testing.TB, c *auth0mock.Client, bearer, query string) *SSEStream {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -76,13 +83,20 @@ func SubscribeEvents(t testing.TB, c *auth0mock.Client, bearer, query string) *S
 		t.Fatalf("auth0mocktest: subscribe: Content-Type %q (want text/event-stream)", ct)
 	}
 
+	r := bufio.NewReader(resp.Body)
+	if err := awaitConnected(r, resp.Body, connectTimeout); err != nil {
+		_ = resp.Body.Close()
+		cancel()
+		t.Fatalf("auth0mocktest: subscribe: %v", err)
+	}
+
 	s := &SSEStream{
 		events:  make(chan SSEEvent, 16),
 		errc:    make(chan error, 1),
 		cancel:  cancel,
 		stopped: make(chan struct{}),
 	}
-	go s.read(resp)
+	go s.read(r)
 	t.Cleanup(func() {
 		s.cancel()
 		<-s.stopped
@@ -115,9 +129,47 @@ func (s *SSEStream) Close() {
 	s.cancel()
 }
 
-func (s *SSEStream) read(resp *http.Response) {
+// connectTimeout bounds how long SubscribeEvents waits for ":connected".
+const connectTimeout = 5 * time.Second
+
+// awaitConnected reads r until it has consumed the ":connected" frame
+// (the ":connected" line through the blank line that ends the frame).
+// The reads run in a goroutine so a silent server cannot block past
+// timeout; on timeout the body is closed, which unblocks the goroutine.
+func awaitConnected(r *bufio.Reader, body io.Closer, timeout time.Duration) error {
+	res := make(chan error, 1)
+	go func() {
+		seen := false
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				res <- fmt.Errorf("read :connected frame: %w", err)
+				return
+			}
+			line = strings.TrimRight(line, "\r\n")
+			switch {
+			case line == ":connected":
+				seen = true
+			case line == "" && seen:
+				res <- nil
+				return
+			}
+		}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-res:
+		return err
+	case <-timer.C:
+		_ = body.Close()
+		<-res //nolint:errcheck // Only waiting for the reader goroutine to exit.
+		return fmt.Errorf("no :connected frame within %s", timeout)
+	}
+}
+
+func (s *SSEStream) read(r *bufio.Reader) {
 	defer close(s.stopped)
-	r := bufio.NewReader(resp.Body)
 	var cur SSEEvent
 	hasContent := false
 	for {
@@ -173,11 +225,11 @@ func (s *SSEStream) read(resp *http.Response) {
 // doesn't settle within timeout.
 //
 // Use it to anchor on the SSE connection lifecycle rather than sleeping
-// a fixed guess: WaitForActiveSubscribers(t, c, 1, …) after subscribing
-// blocks until the subscription has registered server-side, and
-// WaitForActiveSubscribers(t, c, 0, …) after closing a stream blocks
-// until the hub has observed the disconnect (active is
-// eventually-consistent, so a bare read can race the close).
+// a fixed guess: WaitForActiveSubscribers(t, c, 0, …) after closing a
+// stream blocks until the hub has observed the disconnect (active is
+// eventually-consistent, so a bare read can race the close). Do not use
+// want=1 to prove a subscription is live: active counts the request on
+// arrival, before it registers. SubscribeEvents already waits for that.
 func WaitForActiveSubscribers(t testing.TB, c *auth0mock.Client, want int, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

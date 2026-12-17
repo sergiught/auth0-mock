@@ -33,11 +33,10 @@ func TestConsumer_ReactsToUserCreated(t *testing.T) {
     // strips keep-alives and yields one SSEEvent per real frame.
     stream := auth0mocktest.SubscribeEvents(t, c, bearer, "event_type=user.created")
 
-    // Block until the subscription has registered server-side, rather
-    // than sleeping a fixed guess. active is eventually-consistent, so
-    // this is the deterministic way to know a pushed event will be
-    // fanned out to this stream.
-    auth0mocktest.WaitForActiveSubscribers(t, c, 1, time.Second)
+    // SubscribeEvents returns once the server has sent its ":connected"
+    // frame, which it only does after registering the subscription, so
+    // an event pushed from here on is delivered to this stream. No
+    // sleep or WaitForActiveSubscribers needed.
 
     // Push an event. The mock validates the envelope against the
     // OpenAPI text/event-stream schema; misshapen bodies surface
