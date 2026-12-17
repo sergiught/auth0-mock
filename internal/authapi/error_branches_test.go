@@ -138,6 +138,7 @@ func TestMFAAuthenticators_NotConfigured(t *testing.T) {
 func TestMFAAuthenticators_DeleteMalformedEscape(t *testing.T) {
 	r, ks, _, _ := newRefreshRouter(t)
 	req := httptest.NewRequest(http.MethodDelete, "http://mock/mfa/authenticators/x", nil)
+	// Exercises a defensive guard: net/http rejects this request line before routing.
 	req.URL.RawPath = "/mfa/authenticators/%zz"
 	req.Header.Set("Authorization", "Bearer "+mfaAccessToken(t, ks, "<iss>mfa/", "remove:authenticators"))
 	w := serve(r, req)

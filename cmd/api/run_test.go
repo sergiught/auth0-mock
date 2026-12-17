@@ -27,17 +27,26 @@ func listenOnLoopback(t *testing.T) {
 	t.Setenv("HTTPS_ADDR", "off")
 }
 
+// runCtx bounds run so a regression that makes an error path succeed fails
+// the test instead of hanging until the package timeout.
+func runCtx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 func TestRun_Version(t *testing.T) {
 	var out bytes.Buffer
 
-	err := run(context.Background(), []string{"-version"}, &out)
+	err := run(runCtx(t), []string{"-version"}, &out)
 
 	require.NoError(t, err)
 	assert.Equal(t, version.String()+"\n", out.String())
 }
 
 func TestRun_Help(t *testing.T) {
-	err := run(context.Background(), []string{"-h"}, &bytes.Buffer{})
+	err := run(runCtx(t), []string{"-h"}, &bytes.Buffer{})
 
 	require.NoError(t, err)
 }
@@ -45,9 +54,9 @@ func TestRun_Help(t *testing.T) {
 func TestRun_UnknownFlag(t *testing.T) {
 	var out bytes.Buffer
 
-	err := run(context.Background(), []string{"-nope"}, &out)
+	err := run(runCtx(t), []string{"-nope"}, &out)
 
-	require.Error(t, err)
+	assert.EqualError(t, err, "flag provided but not defined: -nope")
 	assert.Empty(t, out.String())
 }
 
@@ -55,7 +64,7 @@ func TestRun_InvalidConfig(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "off")
 	t.Setenv("HTTPS_ADDR", "off")
 
-	err := run(context.Background(), nil, &bytes.Buffer{})
+	err := run(runCtx(t), nil, &bytes.Buffer{})
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "config: ")
@@ -66,9 +75,11 @@ func TestRun_MissingSeedFile(t *testing.T) {
 	listenOnLoopback(t)
 	t.Setenv("SEED_FILE", filepath.Join(t.TempDir(), "missing.yaml"))
 
-	err := run(context.Background(), nil, &bytes.Buffer{})
+	err := run(runCtx(t), nil, &bytes.Buffer{})
 
 	require.Error(t, err)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.ErrorContains(t, err, "missing.yaml")
 }
 
 func TestRun_BadTLSFiles(t *testing.T) {
@@ -78,7 +89,7 @@ func TestRun_BadTLSFiles(t *testing.T) {
 	t.Setenv("TLS_CERT_FILE", filepath.Join(dir, "cert.pem"))
 	t.Setenv("TLS_KEY_FILE", filepath.Join(dir, "key.pem"))
 
-	err := run(context.Background(), nil, &bytes.Buffer{})
+	err := run(runCtx(t), nil, &bytes.Buffer{})
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "tls init: ")
@@ -162,7 +173,7 @@ func TestRun_ListenerInUse(t *testing.T) {
 	t.Setenv("HTTPS_ADDR", "off")
 	t.Setenv("SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "key.pem"))
 
-	err = run(context.Background(), nil, &bytes.Buffer{})
+	err = run(runCtx(t), nil, &bytes.Buffer{})
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "server: ")
@@ -191,7 +202,7 @@ func TestRun_InvalidSeedFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(seedFile, []byte("bogus_key: 1\n"), 0o600))
 	t.Setenv("SEED_FILE", seedFile)
 
-	err := run(context.Background(), nil, &bytes.Buffer{})
+	err := run(runCtx(t), nil, &bytes.Buffer{})
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "bogus_key")

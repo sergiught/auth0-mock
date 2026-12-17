@@ -134,6 +134,7 @@ func TestMFAUsers_MalformedEscapeIs400(t *testing.T) {
 	router := newRouter(d)
 	for _, method := range []string{"GET", "PUT", "DELETE"} {
 		// NewRequest refuses a bad escape, so point the raw path at it afterwards.
+		// Exercises a defensive guard: net/http rejects this request line before routing.
 		req := httptest.NewRequest(method, "/admin0/mfa/users/x", strings.NewReader(`{"authenticators":[{"type":"otp"}]}`))
 		req.URL.Path = "/admin0/mfa/users/%zz"
 		req.URL.RawPath = "/admin0/mfa/users/%zz"

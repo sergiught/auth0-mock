@@ -95,7 +95,15 @@ func TestInsertNilObjectStoresEmpty(t *testing.T) {
 	s := newTestStore(t)
 	got, err := s.insert("/roles", "id", nil, both, false, parentRef{}, nil, nil)
 	require.NoError(t, err)
-	assert.NotNil(t, got)
+	require.NotNil(t, got)
+	assert.Len(t, got, 3, "only the generated id and timestamps")
+	assert.Contains(t, got, "id")
+	assert.Contains(t, got, "created_at")
+	assert.Contains(t, got, "updated_at")
+	id, _ := got["id"].(string)
+	stored, ok := s.get("/roles", id)
+	require.True(t, ok)
+	assert.Equal(t, got, stored)
 }
 
 func TestLoginLookupsOnMissingUsers(t *testing.T) {
@@ -124,6 +132,7 @@ func TestLoginLookupsOnMissingUsers(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// Exercises a defensive guard: production always stores logins_count as json.Number.
 func TestRecordLoginCountsFromGoInt(t *testing.T) {
 	s := newTestStore(t)
 	mkUser(t, s, `{"user_id":"auth0|a","connection":"c"}`, nil)
@@ -138,6 +147,7 @@ func TestSignupUserRejectsInvalidFields(t *testing.T) {
 	s := newTestStore(t)
 	id, err := s.SignupUser(map[string]any{"connection": "c", "email": 5, "password": "x"})
 	require.Error(t, err)
+	assert.EqualError(t, err, `Error at "/email": value must be a string`)
 	assert.NotErrorIs(t, err, ErrUserExists)
 	assert.Empty(t, id)
 	_, ok := s.FindLoginUser("c", "5")
@@ -169,7 +179,7 @@ func TestLookupOnMissingCollection(t *testing.T) {
 	assert.JSONEq(t, `[]`, string(raw), "no users stored yet")
 }
 
-func TestServeUnroutedOperationIs404(t *testing.T) {
+func TestServePathOutsideTemplateIs404(t *testing.T) {
 	h := newHarness(t)
 	op, err := h.v.Resolve("GET", "/api/v2/users")
 	require.NoError(t, err)
@@ -213,15 +223,17 @@ func TestCreateOrgWithLinksReportsNameClash(t *testing.T) {
 func TestLinkWritesOnMissingOwnerAre404(t *testing.T) {
 	h := newHarness(t)
 	role := h.mkRole("admin")
-	for _, tc := range []struct{ method, path, body string }{
-		{"POST", "/api/v2/users/auth0%7Cghost/roles", `{"roles":["` + role + `"]}`},
-		{"DELETE", "/api/v2/users/auth0%7Cghost/roles", `{"roles":["` + role + `"]}`},
-		{"POST", "/api/v2/organizations/org_ghost/enabled_connections", `{"connection_id":"con_x"}`},
-		{"GET", "/api/v2/organizations/org_ghost/enabled_connections/con_x", ""},
+	const noUser, noOrg = "The user does not exist.", "No organization found by that id or name"
+	for _, tc := range []struct{ method, path, body, message string }{
+		{"POST", "/api/v2/users/auth0%7Cghost/roles", `{"roles":["` + role + `"]}`, noUser},
+		{"DELETE", "/api/v2/users/auth0%7Cghost/roles", `{"roles":["` + role + `"]}`, noUser},
+		{"POST", "/api/v2/organizations/org_ghost/enabled_connections", `{"connection_id":"con_x"}`, noOrg},
+		{"GET", "/api/v2/organizations/org_ghost/enabled_connections/con_x", "", noOrg},
 	} {
 		code, m, raw := h.do(tc.method, tc.path, "", tc.body)
 		assert.Equal(t, http.StatusNotFound, code, tc.method+" "+tc.path+": "+string(raw))
 		assert.Equal(t, "Not Found", m["error"], tc.path)
+		assert.Equal(t, tc.message, m["message"], tc.path)
 	}
 }
 

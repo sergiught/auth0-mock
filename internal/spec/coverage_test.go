@@ -3,6 +3,7 @@ package spec
 import (
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -33,7 +34,7 @@ func TestConciseSchemaError(t *testing.T) {
 	err = schema.VisitJSON("not-an-object")
 	require.Error(t, err)
 	got = ConciseSchemaError(err)
-	assert.NotEmpty(t, got)
+	assert.Equal(t, "value must be an object", got)
 	assert.NotContains(t, got, "\n", "a root-level failure has no pointer prefix and no verbose block")
 
 	empty := &openapi3.SchemaError{Value: 1, Schema: schema, SchemaField: "type"}
@@ -79,7 +80,13 @@ func TestValidator_ValidateResponse_Errors(t *testing.T) {
 
 	assert.EqualError(t, v.ValidateResponse(getOp, 500, nil, nil), "status 500 not declared")
 	assert.NoError(t, v.ValidateResponse(getOp, 404, nil, nil), "an empty error body needs no envelope")
-	assert.Error(t, v.ValidateResponse(getOp, 404, nil, []byte(`{"unexpected":true}`)), "an error body must match the envelope")
+	envErr := v.ValidateResponse(getOp, 404, nil, []byte(`{"unexpected":true}`))
+	require.Error(t, envErr, "an error body must match the envelope")
+	// The message carries the verbose schema dump, so pin each failure line.
+	assert.True(t, strings.HasPrefix(envErr.Error(), `error envelope: property "unexpected" is unsupported`), envErr.Error())
+	for _, missing := range []string{"statusCode", "error", "message"} {
+		assert.Contains(t, envErr.Error(), `Error at "/`+missing+`": property "`+missing+`" is missing`)
+	}
 
 	err = v.ValidateResponse(getOp, 200, nil, []byte("not json"))
 	require.Error(t, err)

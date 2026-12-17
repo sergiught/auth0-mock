@@ -420,6 +420,8 @@ func TestMergeConflictsAndMismatches(t *testing.T) {
 		base := secDoc("bearerAuth", scheme("http", "bearer", "jwt"))
 		require.NoError(t, mergeSecuritySchemes(base, secDoc("bearerAuth", scheme("HTTP", "Bearer", "JWT"))))
 		assert.Len(t, base.Components.SecuritySchemes, 1)
+		assert.Equal(t, "jwt", base.Components.SecuritySchemes["bearerAuth"].Value.BearerFormat, "the base value is not overwritten")
+		assert.Equal(t, "http", base.Components.SecuritySchemes["bearerAuth"].Value.Type)
 	})
 	t.Run("security schemes initialise a bare base", func(t *testing.T) {
 		base := &openapi3.T{}
