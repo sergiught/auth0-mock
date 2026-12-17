@@ -2,6 +2,9 @@ package events
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"runtime/debug"
 
 	"github.com/tmaxmax/go-sse"
 )
@@ -46,21 +49,50 @@ type readyClient struct {
 
 // readyReplayer fires onReady for tagged subscriptions, then delegates
 // to inner. A nil inner behaves like go-sse's no-op replayer.
+//
+// Go-sse answers a panic from a Replayer by setting Joe's replayer to
+// nil, which would silently stop every later Replay call, and with it
+// every later :connected frame, until the hub is rebuilt. So a panic in
+// inner is recovered here, reported, and inner is dropped: the hub
+// keeps serving subscribers, just without replay.
+//
+// The inner replayer needs no lock: Joe calls Put and Replay only from its own
+// goroutine, never concurrently.
 type readyReplayer struct{ inner sse.Replayer }
 
-func (r readyReplayer) Put(msg *sse.Message, topics []string) (*sse.Message, error) {
+func (r *readyReplayer) Put(msg *sse.Message, topics []string) (out *sse.Message, err error) {
 	if r.inner == nil {
 		return msg, nil
 	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.dropInner("Put", rec)
+			out, err = msg, nil
+		}
+	}()
 	return r.inner.Put(msg, topics)
 }
 
-func (r readyReplayer) Replay(sub sse.Subscription) error {
+func (r *readyReplayer) Replay(sub sse.Subscription) (err error) {
 	if c, ok := sub.Client.(*readyClient); ok {
 		c.onReady()
 	}
 	if r.inner == nil {
 		return nil
 	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.dropInner("Replay", rec)
+			err = nil
+		}
+	}()
 	return r.inner.Replay(sub)
+}
+
+// dropInner reports a recovered inner panic, with its stack the way
+// middleware.Recovery does, and disables the inner replayer.
+func (r *readyReplayer) dropInner(op string, rec any) {
+	r.inner = nil
+	_, _ = fmt.Fprintf(os.Stderr, "events: replayer %s panicked, replay disabled: %v\n%s\n",
+		op, rec, debug.Stack())
 }

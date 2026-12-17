@@ -183,8 +183,8 @@ type Hub struct {
 
 // NewHub constructs a Hub. BufferSize is the cap of the replay buffer
 // (used for resume via Last-Event-ID / ?from / ?from_timestamp);
-// values <= 0 disable replay entirely (sse.Joe accepts a nil
-// Replayer). Now is the clock the replayer's
+// values <= 0 disable replay entirely (Joe's readyReplayer then has a
+// nil inner, and only sends :connected). Now is the clock the replayer's
 // timestamp index uses; nil falls back to time.Now. The caller should
 // wire this to internal/clock.Clock.Now when a controllable clock is
 // present so ?from_timestamp behaves deterministically in
@@ -244,7 +244,7 @@ func (h *Hub) build() error {
 	// registration time, with or without a replay buffer.
 	// Inner stays a nil interface, not a nil *recordingReplayer, when
 	// there is no buffer.
-	joe.Replayer = readyReplayer{inner: inner}
+	joe.Replayer = &readyReplayer{inner: inner}
 	srv := &sse.Server{Provider: readyProvider{Joe: joe}}
 	srv.OnSession = h.onSession
 	h.server = srv
