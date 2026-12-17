@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -768,4 +769,57 @@ func TestDebugRecorder_UnwrapReachesUnderlyingWriter(t *testing.T) {
 	want := time.Unix(1700000001, 0)
 	require.NoError(t, http.NewResponseController(d).SetWriteDeadline(want))
 	assert.Equal(t, want, dw.deadline)
+}
+
+func TestRequestIDFromContext_AbsentIsEmpty(t *testing.T) {
+	assert.Equal(t, "", RequestIDFromContext(context.Background()))
+	ctx := context.WithValue(context.Background(), requestIDKey{}, "rid-1")
+	assert.Equal(t, "rid-1", RequestIDFromContext(ctx))
+}
+
+func TestIsNoisyDumpPath(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/healthz":       true,
+		"/readyz":        true,
+		"/openapi.json":  true,
+		"/openapi.yaml":  true,
+		"/docs/guide":    true,
+		"/ui/app.js":     true,
+		"/oauth/token":   false,
+		"/api/v2/users":  false,
+		"/openapi.json2": false,
+	} {
+		assert.Equal(t, want, isNoisyDumpPath(path), path)
+	}
+}
+
+func TestLooksLikeJSON(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"a":1}`:     true,
+		"  \t\r\n[1]": true,
+		"plain":       false,
+		"  x{":        false,
+		"":            false,
+		"   \n":       false,
+	} {
+		assert.Equal(t, want, looksLikeJSON([]byte(in)), "%q", in)
+	}
+}
+
+func TestRedact_KeepsEightCharsOnly(t *testing.T) {
+	assert.Equal(t, "<redacted>", redact(""))
+	assert.Equal(t, "<redacted>", redact("12345678"))
+	assert.Equal(t, "Bearer a…<redacted>", redact("Bearer abc.def.ghi"))
+}
+
+func TestRedactSensitiveInBody(t *testing.T) {
+	assert.Empty(t, redactSensitiveInBody(nil))
+	assert.Equal(t, []byte("<html>hi</html>"), redactSensitiveInBody([]byte("<html>hi</html>")))
+
+	got := string(redactSensitiveInBody([]byte(`{"access_token":"sekret","keep":"ok"}`)))
+	assert.NotContains(t, got, "sekret")
+	assert.Contains(t, got, `"keep":"ok"`)
+
+	form := string(redactSensitiveInBody([]byte("password=hunter2&user=bob")))
+	assert.Equal(t, "password=<redacted>&user=bob", form)
 }
