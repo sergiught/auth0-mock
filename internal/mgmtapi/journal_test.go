@@ -228,3 +228,58 @@ func TestJournal_EventsErrorStubRecordedAsMatched(t *testing.T) {
 	assert.Equal(t, journal.OutcomeMatched, got[0].Outcome)
 	assert.Equal(t, exp.ID, got[0].ExpectationID)
 }
+
+type markDeadlineWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *markDeadlineWriter) SetWriteDeadline(t time.Time) error {
+	d.deadline = t
+	return nil
+}
+
+func TestMarkOn2xx_WriteDefaultsTo200AndPassesThrough(t *testing.T) {
+	rec := httptest.NewRecorder()
+	m := &markOn2xx{ResponseWriter: rec, ctx: context.Background()}
+
+	n, err := m.Write([]byte("data"))
+	require.NoError(t, err)
+	assert.Equal(t, 4, n)
+	assert.True(t, m.wrote)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "data", rec.Body.String())
+}
+
+func TestMarkOn2xx_FlushCommitsImplicit200AndFlushes(t *testing.T) {
+	rec := httptest.NewRecorder()
+	m := &markOn2xx{ResponseWriter: rec, ctx: context.Background()}
+
+	m.Flush()
+	assert.True(t, m.wrote)
+	assert.True(t, rec.Flushed)
+	assert.Equal(t, http.StatusOK, rec.Code)
+
+	rec.Flushed = false
+	require.NoError(t, http.NewResponseController(m).Flush())
+	assert.True(t, rec.Flushed)
+}
+
+func TestMarkOn2xx_ExplicitStatusIsKept(t *testing.T) {
+	rec := httptest.NewRecorder()
+	m := &markOn2xx{ResponseWriter: rec, ctx: context.Background()}
+	m.WriteHeader(http.StatusGone)
+	_, err := m.Write([]byte("x"))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusGone, rec.Code)
+}
+
+func TestMarkOn2xx_UnwrapReachesUnderlyingWriter(t *testing.T) {
+	dw := &markDeadlineWriter{ResponseRecorder: httptest.NewRecorder()}
+	m := &markOn2xx{ResponseWriter: dw, ctx: context.Background()}
+	assert.Same(t, dw, m.Unwrap())
+
+	want := time.Unix(1700000003, 0)
+	require.NoError(t, http.NewResponseController(m).SetWriteDeadline(want))
+	assert.Equal(t, want, dw.deadline)
+}

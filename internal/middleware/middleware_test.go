@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -659,4 +660,112 @@ func TestRedactionChoosesByBodyNotContentType(t *testing.T) {
 			assert.NotContains(t, logs.String(), "s3cret-pw")
 		})
 	}
+}
+
+// deadlineWriter records SetWriteDeadline calls so tests can prove an
+// http.ResponseController reached it through a wrapper's Unwrap.
+type deadlineWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *deadlineWriter) SetWriteDeadline(t time.Time) error {
+	d.deadline = t
+	return nil
+}
+
+func TestStatusRecorder_PassesThroughAndRecords(t *testing.T) {
+	rec := httptest.NewRecorder()
+	sr := &statusRecorder{ResponseWriter: rec}
+
+	n, err := sr.Write([]byte("hello"))
+	require.NoError(t, err)
+	assert.Equal(t, 5, n)
+	n, err = sr.Write([]byte("!!"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+
+	assert.Equal(t, http.StatusOK, sr.status, "implicit 200 on first Write")
+	assert.Equal(t, 7, sr.bytes)
+	assert.Equal(t, "hello!!", rec.Body.String())
+
+	sr.Flush()
+	assert.True(t, rec.Flushed)
+	require.NoError(t, http.NewResponseController(sr).Flush())
+}
+
+func TestStatusRecorder_KeepsExplicitStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	sr := &statusRecorder{ResponseWriter: rec}
+	sr.WriteHeader(http.StatusTeapot)
+	_, err := sr.Write([]byte("x"))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusTeapot, sr.status)
+	assert.Equal(t, http.StatusTeapot, rec.Code)
+}
+
+func TestStatusRecorder_FlushWithoutFlusherIsNoop(t *testing.T) {
+	sr := &statusRecorder{ResponseWriter: struct{ http.ResponseWriter }{httptest.NewRecorder()}}
+	assert.NotPanics(t, sr.Flush)
+}
+
+func TestStatusRecorder_UnwrapReachesUnderlyingWriter(t *testing.T) {
+	dw := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
+	sr := &statusRecorder{ResponseWriter: dw}
+	assert.Same(t, dw, sr.Unwrap())
+
+	want := time.Unix(1700000000, 0)
+	require.NoError(t, http.NewResponseController(sr).SetWriteDeadline(want))
+	assert.Equal(t, want, dw.deadline)
+}
+
+func TestDebugRecorder_PassesThroughAndCaptures(t *testing.T) {
+	rec := httptest.NewRecorder()
+	d := &debugRecorder{ResponseWriter: rec, body: &bytes.Buffer{}}
+
+	assert.Equal(t, http.StatusOK, d.statusOrOK(), "unset status reads as 200")
+
+	n, err := d.Write([]byte("abc"))
+	require.NoError(t, err)
+	assert.Equal(t, 3, n)
+	assert.Equal(t, http.StatusOK, d.status)
+	assert.Equal(t, 3, d.totalLen)
+	assert.Equal(t, "abc", d.body.String())
+	assert.Equal(t, "abc", rec.Body.String())
+
+	d.Flush()
+	assert.True(t, rec.Flushed)
+	require.NoError(t, http.NewResponseController(d).Flush())
+}
+
+func TestDebugRecorder_StatusOrOKReturnsExplicitStatus(t *testing.T) {
+	d := &debugRecorder{ResponseWriter: httptest.NewRecorder(), body: &bytes.Buffer{}}
+	d.WriteHeader(http.StatusBadGateway)
+	assert.Equal(t, http.StatusBadGateway, d.statusOrOK())
+}
+
+func TestDebugRecorder_CapsCapturedBodyButCountsAll(t *testing.T) {
+	rec := httptest.NewRecorder()
+	d := &debugRecorder{ResponseWriter: rec, body: &bytes.Buffer{}}
+	big := bytes.Repeat([]byte("a"), debugCaptureCap+10)
+	_, err := d.Write(big)
+	require.NoError(t, err)
+	assert.Equal(t, debugCaptureCap, d.body.Len())
+	assert.Equal(t, len(big), d.totalLen)
+	assert.Equal(t, len(big), rec.Body.Len(), "client still receives the full body")
+}
+
+func TestDebugRecorder_FlushWithoutFlusherIsNoop(t *testing.T) {
+	d := &debugRecorder{ResponseWriter: struct{ http.ResponseWriter }{httptest.NewRecorder()}, body: &bytes.Buffer{}}
+	assert.NotPanics(t, d.Flush)
+}
+
+func TestDebugRecorder_UnwrapReachesUnderlyingWriter(t *testing.T) {
+	dw := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
+	d := &debugRecorder{ResponseWriter: dw, body: &bytes.Buffer{}}
+	assert.Same(t, dw, d.Unwrap())
+
+	want := time.Unix(1700000001, 0)
+	require.NoError(t, http.NewResponseController(d).SetWriteDeadline(want))
+	assert.Equal(t, want, dw.deadline)
 }
