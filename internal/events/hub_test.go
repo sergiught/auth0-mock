@@ -996,9 +996,13 @@ func TestHub_Handler_MultipleSubscribersEachReceiveOnce(t *testing.T) {
 	received := make([]string, 2)
 
 	openAndRead := func(idx int, query string) {
-		r, cancel := subscribe(t, srv, query)
+		// Release subscribed even when subscribe fails, so the test
+		// reports the failure instead of hanging in subscribed.Wait.
+		r, cancel := func() (*bufio.Reader, context.CancelFunc) {
+			defer subscribed.Done()
+			return subscribe(t, srv, query)
+		}()
 		defer cancel()
-		subscribed.Done()
 		received[idx] = readOneEvent(t, r, 2*time.Second)
 	}
 
