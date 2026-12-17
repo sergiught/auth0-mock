@@ -128,3 +128,19 @@ func TestMFAUsers_EmptyAuthenticatorsSerialiseAsArray(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	assert.Contains(t, w.Body.String(), `"authenticators":[]`)
 }
+
+func TestMFAUsers_MalformedEscapeIs400(t *testing.T) {
+	d := newDeps()
+	router := newRouter(d)
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		// NewRequest refuses a bad escape, so point the raw path at it afterwards.
+		req := httptest.NewRequest(method, "/admin0/mfa/users/x", strings.NewReader(`{"authenticators":[{"type":"otp"}]}`))
+		req.URL.Path = "/admin0/mfa/users/%zz"
+		req.URL.RawPath = "/admin0/mfa/users/%zz"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		assert.Equal(t, 400, w.Code, method)
+		assert.Contains(t, w.Body.String(), "invalid user: ", method)
+		assert.Contains(t, w.Body.String(), "invalid_body", method)
+	}
+}

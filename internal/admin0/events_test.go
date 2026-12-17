@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -492,4 +494,32 @@ func TestPostAdmin0EventsExpire_RejectsRepeatedBefore(t *testing.T) {
 		assert.Equalf(t, http.StatusBadRequest, rec.Code, "query %q", raw)
 		assert.Emptyf(t, hub.expired, "query %q must not expire anything", raw)
 	}
+}
+
+func TestPostAdmin0EventsExpire_PaddedCursorIsRejected(t *testing.T) {
+	hub := &captureHub{}
+	r := newEventsRouter(t, hub)
+
+	req := httptest.NewRequest(http.MethodPost, "/admin0/events/expire?before=%208", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "before is padded with whitespace")
+	assert.Contains(t, rec.Body.String(), "invalid_before")
+	assert.Empty(t, hub.expired, "the hub is never asked about a padded cursor")
+}
+
+func TestPostAdmin0Events_BodyReadErrorIs400(t *testing.T) {
+	hub := &captureHub{}
+	r := newEventsRouter(t, hub)
+
+	req := httptest.NewRequest(http.MethodPost, "/admin0/events", iotest.ErrReader(errors.New("connection reset")))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "read body: connection reset")
+	assert.Contains(t, rec.Body.String(), "invalid_body")
+	assert.Empty(t, hub.got)
 }

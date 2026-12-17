@@ -673,3 +673,109 @@ func TestExportIncludesManagement(t *testing.T) {
 	newRouter(d).ServeHTTP(w, httptest.NewRequest("GET", "/admin0/export", nil))
 	assert.NotContains(t, w.Body.String(), "management")
 }
+
+// serve sends one request through a router built from d.
+func serve(d Deps, method, target, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	newRouter(d).ServeHTTP(w, httptest.NewRequest(method, target, strings.NewReader(body)))
+	return w
+}
+
+func TestStrictQuery_RejectsMalformedAndRepeated(t *testing.T) {
+	tests := []struct {
+		name, method, target, want string
+	}{
+		{"reset malformed", "POST", "/admin0/reset?keep_seed=%zz", "malformed query string"},
+		{"reset repeated", "POST", "/admin0/reset?keep_seed=true&keep_seed=false", "keep_seed is given more than once"},
+		{"export malformed", "GET", "/admin0/export?format=%zz", "malformed query string"},
+		{"export repeated", "GET", "/admin0/export?detail=true&detail=false", "detail is given more than once"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDeps()
+			d.Claims.Set(map[string]any{"role": "admin"})
+			w := serve(d, tc.method, tc.target, "")
+			assert.Equal(t, 400, w.Code)
+			assert.Contains(t, w.Body.String(), tc.want)
+			assert.Contains(t, w.Body.String(), "invalid_query")
+			assert.NotEmpty(t, d.Claims.Get(), "a rejected request must not wipe anything")
+		})
+	}
+}
+
+func TestPutBodies_RejectInvalidJSON(t *testing.T) {
+	d := newDeps()
+	d.Permissions.Set("api", []string{"read:users"})
+	d.MFA.SetRequired(true)
+
+	w := serve(d, "PUT", "/admin0/mfa-required", "{not json")
+	assert.Equal(t, 400, w.Code)
+	assert.Contains(t, w.Body.String(), "decode body: ")
+	assert.Contains(t, w.Body.String(), "invalid_body")
+	assert.True(t, d.MFA.IsRequired(), "a bad body must leave the setting alone")
+
+	w = serve(d, "PUT", "/admin0/permissions/api", `{"not":"a list"}`)
+	assert.Equal(t, 400, w.Code)
+	assert.Contains(t, w.Body.String(), "decode body: ")
+	assert.Contains(t, w.Body.String(), "invalid_body")
+	assert.Equal(t, []string{"read:users"}, d.Permissions.All()["api"])
+}
+
+func TestExport_FormatsAndFlags(t *testing.T) {
+	d := newDeps()
+	d.Matches.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users", Response: matches.ResponseDef{Status: 429}})
+
+	w := serve(d, "GET", "/admin0/export?format=yaml", "")
+	require.Equal(t, 200, w.Code)
+	assert.Equal(t, "application/yaml", w.Header().Get("Content-Type"))
+	assert.Contains(t, w.Body.String(), "path: /api/v2/users")
+
+	plain := serve(d, "GET", "/admin0/export", "")
+	detailed := serve(d, "GET", "/admin0/export?detail=true", "")
+	require.Equal(t, 200, detailed.Code)
+	assert.Equal(t, "application/json", detailed.Header().Get("Content-Type"))
+	assert.NotContains(t, plain.Body.String(), `"id"`)
+	assert.Contains(t, detailed.Body.String(), `"id"`, "detail adds each expectation's id")
+
+	w = serve(d, "GET", "/admin0/export?format=xml", "")
+	assert.Equal(t, 400, w.Code)
+	assert.Contains(t, w.Body.String(), "format must be json or yaml")
+
+	w = serve(d, "GET", "/admin0/export?detail=maybe", "")
+	assert.Equal(t, 400, w.Code)
+	assert.Contains(t, w.Body.String(), "detail must be true or false")
+}
+
+func TestReset_WithSeedManager(t *testing.T) {
+	s, err := spec.Load(api.ManagementOpenAPIJSON)
+	require.NoError(t, err)
+	v, err := spec.NewValidator(s)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "seed.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("expectations:\n  - method: GET\n    path: /api/v2/users\n    response: {status: 429}\n"), 0o600))
+
+	d := newDeps()
+	mgr, err := seed.NewManager(path, v, seed.Stores{Matches: d.Matches, Claims: d.Claims,
+		ClaimMappings: d.ClaimMappings, Permissions: d.Permissions, MFA: d.MFA}, zerolog.Nop())
+	require.NoError(t, err)
+	d.Seed = mgr
+	r := newRouter(d)
+
+	d.Claims.Set(map[string]any{"role": "admin"})
+	d.Matches.Put(matches.Expectation{Method: "GET", Path: "/x", Kind: matches.KindTemplate, Response: matches.ResponseDef{Status: 200}})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/admin0/reset", nil))
+	assert.Equal(t, 204, w.Code)
+	assert.Empty(t, d.Claims.Get())
+	list := d.Matches.List()
+	require.Len(t, list, 1, "the seed is re-applied")
+	assert.Equal(t, 429, list[0].Response.Status)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("POST", "/admin0/reset?keep_seed=false", nil))
+	assert.Equal(t, 204, w.Code)
+	assert.Empty(t, d.Matches.List())
+
+	exported := serve(d, "GET", "/admin0/export", "")
+	assert.Equal(t, 200, exported.Code, "export reads through the seed manager")
+}

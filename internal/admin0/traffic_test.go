@@ -453,3 +453,189 @@ func TestStreamTraffic_InitialFlushIsBoundedByWriteDeadline(t *testing.T) {
 		t.Fatal("handler stayed blocked on the initial flush")
 	}
 }
+
+// scriptedWriter is a ResponseWriter for driving the stream into its
+// writer-failure branches. Write deadline calls are numbered from 1: the
+// first lifts the server deadline, the second bounds the initial flush, and
+// each frame or heartbeat then adds a set and a clear.
+type scriptedWriter struct {
+	hdr        http.Header
+	mu         sync.Mutex
+	calls      int
+	code       int
+	body       strings.Builder
+	deadlineAt int            // Return an error from this deadline call; 0 never.
+	failWrites bool           // Fail every body write.
+	onDeadline func(call int) // Runs on each deadline call, before it returns.
+	onWrite    func()         // Runs at the start of each body write.
+}
+
+func newScriptedWriter() *scriptedWriter { return &scriptedWriter{hdr: http.Header{}} }
+
+func (s *scriptedWriter) Header() http.Header { return s.hdr }
+func (s *scriptedWriter) WriteHeader(c int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.code = c
+}
+func (s *scriptedWriter) Flush() {}
+func (s *scriptedWriter) SetWriteDeadline(time.Time) error {
+	s.mu.Lock()
+	s.calls++
+	n := s.calls
+	s.mu.Unlock()
+	if s.onDeadline != nil {
+		s.onDeadline(n)
+	}
+	if n == s.deadlineAt {
+		return errors.New("deadline refused")
+	}
+	return nil
+}
+func (s *scriptedWriter) Write(p []byte) (int, error) {
+	if s.onWrite != nil {
+		s.onWrite()
+	}
+	if s.failWrites {
+		return 0, errors.New("client gone")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.body.Write(p)
+}
+func (s *scriptedWriter) text() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.body.String()
+}
+
+// runStream starts the handler on w and returns a channel closed when it ends.
+func runStream(ctx context.Context, l *traffic.Log, hb time.Duration, w http.ResponseWriter, target string) <-chan struct{} {
+	h := &admin0.StreamTrafficHandler{Log: l, Heartbeat: hb, WriteTimeout: time.Minute}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx))
+	}()
+	return done
+}
+
+func waitStreamEnd(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream did not end")
+	}
+}
+
+// serveStream runs the handler on w until it ends by itself.
+func serveStream(ctx context.Context, t *testing.T, l *traffic.Log, hb time.Duration, w http.ResponseWriter, target string) {
+	t.Helper()
+	waitStreamEnd(t, runStream(ctx, l, hb, w, target))
+}
+
+func TestStreamTraffic_WriterFailures(t *testing.T) {
+	t.Run("clearing the server deadline fails", func(t *testing.T) {
+		w := newScriptedWriter()
+		w.deadlineAt = 1
+		serveStream(t.Context(), t, traffic.New(10), time.Hour, w, "/admin0/traffic/stream")
+		assert.Equal(t, http.StatusInternalServerError, w.code)
+		assert.Contains(t, w.text(), "could not clear write deadline: deadline refused")
+	})
+
+	t.Run("bounding the initial flush fails", func(t *testing.T) {
+		w := newScriptedWriter()
+		w.deadlineAt = 2
+		serveStream(t.Context(), t, traffic.New(10), time.Hour, w, "/admin0/traffic/stream")
+		assert.Zero(t, w.code, "no stream headers once the stream cannot be bounded")
+		assert.Empty(t, w.text())
+	})
+
+	t.Run("bounding a replayed entry fails", func(t *testing.T) {
+		l := traffic.New(10)
+		seedTraffic(l, 1)
+		w := newScriptedWriter()
+		w.deadlineAt = 3
+		serveStream(t.Context(), t, l, time.Hour, w, "/admin0/traffic/stream?since=0")
+		assert.NotContains(t, w.text(), "event: entry")
+	})
+
+	t.Run("bounding a heartbeat fails", func(t *testing.T) {
+		w := newScriptedWriter()
+		w.deadlineAt = 3
+		serveStream(t.Context(), t, traffic.New(10), time.Millisecond, w, "/admin0/traffic/stream")
+		assert.NotContains(t, w.text(), ": ping")
+	})
+
+	t.Run("writing a heartbeat fails", func(t *testing.T) {
+		w := newScriptedWriter()
+		w.failWrites = true
+		serveStream(t.Context(), t, traffic.New(10), time.Millisecond, w, "/admin0/traffic/stream")
+		assert.Empty(t, w.text())
+	})
+
+	t.Run("writing a live entry fails", func(t *testing.T) {
+		l := traffic.New(10)
+		w := newScriptedWriter()
+		w.failWrites = true
+		w.onDeadline = func(call int) {
+			if call == 2 { // The handler is subscribed; deliver an entry live.
+				seedTraffic(l, 1)
+			}
+		}
+		serveStream(t.Context(), t, l, time.Hour, w, "/admin0/traffic/stream")
+		assert.Empty(t, w.text())
+	})
+}
+
+func TestStreamTraffic_SkipsEntryAlreadyReplayed(t *testing.T) {
+	l := traffic.New(10)
+	w := newScriptedWriter()
+	// An entry that lands after the handler subscribes but before it replays
+	// reaches the client by replay and again on the live channel.
+	w.onDeadline = func(call int) {
+		if call == 2 {
+			seedTraffic(l, 1)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runStream(ctx, l, time.Hour, w, "/admin0/traffic/stream?since=0")
+	require.Eventually(t, func() bool { return strings.Contains(w.text(), "event: entry") }, 2*time.Second, time.Millisecond)
+
+	// The channel is ordered: once entry 2 is out, the duplicate of 1 was seen.
+	seedTraffic(l, 1)
+	require.Eventually(t, func() bool { return strings.Contains(w.text(), "-2\n") }, 2*time.Second, time.Millisecond)
+	cancel()
+	waitStreamEnd(t, done)
+
+	assert.Equal(t, 2, strings.Count(w.text(), "event: entry"))
+	assert.Equal(t, 1, strings.Count(w.text(), "-1\nevent: entry"))
+}
+
+func TestStreamTraffic_EndsWhenSubscriberFallsBehind(t *testing.T) {
+	l := traffic.New(200)
+	seedTraffic(l, 1)
+
+	inWrite := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	w := newScriptedWriter()
+	w.onWrite = func() {
+		once.Do(func() {
+			close(inWrite)
+			<-release
+		})
+	}
+	done := runStream(t.Context(), l, time.Hour, w, "/admin0/traffic/stream?since=0")
+
+	// While the first frame is stuck, outrun the subscriber's buffer so the
+	// log drops it.
+	<-inWrite
+	seedTraffic(l, 100)
+	close(release)
+
+	waitStreamEnd(t, done)
+	assert.Contains(t, w.text(), "event: entry")
+}
