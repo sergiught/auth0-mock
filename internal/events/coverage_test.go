@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -89,4 +90,47 @@ func TestNewRingIndex_FloorsCapacityAtOne(t *testing.T) {
 		assert.Equal(t, -1, idx.firstIndex("a"), "oldest evicted at capacity 1")
 		assert.Equal(t, 0, idx.firstIndex("b"))
 	}
+}
+
+type failingDeadlineWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (failingDeadlineWriter) SetWriteDeadline(time.Time) error { return errors.New("deadline refused") }
+
+func TestHandler_WriteDeadlineFailureAnswers500(t *testing.T) {
+	h, err := NewHub(10, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = h.Shutdown(context.Background()) })
+
+	rec := httptest.NewRecorder()
+	h.Handler().ServeHTTP(failingDeadlineWriter{rec}, httptest.NewRequest(http.MethodGet, "/api/v2/events", nil))
+
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), "sse: set write deadline: deadline refused")
+	assert.Contains(t, rec.Body.String(), "sse_deadline_failed")
+}
+
+func TestHandler_AfterShutdownWritesHeadersAndReturns(t *testing.T) {
+	h, err := NewHub(10, nil)
+	require.NoError(t, err)
+	require.NoError(t, h.Shutdown(context.Background()))
+
+	rec := httptest.NewRecorder()
+	h.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v2/events", nil))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
+	assert.Empty(t, rec.Body.String(), "a shut-down hub has no server to write a frame")
+}
+
+func TestPromoteResumeHint_NilReplayerIgnoresFromTimestamp(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/api/v2/events", nil)
+	q := url.Values{"from_timestamp": {"2024-01-01T00:00:00Z"}}
+
+	synthesised, replayAll := promoteResumeHint(r, q, nil)
+
+	assert.False(t, synthesised)
+	assert.False(t, replayAll)
+	assert.Empty(t, r.Header.Get("Last-Event-ID"))
 }
