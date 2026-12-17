@@ -10,8 +10,11 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/internal/mfa"
 )
 
 var errBoom = errors.New("boom")
@@ -116,17 +119,9 @@ func TestJSONEndpointRejections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := serve(r, tt.req)
 			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-			assert.JSONEq(t, `{"error":"invalid_request","error_description":`+quote(tt.want)+`}`, w.Body.String())
+			assert.JSONEq(t, `{"error":"invalid_request","error_description":`+jsonString(t, tt.want)+`}`, w.Body.String())
 		})
 	}
-}
-
-func quote(s string) string {
-	b := new(strings.Builder)
-	b.WriteByte('"')
-	b.WriteString(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s))
-	b.WriteByte('"')
-	return b.String()
 }
 
 func TestMFAAuthenticators_NotConfigured(t *testing.T) {
@@ -232,7 +227,7 @@ func TestDeviceCodeGrant_NoDeviceStore(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.respondDeviceCode(w, httptest.NewRequest("POST", "/oauth/token", nil), &tokenRequest{DeviceCode: "dc"})
 	assert.Equal(t, http.StatusForbidden, w.Code)
-	assert.JSONEq(t, `{"error":"invalid_grant","error_description":`+quote(errInvalidDeviceCode)+`}`, w.Body.String())
+	assert.JSONEq(t, `{"error":"invalid_grant","error_description":`+jsonString(t, errInvalidDeviceCode)+`}`, w.Body.String())
 }
 
 func TestSignupStored_PassesThroughProfileFields(t *testing.T) {
@@ -264,4 +259,40 @@ func TestPKCE_MethodDefaultsToPlain(t *testing.T) {
 
 	code = authorizeCode(t, r, url.Values{"code_challenge": {verifier}})
 	assert.Equal(t, http.StatusOK, exchangeCode(r, code, verifier).Code)
+}
+
+func jsonString(t *testing.T, v string) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(b)
+}
+
+// A user who enrolls an OOB authenticator through /mfa/associate can redeem
+// the code it returns; once the authenticator is removed (here directly in the
+// store, as DELETE /mfa/authenticators/{id} does) the same code is refused.
+func TestMFAOOBGrant_AssociatedAuthenticatorRemoved(t *testing.T) {
+	assoc := `{"authenticator_types":["oob"],"oob_channels":["sms"],"phone_number":"+15551234567"}`
+	redeem := func(r chi.Router, tok, code string) *httptest.ResponseRecorder {
+		return postTokenForm(r, mfaGrantForm(grantMFAOOB, tok, url.Values{
+			"oob_code": {code}, "binding_code": {mfa.AcceptedBindingCode},
+		}))
+	}
+
+	r, _, tok := associateSetup(t)
+	w := associateJSON(r, tok, assoc)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, http.StatusOK, redeem(r, tok, decodeMap(t, w)["oob_code"].(string)).Code, "own code redeems")
+
+	r, ms, tok := associateSetup(t)
+	w = associateJSON(r, tok, assoc)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	code := decodeMap(t, w)["oob_code"].(string)
+	rec, found := ms.OOB(code)
+	require.True(t, found)
+	require.True(t, ms.RemoveAuthenticator("alice@example.com", rec.AuthenticatorID))
+
+	got := redeem(r, tok, code)
+	assert.Equal(t, http.StatusForbidden, got.Code)
+	assert.JSONEq(t, `{"error":"invalid_grant","error_description":"Invalid oob_code"}`, got.Body.String())
 }
