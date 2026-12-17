@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.236.0](https://github.com/sergiught/auth0-mock/compare/v0.235.0...v0.236.0) (2026-12-17)
+
+
+### Features
+
+* **docs:** revamp the docs site in the web UI's aurora style ([#161](https://github.com/sergiught/auth0-mock/issues/161)) ([ef27124](https://github.com/sergiught/auth0-mock/commit/ef271249db35e0f308b9ed900e1da322de744d03))
+
+
+### Bug fixes
+
+* **docs:** aurora surfaces on mobile menu and search, plain llms heading, copy-failed label ([#162](https://github.com/sergiught/auth0-mock/issues/162)) ([46ff125](https://github.com/sergiught/auth0-mock/commit/46ff1255006cae4e5bfafd0123f5508932612632))
+* **events:** send :connected only once the subscriber is registered ([#163](https://github.com/sergiught/auth0-mock/issues/163)) ([5b44829](https://github.com/sergiught/auth0-mock/commit/5b448295cef4d54cfdd6effb1c403aff9e3ceeaa))
+* **spec:** route paths whose segments contain an encoded slash ([#165](https://github.com/sergiught/auth0-mock/issues/165)) ([f96ce49](https://github.com/sergiught/auth0-mock/commit/f96ce492fc1747d35eb4d95338593cb08807c90f))
+
+
+### Tests
+
+* expand coverage to ~97% and make cmd/api startup testable ([#164](https://github.com/sergiught/auth0-mock/issues/164)) ([146019b](https://github.com/sergiught/auth0-mock/commit/146019b0677ba59846be1401cc689522a16d5780))
+
+
+### Documentation
+
+* add a Cypress guide ([#159](https://github.com/sergiught/auth0-mock/issues/159)) ([0ee2ba6](https://github.com/sergiught/auth0-mock/commit/0ee2ba6db99e68d4e162467eb07e15e72c42902b))
+* refresh the docs site and split the login-flows guide ([#160](https://github.com/sergiught/auth0-mock/issues/160)) ([6e999da](https://github.com/sergiught/auth0-mock/commit/6e999da50514174c8f25e1cd5a45de1fa06a4b15))
+* refresh the README for v0.235.0 ([#157](https://github.com/sergiught/auth0-mock/issues/157)) ([a758c31](https://github.com/sergiught/auth0-mock/commit/a758c31f573ce55fd7802d2436642461760168d7))
+
 ## [0.235.0](https://github.com/sergiught/auth0-mock/compare/v0.234.0...v0.235.0) (2026-12-15)
 
 
