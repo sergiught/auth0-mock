@@ -98,3 +98,75 @@ func TestLoad_CacheDir_ExplicitFilesOverride(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, leaf.DNSNames, "explicit")
 }
+
+func TestLoad_ErrorBranches(t *testing.T) {
+	gen, err := generateSelfSigned([]string{"localhost"})
+	require.NoError(t, err)
+
+	t.Run("missing cert and key files", func(t *testing.T) {
+		dir := t.TempDir()
+		_, err := Load(Config{CertFile: filepath.Join(dir, "no.crt"), KeyFile: filepath.Join(dir, "no.key")})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "load cert/key: ")
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+
+	t.Run("garbage cert and key files", func(t *testing.T) {
+		dir := t.TempDir()
+		certPath := filepath.Join(dir, "tls.crt")
+		keyPath := filepath.Join(dir, "tls.key")
+		require.NoError(t, os.WriteFile(certPath, []byte("not a pem"), 0o600))
+		require.NoError(t, os.WriteFile(keyPath, []byte("not a pem"), 0o600))
+		_, err := Load(Config{CertFile: certPath, KeyFile: keyPath})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "load cert/key: ")
+	})
+
+	t.Run("mismatched cert and key", func(t *testing.T) {
+		other, err := generateSelfSigned([]string{"localhost"})
+		require.NoError(t, err)
+		dir := t.TempDir()
+		certPath := filepath.Join(dir, "tls.crt")
+		keyPath := filepath.Join(dir, "tls.key")
+		require.NoError(t, os.WriteFile(certPath, gen.certPEM, 0o600))
+		require.NoError(t, os.WriteFile(keyPath, other.keyPEM, 0o600))
+		_, err = Load(Config{CertFile: certPath, KeyFile: keyPath})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "load cert/key: ")
+		assert.Contains(t, err.Error(), "private key does not match public key")
+	})
+
+	t.Run("garbage cached cert", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "tls.crt"), []byte("junk"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "tls.key"), []byte("junk"), 0o600))
+		_, err := Load(Config{CacheDir: dir})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "load cached cert/key: ")
+	})
+
+	t.Run("cache dir is a file surfaces the stat error", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "afile")
+		require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+		_, err := Load(Config{CacheDir: file, Hostnames: []string{"localhost"}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "load cached cert/key: ")
+		assert.Contains(t, err.Error(), "not a directory")
+	})
+
+	t.Run("cert path is a directory", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "tls.crt"), 0o755))
+		_, err := Load(Config{CacheDir: dir, Hostnames: []string{"localhost"}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "write cert: ")
+	})
+
+	t.Run("key path is a directory", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "tls.key"), 0o755))
+		_, err := Load(Config{CacheDir: dir, Hostnames: []string{"localhost"}})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "write key: ")
+	})
+}
