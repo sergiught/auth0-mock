@@ -104,7 +104,7 @@ curl -X POST http://localhost:8080/admin0/events \
   }'
 ```
 
-On connect the stream opens with a `:connected` readiness comment and a `retry:` reconnect hint (`3000` ms by default, configurable via `EVENTS_RECONNECT_HINT`) — matching Auth0's Events API. The subscriber then receives `id: 0 / event: user.created / data: {...}` — the SSE `id:` is the event's `offset` (the resume cursor you echo back via `Last-Event-ID` / `?from`), matching Auth0's Events API, not the CloudEvent `event.id`. Comment frames (`:keep-alive`) arrive every 15s so reverse-proxy idle timeouts don't drop the connection.
+On connect the stream opens with a `:connected` readiness comment and a `retry:` reconnect hint (`3000` ms by default, configurable via `EVENTS_RECONNECT_HINT`) — matching Auth0's Events API. The subscriber then receives `id: 0 / event: user.created / data: {...}` — the SSE `id:` is the event's `offset` (the resume cursor you echo back via `Last-Event-ID` / `?from`), matching Auth0's Events API, not the CloudEvent `event.id`. Comment frames (`:keep-alive`) arrive every 15s so reverse-proxy idle timeouts don't drop the connection. Events published after the `:connected` frame are guaranteed to reach the subscriber, so clients can wait for it before triggering events.
 
 Push an **error frame** (`{"type":"error","error":{"code":"cursor_expired",...}}`) to simulate an in-band stream error — useful for testing a consumer's reconnect / cursor-fallback paths. Matching Auth0, error frames are control signals: delivered to **every** subscriber regardless of `event_type` filter, never stored in the replay buffer (they carry no offset id, so they're never replayed), and the stream **closes** right after, which triggers the consumer's reconnect.
 

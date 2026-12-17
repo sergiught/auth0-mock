@@ -4,6 +4,7 @@
 package scenario
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -58,7 +59,11 @@ type Context struct {
 	// SSEResp holds the response from a successful SSE subscription
 	// so subsequent steps (push, deliver) can read frames from its
 	// body without conflicting with assertions against LastResp.
-	SSEResp    *http.Response
+	SSEResp *http.Response
+	// SSEReader is the single reader over SSEResp.Body; it has already
+	// consumed the ":connected" frame. Steps must read through it, never
+	// wrap the body in a second reader (that would lose buffered bytes).
+	SSEReader  *bufio.Reader
 	cancelBoot context.CancelFunc
 	bootDone   chan struct{} // closed once the booted server has fully stopped
 	// jarClient is set by the "I keep cookies" step; nil means requests use

@@ -129,8 +129,8 @@ func subscriptionTopics(q url.Values, replayAll bool) []string {
 // the assertion cannot fail on any request a caller can send. If the
 // wiring ever changes, a panic recovered into a 500 is the honest
 // outcome: the alternative — returning allowed=false — makes go-sse
-// return without writing, so the client sees the 200 and :connected
-// frame serveHTTP already sent, then a bare EOF.
+// return without writing, so the client sees the 200 serveHTTP already
+// sent, then a bare EOF with no :connected frame.
 func (h *Hub) onSession(_ http.ResponseWriter, r *http.Request) (topics []string, allowed bool) {
 	return r.Context().Value(topicsKey{}).([]string), true
 }
@@ -398,7 +398,18 @@ func (h *Hub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	// Hand the delegate the topics derived from the query string this
 	// handler already parsed and validated, rather than leaving it to
 	// re-parse and re-derive them.
-	r = r.WithContext(context.WithValue(ctx, topicsKey{}, subscriptionTopics(q, replayAll)))
+	ctx = context.WithValue(ctx, topicsKey{}, subscriptionTopics(q, replayAll))
+	// Announce the connection the way Auth0's Events API does: a
+	// :connected readiness comment plus a retry: reconnect hint. Both are
+	// non-events, so SSE readers that skip comments / retry: ignore the
+	// frame. It is written when the subscriber is registered (see
+	// ready.go), not before, so a client that has read it can publish and
+	// be sure to receive. It goes through dw, so a write after the
+	// handler returned is suppressed.
+	r = r.WithContext(withOnReady(ctx, func() {
+		_, _ = dw.Write(h.connectFrame)
+		dw.Flush()
+	}))
 
 	// Pre-flush SSE response headers so http.Client.Do returns
 	// immediately, rather than blocking until the first event lands.
@@ -417,12 +428,6 @@ func (h *Hub) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		// also try to write into the wire body; just return.
 		return
 	}
-	// Announce the connection the way Auth0's Events API does: a
-	// :connected readiness comment plus a retry: reconnect hint, before
-	// the library streams events. Both are non-events, so SSE readers
-	// that skip comments / retry: ignore the frame.
-	_, _ = dw.Write(h.connectFrame)
-	dw.Flush()
 	server.ServeHTTP(dw, r)
 }
 
