@@ -60,6 +60,14 @@ func TestRun_UnknownFlag(t *testing.T) {
 	assert.Empty(t, out.String())
 }
 
+func TestExitCode(t *testing.T) {
+	var out bytes.Buffer
+	assert.Equal(t, 0, exitCode([]string{"-version"}, &out))
+	assert.Equal(t, version.String()+"\n", out.String())
+
+	assert.Equal(t, 1, exitCode([]string{"-nope"}, io.Discard))
+}
+
 func TestRun_InvalidConfig(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "off")
 	t.Setenv("HTTPS_ADDR", "off")

@@ -37,13 +37,19 @@ import (
 )
 
 func main() {
+	os.Exit(exitCode(os.Args[1:], os.Stdout))
+}
+
+// exitCode runs the server until SIGINT or SIGTERM and returns the process
+// exit code: 0 on a clean exit, 1 when run fails.
+func exitCode(args []string, stdout io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.Stdout)
-	stop()
-	if err != nil {
+	defer stop()
+	if err := run(ctx, args, stdout); err != nil {
 		stdLog.Printf("fatal: %v", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // run wires every dependency, starts the listeners, and blocks until ctx is
