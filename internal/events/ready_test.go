@@ -71,8 +71,10 @@ func TestReadyReplayer_InnerPanicKeepsConnectedFrameForLaterSubscribers(t *testi
 				w.(http.Flusher).Flush()
 				srv.ServeHTTP(w, r)
 			}))
-			t.Cleanup(ts.Close)
+			// Cleanups run LIFO: close the server (waiting out every handler)
+			// while Joe is still alive, then shut Joe down.
 			t.Cleanup(func() { _ = joe.Shutdown(context.Background()) })
+			t.Cleanup(ts.Close)
 
 			if tc.onPut {
 				// Trip the panic before anyone subscribes.
