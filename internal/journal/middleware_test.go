@@ -365,3 +365,15 @@ func TestRecorder_FlushFirstCommits200AndUnwrapReachesWriter(t *testing.T) {
 	r.WriteHeader(http.StatusTeapot)
 	assert.Equal(t, []int{http.StatusOK}, statuses, "later header does not recommit")
 }
+
+func TestTrackStored_ReportsMarkStored(t *testing.T) {
+	ctx, stored := TrackStored(context.Background())
+	assert.False(t, stored())
+
+	MarkStored(ctx)
+	assert.True(t, stored())
+
+	ctx2, stored2 := TrackStored(context.Background())
+	MarkRedact(ctx2)
+	assert.True(t, stored2())
+}
