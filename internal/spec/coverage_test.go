@@ -121,3 +121,112 @@ func TestValidator_ValidateRequestMatcher_Errors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "matcher body json: ")
 }
+
+const compositionSpec = `{
+  "openapi": "3.0.0",
+  "info": {"title":"t","version":"1"},
+  "servers": [{"url":"http://x/api/v2"}],
+  "paths": {
+    "/all": {"get": {"operationId":"all","responses":{"200":{"description":"ok","content":{"application/json":{"schema":{
+      "allOf":[
+        {"type":"object","properties":{"a":{"type":"string"}}},
+        {"type":"object","properties":{"b":{"type":"integer"}}}
+      ]}}}}}}},
+    "/one": {"get": {"operationId":"one","responses":{"200":{"description":"ok","content":{"application/json":{"schema":{
+      "oneOf":[
+        {"type":"object","properties":{"n":{"type":"integer"}}},
+        {"type":"object","properties":{"n":{"type":"integer"},"m":{"type":"string"}}}
+      ]}}}}}}}
+  }
+}`
+
+func compositionOps(t *testing.T) (*Validator, Operation, Operation) {
+	t.Helper()
+	s, err := Load([]byte(compositionSpec))
+	require.NoError(t, err)
+	v, err := NewValidator(s)
+	require.NoError(t, err)
+	var all, one Operation
+	for op := range s.Operations() {
+		if op.Op.OperationID == "all" {
+			all = op
+		} else {
+			one = op
+		}
+	}
+	return v, all, one
+}
+
+func TestCompositionDeferral_AllOfNeedsEveryBranchSatisfied(t *testing.T) {
+	v, all, _ := compositionOps(t)
+	body := []byte(`{"a":1,"b":"x"}`)
+
+	require.Error(t, v.ValidateRegistrationDeferring(all, 200, body, nil, nil), "both branches fail without deferral")
+	// Skipping only /a leaves the second branch failing at /b: not satisfied.
+	assert.Error(t, v.ValidateRegistrationDeferring(all, 200, body, []string{"/a"}, nil))
+	// Skipping both fields satisfies every branch.
+	assert.NoError(t, v.ValidateRegistrationDeferring(all, 200, body, []string{"/a", "/b"}, nil))
+}
+
+func TestCompositionDeferral_OneOfAmbiguityAndRebase(t *testing.T) {
+	v, _, one := compositionOps(t)
+
+	// Both branches accept {"n":1} as is, so the oneOf fails and a deferred
+	// field cannot pick between them.
+	assert.Error(t, v.ValidateRegistrationDeferring(one, 200, []byte(`{"n":1}`), nil, []string{"/m"}))
+
+	// Deferring the whole value (a text pointer equal to the union's own
+	// location) is rebased to "" inside each branch; a type mismatch still
+	// counts, so a wrong-typed field keeps failing.
+	assert.Error(t, v.ValidateRegistrationDeferring(one, 200, []byte(`{"n":"x"}`), nil, []string{""}))
+	// Skip pointers outside the union's location do not apply to it.
+	assert.Error(t, v.ValidateRegistrationDeferring(one, 200, []byte(`{"n":"x"}`), []string{"/other"}, nil))
+	// Skipping the failing field decides it: neither branch passes outright.
+	assert.NoError(t, v.ValidateRegistrationDeferring(one, 200, []byte(`{"n":"x"}`), []string{"/n"}, nil))
+}
+
+func TestCompositionSatisfied_WithoutSchemaIsFalse(t *testing.T) {
+	se := &openapi3.SchemaError{Value: 1, SchemaField: "anyOf"}
+	assert.False(t, compositionSatisfied(se, []string{"/x"}, nil))
+	assert.Error(t, filterSkippedErrors(se, []string{"/x"}, nil))
+}
+
+func TestRebase(t *testing.T) {
+	assert.Equal(t, []string{"", "/b"}, rebase([]string{"/a", "/a/b", "/c"}, "/a"))
+	assert.Nil(t, rebase([]string{"/x"}, "/a"))
+	assert.Equal(t, []string{""}, rebase([]string{""}, ""))
+}
+
+func TestCompositionSatisfied_HandBuilt(t *testing.T) {
+	branch := openapi3.NewObjectSchema().WithProperty("n", openapi3.NewIntegerSchema())
+
+	t.Run("pointers outside the composition do not apply", func(t *testing.T) {
+		se := &openapi3.SchemaError{Value: map[string]any{"n": "x"}, Schema: openapi3.NewAnyOfSchema(branch), SchemaField: "anyOf"}
+		assert.False(t, compositionSatisfied(se, []string{"/elsewhere"}, nil))
+		assert.True(t, compositionSatisfied(se, []string{"/n"}, nil))
+	})
+
+	t.Run("an unresolved branch is ignored", func(t *testing.T) {
+		anyOf := &openapi3.Schema{AnyOf: openapi3.SchemaRefs{{Value: nil}, {Value: branch}}}
+		se := &openapi3.SchemaError{Value: map[string]any{"n": "x"}, Schema: anyOf, SchemaField: "anyOf"}
+		assert.True(t, compositionSatisfied(se, []string{"/n"}, nil), "the resolved branch still decides")
+
+		none := &openapi3.Schema{AnyOf: openapi3.SchemaRefs{{Value: nil}}}
+		se = &openapi3.SchemaError{Value: map[string]any{"n": "x"}, Schema: none, SchemaField: "anyOf"}
+		assert.False(t, compositionSatisfied(se, []string{"/n"}, nil), "no branch passed")
+	})
+}
+
+func TestFilterSkippedErrors_NestedCompositionIgnoresOtherLocations(t *testing.T) {
+	branch := openapi3.NewObjectSchema().WithProperty("n", openapi3.NewIntegerSchema())
+	root := openapi3.NewObjectSchema().WithProperty("p", openapi3.NewAnyOfSchema(branch).NewRef().Value)
+	value := map[string]any{"p": map[string]any{"n": "x"}}
+
+	err := root.VisitJSON(value, openapi3.MultiErrors())
+	require.Error(t, err)
+
+	// /q is neither at nor under the composition at /p: nothing to re-check.
+	assert.Error(t, filterSkippedErrors(err, []string{"/q"}, nil))
+	// /p/n sits under it and decides the branch.
+	assert.NoError(t, filterSkippedErrors(err, []string{"/p/n"}, nil))
+}
