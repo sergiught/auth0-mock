@@ -969,8 +969,7 @@ func awaitConnected(r *bufio.Reader, body io.Closer, timeout time.Duration) erro
 		return err
 	case <-timer.C:
 		_ = body.Close()
-		err := <-res // Wait for the reader goroutine to exit.
-		_ = err
+		<-res // Wait for the reader goroutine to exit.
 		return fmt.Errorf("subscribe: no :connected frame within %s", timeout)
 	}
 }

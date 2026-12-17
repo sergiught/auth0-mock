@@ -85,6 +85,7 @@ func SubscribeEvents(t testing.TB, c *auth0mock.Client, bearer, query string) *S
 
 	r := bufio.NewReader(resp.Body)
 	if err := awaitConnected(r, resp.Body, connectTimeout); err != nil {
+		_ = resp.Body.Close()
 		cancel()
 		t.Fatalf("auth0mocktest: subscribe: %v", err)
 	}
@@ -162,8 +163,7 @@ func awaitConnected(r *bufio.Reader, body io.Closer, timeout time.Duration) erro
 		return err
 	case <-timer.C:
 		_ = body.Close()
-		err := <-res // Wait for the reader goroutine to exit.
-		_ = err
+		<-res //nolint:errcheck // Only waiting for the reader goroutine to exit.
 		return fmt.Errorf("no :connected frame within %s", timeout)
 	}
 }

@@ -75,8 +75,9 @@ func newLiveMock(t *testing.T) (*auth0mock.Client, string) {
 }
 
 // SubscribeEvents must return only once the subscription is registered,
-// so a push issued straight after it is never lost. Without the wait
-// this flaked within a few iterations.
+// so a push issued straight after it is never lost. With the server fix
+// in place but the client wait disabled, this 50-iteration test still
+// failed in about 3 of 20 runs.
 func TestSubscribeEvents_PushRightAfterSubscribeIsDelivered(t *testing.T) {
 	t.Parallel()
 	c, bearer := newLiveMock(t)

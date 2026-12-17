@@ -87,6 +87,7 @@ func TestNextEvent_TimeoutFatals(t *testing.T) {
 }
 
 func TestSubscribeEvents_NoConnectedFrame_Fatals(t *testing.T) {
+	t.Parallel()
 	// A 200 event-stream that never sends ":connected" must fatal
 	// rather than hand back a stream that may not be registered.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

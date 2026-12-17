@@ -129,8 +129,8 @@ func subscriptionTopics(q url.Values, replayAll bool) []string {
 // the assertion cannot fail on any request a caller can send. If the
 // wiring ever changes, a panic recovered into a 500 is the honest
 // outcome: the alternative — returning allowed=false — makes go-sse
-// return without writing, so the client sees the 200 and :connected
-// frame serveHTTP already sent, then a bare EOF.
+// return without writing, so the client sees the 200 serveHTTP already
+// sent, then a bare EOF with no :connected frame.
 func (h *Hub) onSession(_ http.ResponseWriter, r *http.Request) (topics []string, allowed bool) {
 	return r.Context().Value(topicsKey{}).([]string), true
 }

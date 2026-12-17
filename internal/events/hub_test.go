@@ -904,16 +904,24 @@ func TestHub_Handler_RepeatedEventTypeStillFilters(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	got := make(chan string, 8)
+	connected := make(chan struct{})
 	go func() {
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
-			if line := scanner.Text(); strings.HasPrefix(line, "id: ") {
+			line := scanner.Text()
+			if line == ":connected" {
+				close(connected)
+			} else if strings.HasPrefix(line, "id: ") {
 				got <- strings.TrimPrefix(line, "id: ")
 			}
 		}
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-connected:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "no :connected frame")
+	}
 	for _, e := range []struct{ typ, id string }{
 		{"user.created", "c1"},
 		{"user.updated", "u1"}, // Not requested by this subscriber.
@@ -983,17 +991,20 @@ func TestHub_Handler_MultipleSubscribersEachReceiveOnce(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	var wg sync.WaitGroup
+	var subscribed sync.WaitGroup
+	subscribed.Add(2)
 	received := make([]string, 2)
 
 	openAndRead := func(idx int, query string) {
 		r, cancel := subscribe(t, srv, query)
 		defer cancel()
+		subscribed.Done()
 		received[idx] = readOneEvent(t, r, 2*time.Second)
 	}
 
 	wg.Go(func() { openAndRead(0, "") })
 	wg.Go(func() { openAndRead(1, "?event_type=user.created") })
-	time.Sleep(100 * time.Millisecond)
+	subscribed.Wait()
 
 	require.NoError(t, h.Publish(events.Event{
 		Type: "user.created", ID: "evt-x",
