@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	stdLog "log"
 	"os"
 	"os/signal"
@@ -35,22 +36,22 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.Stdout)
+	stop()
+	if err != nil {
 		stdLog.Printf("fatal: %v", err)
 		os.Exit(1)
 	}
 }
 
-// run wires every dependency, starts the listeners, and blocks until the
-// orchestrator returns. Returning an error here lets main() defer cleanups
-// before exiting non-zero — using log.Fatal / os.Exit directly would skip
-// any pending defers (signal.NotifyContext's stop, in particular).
-func run() error {
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Parse()
-	if *showVersion {
-		fmt.Println(version.String())
-		return nil
+// run wires every dependency, starts the listeners, and blocks until ctx is
+// cancelled or the orchestrator fails. Returning an error here lets main()
+// stop the signal context before exiting non-zero — using log.Fatal /
+// os.Exit directly would skip it.
+func run(ctx context.Context, args []string, stdout io.Writer) error {
+	if exit, err := parseFlags(args, stdout); exit {
+		return err
 	}
 
 	cfg, err := config.Load()
@@ -178,9 +179,6 @@ func run() error {
 
 	orc := server.NewOrchestrator(servers...).WithShutdownTimeout(cfg.ShutdownTimeout)
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	watchSeed(ctx, seedMgr)
 
 	if err := orc.Start(ctx); err != nil {
@@ -188,6 +186,22 @@ func run() error {
 	}
 	log.Info().Msg("shutdown complete")
 	return nil
+}
+
+// parseFlags parses the command line. The result exit is true when run should return
+// err straight away: a flag error, or -version, which prints the version to
+// stdout and succeeds.
+func parseFlags(args []string, stdout io.Writer) (exit bool, err error) {
+	flags := flag.NewFlagSet("auth0-mock", flag.ContinueOnError)
+	showVersion := flags.Bool("version", false, "print version and exit")
+	if err := flags.Parse(args); err != nil {
+		return true, err
+	}
+	if *showVersion {
+		_, err := fmt.Fprintln(stdout, version.String())
+		return true, err
+	}
+	return false, nil
 }
 
 // loadSeed builds the seed manager for SEED_FILE; empty path means no seed.
