@@ -6,6 +6,6 @@
   "scripts": { "test": "node --test" },
   "devDependencies": {
     "jose": "6.2.15",
-    "testcontainers": "12.2.1"
+    "testcontainers": "12.2.3"
   }
 }
