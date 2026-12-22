@@ -211,7 +211,7 @@ paths:
                 properties:
                   expectations:
                     type: array
-                    items: { $ref: "#/components/schemas/Expectation" }
+                    items: { $ref: "#/components/schemas/RegisteredExpectation" }
     delete:
       tags: [Expectations]
       summary: Clear expectations — one (with a body) or all (with no body).
@@ -233,6 +233,26 @@ paths:
       responses:
         "204": { description: Expectation(s) cleared. }
         "400": { description: Body was present but could not be parsed or was missing method/path. }
+  /admin0/expectations/{id}:
+    get:
+      tags: [Expectations]
+      summary: Return one expectation, with the number of times it was served.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The expectation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RegisteredExpectation" }
+        "404": { description: No expectation has this id (`unknown_id`). }
+    delete:
+      tags: [Expectations]
+      summary: Remove one expectation. An unknown id is a no-op.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Expectation removed (or never existed). }
   /admin0/authorize-errors:
     post:
       tags: [Authorize errors]
@@ -1108,6 +1128,20 @@ components:
             answers the operations it handles before ordinary stubs. Set this
             to let the stub win over the store instead, for example to force
             an error. It has no effect when the store is off.
+    RegisteredExpectation:
+      description: A stored expectation, as the mock returns it.
+      allOf:
+        - $ref: "#/components/schemas/Expectation"
+        - type: object
+          required: [id, hits]
+          properties:
+            id:
+              type: string
+              description: The ID assigned to this registration.
+            hits:
+              type: integer
+              format: int64
+              description: How many times this expectation has been served.
     RequestMatcher:
       type: object
       description: |
