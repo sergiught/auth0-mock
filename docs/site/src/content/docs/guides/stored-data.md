@@ -206,14 +206,14 @@ docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
   ghcr.io/sergiught/auth0-mock:latest
 ```
 
-In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, the version is pinned as in the example, and the role is something for the apply to create:
+In another terminal, put this in `main.tf`. The provider block stays empty because its settings come from the environment, the version constraint accepts any later 1.x release, and the role is something for the apply to create:
 
 ```hcl
 terraform {
   required_providers {
     auth0 = {
       source  = "auth0/auth0"
-      version = "1.62.0"
+      version = "~> 1.62"
     }
   }
 }
