@@ -343,9 +343,9 @@ func registerExpectation(base string, hc *http.Client, exp expectation) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusNoContent {
+	if resp.StatusCode != http.StatusCreated {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("expectation for %s %s rejected: got HTTP %d, want 204: %s",
+		return fmt.Errorf("expectation for %s %s rejected: got HTTP %d, want 201: %s",
 			exp.Method, exp.Path, resp.StatusCode, body)
 	}
 	return nil

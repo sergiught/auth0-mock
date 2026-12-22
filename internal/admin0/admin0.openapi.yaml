@@ -181,7 +181,17 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/Expectation" }
       responses:
-        "204": { description: Expectation stored. }
+        "201":
+          description: Expectation stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                    description: The ID assigned to this registration.
         "400":
           description: |
             Body could not be parsed, names an unknown operation, violates
