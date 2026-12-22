@@ -122,12 +122,10 @@ jobs:
         run: node --test internal/ui/test/*.test.js
       - name: make test-examples
         run: make test-examples
-      # Only `make demo` and `make demo-sdk` run these two, so compile them here
-      # to catch dependency bumps that break them.
-      - name: build examples/consumer and examples/sdk
-        run: |
-          (cd examples/consumer && go build -o /dev/null .)
-          (cd examples/sdk && go build -o /dev/null .)
+      - name: make demo
+        run: make demo
+      - name: make demo-sdk
+        run: make demo-sdk
 
   testcontainers:
     name: testcontainers (Go, Node, Python, Java)
