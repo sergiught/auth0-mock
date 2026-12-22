@@ -1,13 +1,17 @@
 package admin0_test
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/admin0"
+	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
 func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
@@ -48,4 +52,17 @@ func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
 		require.NotNilf(t, op, "%s %s missing", method, path)
 		assert.Containsf(t, op.Tags, tag, "%s %s missing tag %s", method, path, tag)
 	}
+
+	// Walk the real router too, so a new route cannot be left out of the spec.
+	// Events and Validator are set because the events routes need them.
+	r := chi.NewRouter()
+	admin0.Mount(r, admin0.Deps{Validator: &spec.Validator{}, Events: &captureHub{}})
+	require.NoError(t, chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		path := strings.Replace(route, "/permissions/*", "/permissions/{audience}", 1)
+		item := doc.Paths.Value(path)
+		if assert.NotNilf(t, item, "missing path %s", path) {
+			assert.NotNilf(t, item.GetOperation(method), "%s %s missing", method, path)
+		}
+		return nil
+	}))
 }

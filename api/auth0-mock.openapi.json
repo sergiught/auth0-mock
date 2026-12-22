@@ -72130,6 +72130,32 @@
         ],
         "type": "object"
       },
+      "RegisteredExpectation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Expectation"
+          },
+          {
+            "properties": {
+              "hits": {
+                "description": "How many times this expectation has been served.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "id": {
+                "description": "The ID assigned to this registration.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "hits"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A stored expectation, as the mock returns it."
+      },
       "ReplaceSynchronizedGroupsRequestContent": {
         "additionalProperties": false,
         "properties": {
@@ -85233,7 +85259,7 @@
                   "properties": {
                     "expectations": {
                       "items": {
-                        "$ref": "#/components/schemas/Expectation"
+                        "$ref": "#/components/schemas/RegisteredExpectation"
                       },
                       "type": "array"
                     }
@@ -85290,6 +85316,60 @@
           }
         },
         "summary": "Register (or replace) a canned response for a Management API operation.",
+        "tags": [
+          "Expectations"
+        ]
+      }
+    },
+    "/admin0/expectations/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Expectation removed (or never existed)."
+          }
+        },
+        "summary": "Remove one expectation. An unknown id is a no-op.",
+        "tags": [
+          "Expectations"
+        ]
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredExpectation"
+                }
+              }
+            },
+            "description": "The expectation."
+          },
+          "404": {
+            "description": "No expectation has this id (`unknown_id`)."
+          }
+        },
+        "summary": "Return one expectation, with the number of times it was served.",
         "tags": [
           "Expectations"
         ]
