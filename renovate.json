@@ -35,6 +35,11 @@
       "enabled": false
     },
     {
+      "description": "Skip Go module versions that need a newer Go than the go directive allows. The rule above only stops Renovate from editing the directive itself; `go get` still raises it when a dependency needs a newer Go.",
+      "matchManagers": ["gomod"],
+      "constraintsFiltering": "strict"
+    },
+    {
       "description": "Group all Go minor + patch updates into one PR",
       "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch"],
@@ -79,6 +84,11 @@
       "matchFileNames": ["examples/**"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "examples"
+    },
+    {
+      "description": "Never bump the minimum Node or Python version an example supports. Raise it by hand when an example needs it.",
+      "matchDepTypes": ["engines", "requires-python"],
+      "enabled": false
     },
     {
       "description": "Major bumps always get their own PR for human review",
