@@ -109,7 +109,9 @@ jobs:
           cache: true
           cache-dependency-path: |
             go.sum
+            examples/consumer/go.sum
             examples/go/go.sum
+            examples/sdk/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
@@ -120,6 +122,12 @@ jobs:
         run: node --test internal/ui/test/*.test.js
       - name: make test-examples
         run: make test-examples
+      # Only `make demo` and `make demo-sdk` run these two, so compile them here
+      # to catch dependency bumps that break them.
+      - name: build examples/consumer and examples/sdk
+        run: |
+          (cd examples/consumer && go build -o /dev/null .)
+          (cd examples/sdk && go build -o /dev/null .)
 
   testcontainers:
     name: testcontainers (Go, Node, Python, Java)
