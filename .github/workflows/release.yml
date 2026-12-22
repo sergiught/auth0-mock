@@ -154,7 +154,7 @@ jobs:
       # was unaffected by the v3 flag changes.
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6
         with:
-          cosign-release: 'v3.1.6'
+          cosign-release: 'v3.1.7'
 
       # anchore/sbom-action/download-syft v0.24.0 — syft is required on PATH so
       # the sboms block in .goreleaser.yaml can generate SPDX-JSON SBOMs for
