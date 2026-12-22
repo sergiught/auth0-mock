@@ -86,6 +86,12 @@
       "groupName": "examples"
     },
     {
+      "description": "Skip this repo's own module in examples/sdk. Its go.mod replaces it with the local code, so a bump changes nothing.",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/sergiught/auth0-mock"],
+      "enabled": false
+    },
+    {
       "description": "Never bump the minimum Node or Python version an example supports. Raise it by hand when an example needs it.",
       "matchDepTypes": ["engines", "requires-python"],
       "enabled": false
