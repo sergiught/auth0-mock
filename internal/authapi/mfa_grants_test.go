@@ -2,6 +2,7 @@ package authapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sync"
 	"testing"
@@ -91,4 +92,24 @@ func TestMFAGrants_ConcurrentSuccessMintsOnce(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, ok, "exactly one concurrent submission may succeed: %v", codes)
+}
+
+// TestMFAGrants_ConcurrentSuccessMintsOnce only loses the race after check
+// when the goroutines happen to overlap, so spend the token inside check to
+// reach that refusal on every run.
+func TestRedeemMFAToken_SpentDuringCheck(t *testing.T) {
+	ms := mfa.NewStore()
+	tok := ms.Issue(mfa.Context{ClientID: "demo", Subject: "alice"})
+	h := &TokenHandler{MFA: ms}
+
+	w := httptest.NewRecorder()
+	_, ok := h.redeemMFAToken(w, &tokenRequest{ClientID: "demo", MFAToken: tok}, func(mfa.Context) *mfaRejection {
+		_, consumed := ms.Consume(tok)
+		require.True(t, consumed)
+		return nil
+	})
+
+	assert.False(t, ok)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "Malformed or expired mfa_token")
 }
