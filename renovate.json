@@ -12,6 +12,17 @@
   "labels": ["dependencies"],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 0,
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**"
+  ],
   "vulnerabilityAlerts": {
     "labels": ["security", "dependencies"],
     "schedule": ["at any time"]
@@ -29,6 +40,19 @@
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "go-deps (non-major)",
       "automerge": false
+    },
+    {
+      "description": "Update indirect Go dependencies too. Renovate skips them by default, but Scorecard counts their advisories.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "description": "Skip major bumps of indirect Go dependencies. The direct dependency decides which major version it imports.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "description": "Group all GitHub Actions updates into one PR",
@@ -51,13 +75,19 @@
       "groupName": "docs site npm"
     },
     {
+      "description": "Group all minor + patch updates under examples/ into one PR. The top-level ignorePaths is the config:recommended list without **/examples/**, so that Renovate scans them.",
+      "matchFileNames": ["examples/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "examples"
+    },
+    {
       "description": "Major bumps always get their own PR for human review",
       "matchUpdateTypes": ["major"],
       "labels": ["dependencies", "major-bump"],
       "automerge": false
     }
   ],
-  "postUpdateOptions": ["gomodTidy"],
+  "postUpdateOptions": ["gomodTidyAll"],
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 6am on the first day of the month"]
