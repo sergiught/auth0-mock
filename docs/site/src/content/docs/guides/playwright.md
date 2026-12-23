@@ -7,7 +7,7 @@ sidebar:
 
 Playwright can drive a real Auth0 SPA login against the mock: the app redirects to `/authorize`, the mock sends the browser back with a code, and the SDK swaps it for tokens. There is no tenant, no stubbed SDK and no test user to keep alive. These snippets ran against the mock with `@auth0/auth0-spa-js` and Playwright 1.66.1 in Chromium, Firefox and WebKit.
 
-In the snippets, `#login` and `#out` are the login button and a status element of your own app. Swap in your own selectors. The labels on the mock's login page (`Email address`, `Password`, `Continue`) are fixed.
+In the snippets, `#login` and `#out` are the login button and a status element of your own app, and `npm run dev` on port `5173` is how that app starts. Swap in your own. The labels on the mock's login page (`Email address`, `Password`, `Continue`) are fixed.
 
 ## Start the mock
 
@@ -18,6 +18,7 @@ Playwright can start the mock and the app for you:
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
+  retries: 1,
   use: {
     baseURL: 'http://localhost:5173',
     ignoreHTTPSErrors: true,
@@ -39,9 +40,13 @@ export default defineConfig({
 });
 ```
 
-The mock's HTTPS certificate is self-signed, so set `ignoreHTTPSErrors`. Keep `gracefulShutdown` too. Without it, Playwright kills the `docker` command and the container keeps running.
+The mock's HTTPS certificate is self-signed, so set `ignoreHTTPSErrors`. Chromium runs still print `TLS handshake error ... unknown certificate` lines from the mock, which are harmless. Keep `gracefulShutdown` too. Without it, Playwright kills the `docker` command and the container keeps running. Playwright ignores it on Windows, so there you stop the container with `docker stop`.
+
+`retries: 1` covers a failure seen on Linux: just after Playwright had started the container, a first login sometimes failed with `net::ERR_NETWORK_CHANGED`, and the retry passed.
 
 Port `8443` is the HTTPS listener the SPA SDK talks to, and `8080` is the plain-HTTP listener, used here for the health check and the admin API. The mock refuses to start when a listener can be reached from other machines, because `/admin0` is unauthenticated and can mint tokens. The image binds `0.0.0.0`, so Docker needs `ADMIN_ALLOW_REMOTE=true`. The `127.0.0.1` in `-p` keeps the ports on your machine.
+
+In CI this config needs Docker on the runner, and Playwright stops with an error if a mock already runs there as a service container. See [Testcontainers and CI](/auth0-mock/guides/testcontainers-and-ci/).
 
 Point the SDK's `domain` at the mock:
 
@@ -76,12 +81,14 @@ test('logs in through the SDK redirect', async ({ page }) => {
 
 ## Log in through the login page
 
-To fill in a form, add `-e LOGIN_PAGE=true` to the `docker run` command in the config:
+To fill in a form, add `-e LOGIN_PAGE=true` to the `docker run` command in the config, and stop any mock already on `8080`, because outside CI Playwright reuses whatever answers there:
 
 ```js
 command:
   'docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest',
 ```
+
+`LOGIN_PAGE` applies to the whole run. With it off, the form tests time out. With it on, every other login on this page needs the form steps after the click, the setup file too.
 
 The login page is on the mock's origin. Playwright follows the redirect there, so fill in the form as on any other page:
 
@@ -105,6 +112,10 @@ To see how your login handles a blocked user, add a failure rule first. This tes
 ```js
 import { test, expect } from '@playwright/test';
 
+test.afterEach(async ({ request }) => {
+  await request.delete('http://localhost:8080/admin0/authorize-errors', { failOnStatusCode: true });
+});
+
 test('shows an error for a blocked user', async ({ page, request }) => {
   await request.post('http://localhost:8080/admin0/authorize-errors', {
     data: {
@@ -112,6 +123,7 @@ test('shows an error for a blocked user', async ({ page, request }) => {
       error: 'access_denied',
       error_description: 'Account blocked',
     },
+    failOnStatusCode: true,
   });
 
   await page.goto('/');
@@ -123,9 +135,11 @@ test('shows an error for a blocked user', async ({ page, request }) => {
 });
 ```
 
+The `afterEach` removes every failure rule, so a reused mock doesn't keep this one.
+
 ## Set permissions per test
 
-Register the permissions an audience's tokens carry with the admin API. The `request` fixture can do this from the test itself. This test logs in with the login page off, so run it against the mock from [Start the mock](#start-the-mock); with `LOGIN_PAGE=true`, add the form steps from the previous section after the click:
+Register the permissions an audience's tokens carry with the admin API. The `request` fixture can do this from the test itself. This test logs in with the login page off:
 
 ```js
 import { test, expect } from '@playwright/test';
@@ -138,7 +152,7 @@ test.describe('permissions', () => {
   });
 
   test('gets the permissions set for this test', async ({ page, request }) => {
-    await request.put(url, { data: ['read:orders'] });
+    await request.put(url, { data: ['read:orders'], failOnStatusCode: true });
 
     await page.goto('/');
     await page.click('#login');
@@ -148,7 +162,7 @@ test.describe('permissions', () => {
 });
 ```
 
-The `afterEach` removes the permissions even when an assertion fails, so the next test starts clean. The path after `/admin0/permissions/` is the audience, URL slashes included. Tests that run at the same time share these permissions. To give each test its own, see the next section.
+The `afterEach` removes the permissions even when an assertion fails, so the next test starts clean. The path after `/admin0/permissions/` is the audience, URL slashes included. Without `failOnStatusCode`, Playwright's `request` doesn't fail on a `4xx`, so a rejected call goes unnoticed. Tests that run at the same time share these permissions. To give each test its own, see the next section.
 
 ## Run tests in parallel
 
@@ -179,22 +193,26 @@ import { test, expect } from './fixtures.js';
 test('gets its own permissions', async ({ page, request }) => {
   await request.put('http://localhost:8080/admin0/permissions/https://api.example.test/', {
     data: ['read:orders'],
+    failOnStatusCode: true,
   });
 
   await page.goto('/');
   await page.click('#login');
   await expect(page.locator('#out')).toHaveText(/^USER /);
+  // The access token for https://api.example.test/ now has permissions: ['read:orders'].
 });
 ```
 
 - `page` and `request` both send the header, so the permissions and the login land in the same namespace. Your app needs no change.
+- A `beforeAll` hook gets its own namespace, which is deleted before the test starts, so set state in the test or in `beforeEach`.
 - Deleting the namespace is the cleanup. The mock allows 256 namespaces at once (`NAMESPACE_MAX`).
 - The header goes on every request the page makes. Chromium blocks calls to another origin that doesn't list `X-Auth0-Mock-Namespace` in `Access-Control-Allow-Headers`.
-- A server that calls the mock itself does not pass the header on. Use the [path prefix](/auth0-mock/guides/parallel-tests/#header-or-prefix) there.
+- An API that only checks tokens needs no change, because the signing key and issuer are the same in every namespace.
+- An app that logs in on the server can't use this fixture, because its server doesn't send the header. Give that app a [path prefix](/auth0-mock/guides/parallel-tests/#header-or-prefix) and leave the fixture out, since a request whose header and prefix differ gets a `400`.
 
 ## Reuse a login
 
-Log in once, save the browser state and start the other tests from it. The saved state holds the mock's session cookie, and also the tokens if your app uses `cacheLocation: 'localstorage'`. Either way, the login is restored. Log in with the login page off in a setup file:
+Log in once, save the browser state and start the other tests from it. Use `cacheLocation: 'localstorage'` in your app, so the saved state holds the tokens. Without it, the SDK has to log in again silently with the mock's session cookie: that needs third-party cookies for an app on `http://localhost`, and a test that logs out or calls `/admin0/reset` ends the login for the others. Log in with the login page off in a setup file:
 
 ```js
 // tests/auth.setup.js
@@ -212,7 +230,7 @@ Then add these projects to the config, and import `devices` from `@playwright/te
 
 ```js
 projects: [
-  { name: 'setup', testMatch: /.*\.setup\.js/ },
+  { name: 'setup', testMatch: /.*\.setup\.[jt]s/ },
   {
     name: 'chromium',
     use: { ...devices['Desktop Chrome'], storageState: 'playwright/.auth/user.json' },
@@ -223,7 +241,7 @@ projects: [
 
 Add `playwright/.auth` to `.gitignore`. In tests that reuse the login, use the plain `test` from `@playwright/test`, not the namespace fixture, because the login was made in the default namespace.
 
-Every test in the `chromium` project now starts logged in. In a file whose tests log in themselves, start from an empty state:
+Every test in the `chromium` project now starts logged in, and the saved tokens keep the permissions they had at setup. In a file whose tests set permissions or log in themselves, start from an empty state:
 
 ```js
 test.use({ storageState: { cookies: [], origins: [] } });
