@@ -36,7 +36,7 @@ func (h *AuthorizeHandler) stepUp(w http.ResponseWriter, q url.Values, sid strin
 	logins := storedLogins(h.Token.storedBySubject(login.Subject, login.Stored))
 	name := login.Name
 	// A name the user no longer has may be another user's by now.
-	if login.Stored && !slices.ContainsFunc(logins, func(l string) bool { return strings.EqualFold(strings.TrimSpace(name), l) }) {
+	if login.Stored && !slices.ContainsFunc(logins, func(l string) bool { return strings.EqualFold(name, l) }) {
 		name = ""
 	}
 	u := session.PendingUser{
