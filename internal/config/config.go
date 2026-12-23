@@ -2,14 +2,20 @@
 package config
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
+	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
 
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/tlscert"
 )
 
@@ -148,7 +154,7 @@ type Specification struct {
 func Load() (*Specification, error) {
 	var spec Specification
 	if err := env.Parse(&spec); err != nil {
-		return nil, fmt.Errorf("env parse: %w", err)
+		return nil, nameVariables(err)
 	}
 	// The env library swaps an empty value for envDefault; blank must mean
 	// "no default audience", so user logins get opaque access tokens.
@@ -161,6 +167,41 @@ func Load() (*Specification, error) {
 	return &spec, nil
 }
 
+// nameVariables rewrites the env library's parse errors, which name the Go
+// field, to name the environment variable, the value and what is accepted.
+func nameVariables(err error) error {
+	var all env.AggregateError
+	if !errors.As(err, &all) {
+		return fmt.Errorf("env parse: %w", err)
+	}
+	named := make([]error, len(all.Errors))
+	for i, e := range all.Errors {
+		named[i] = e
+		var parse env.ParseError
+		if !errors.As(e, &parse) {
+			continue
+		}
+		field, ok := reflect.TypeFor[Specification]().FieldByName(parse.Name)
+		if !ok {
+			continue
+		}
+		want := "a whole number"
+		switch {
+		case field.Type == reflect.TypeFor[time.Duration]():
+			want = "a duration such as 30s or 5m"
+		case field.Type.Kind() == reflect.Bool:
+			want = "true or false"
+		}
+		name := field.Tag.Get("env")
+		named[i] = fmt.Errorf("%s must be %s, got %q", name, want, os.Getenv(name))
+		// "9999999999999999999" is a whole number, so say why it is refused.
+		if errors.Is(parse.Err, strconv.ErrRange) {
+			named[i] = fmt.Errorf("%w: %w", named[i], strconv.ErrRange)
+		}
+	}
+	return errors.Join(named...)
+}
+
 // Validate checks the loaded Specification for mutually-exclusive or
 // nonsensical combinations. Run automatically by Load(); exported so
 // callers building a Specification programmatically (tests, embeds)
@@ -171,6 +212,15 @@ func (s *Specification) Validate() error {
 	// instead of leaving the operator guessing why nothing's listening.
 	if listenerOff(s.HTTPAddress) && listenerOff(s.HTTPSAddress) {
 		return fmt.Errorf("HTTP_ADDR and HTTPS_ADDR are both disabled — at least one must be a bind address (use \"off\" on only one to run single-protocol)")
+	}
+	if err := checkListener("HTTP_ADDR", s.HTTPAddress, "127.0.0.1:8080"); err != nil {
+		return err
+	}
+	if err := checkListener("HTTPS_ADDR", s.HTTPSAddress, "127.0.0.1:8443"); err != nil {
+		return err
+	}
+	if s.IssuerURL != "" && !validIssuer(s.IssuerURL) {
+		return fmt.Errorf(`ISSUER_URL must be "auto" or a full http:// or https:// address without "?" or "#", such as http://localhost:8080/, got %q`, s.IssuerURL)
 	}
 	if s.TokenLeeway < 0 {
 		return fmt.Errorf("TOKEN_LEEWAY must not be negative, got %s", s.TokenLeeway)
@@ -199,7 +249,7 @@ func (s *Specification) RemoteListeners() []string {
 
 // isRemoteAddr reports whether a host:port listener address can be reached
 // from other machines. No DNS lookup; an address that does not parse is not
-// flagged (the listener reports its own error).
+// flagged (checkListener reports it).
 func isRemoteAddr(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -218,6 +268,32 @@ func isRemoteAddr(addr string) bool {
 		return !ip.IsLoopback()
 	}
 	return true
+}
+
+// checkListener reports a listener address that cannot be bound because it is
+// not host:port or its port does not exist.
+func checkListener(name, addr, example string) error {
+	if listenerOff(addr) {
+		return nil
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err == nil {
+		_, err = net.DefaultResolver.LookupPort(context.Background(), "tcp", port)
+	}
+	if err != nil {
+		return fmt.Errorf(`%s must be "off" or a host:port address such as %s, got %q: %w`, name, example, addr, err)
+	}
+	return nil
+}
+
+// validIssuer reports whether issuer is "auto" or an address the discovery
+// document can append its endpoint paths to.
+func validIssuer(issuer string) bool {
+	if issuer == jwks.AutoIssuer {
+		return true
+	}
+	u, err := url.Parse(issuer)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && !strings.ContainsAny(issuer, "?#")
 }
 
 // listenerOff returns true when an HTTP_ADDR / HTTPS_ADDR value means

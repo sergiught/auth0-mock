@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -67,6 +69,66 @@ func TestValidate_OneListenerOffIsFine(t *testing.T) {
 	require.NoError(t, spec.Validate())
 }
 
+func TestLoad_BadValueNamesTheVariable(t *testing.T) {
+	tests := []struct{ name, value, want string }{
+		{"LOGIN_PAGE", "yes", `LOGIN_PAGE must be true or false, got "yes"`},
+		{"TOKEN_LEEWAY", "5", `TOKEN_LEEWAY must be a duration such as 30s or 5m, got "5"`},
+		{"NAMESPACE_MAX", "many", `NAMESPACE_MAX must be a whole number, got "many"`},
+		{"NAMESPACE_MAX", "3000000000", `NAMESPACE_MAX must be a whole number, got "3000000000": value out of range`},
+		{"MAX_REQUEST_BODY_BYTES", "9223372036854775808", `MAX_REQUEST_BODY_BYTES must be a whole number, got "9223372036854775808": value out of range`},
+		{"HTTP_ADDR", "8080", `HTTP_ADDR must be "off" or a host:port address such as 127.0.0.1:8080, got "8080": address 8080: missing port in address`},
+		{"HTTPS_ADDR", "https://localhost:8443", `HTTPS_ADDR must be "off" or a host:port address such as 127.0.0.1:8443, got "https://localhost:8443": address https://localhost:8443: too many colons in address`},
+		{"HTTP_ADDR", "127.0.0.1:99999", `HTTP_ADDR must be "off" or a host:port address such as 127.0.0.1:8080, got "127.0.0.1:99999": address 99999: invalid port`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name+"="+tt.value, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv(tt.name, tt.value)
+			_, err := Load()
+			assert.EqualError(t, err, tt.want)
+		})
+	}
+}
+
+func TestLoad_ReportsEveryBadValue(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("LOGIN_PAGE", "yes")
+	t.Setenv("TOKEN_LEEWAY", "5")
+	_, err := Load()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "LOGIN_PAGE must be")
+	assert.Contains(t, err.Error(), "TOKEN_LEEWAY must be")
+}
+
+func TestNameVariables_KeepsOtherErrors(t *testing.T) {
+	boom := errors.New("boom")
+	assert.EqualError(t, nameVariables(boom), "env parse: boom")
+
+	unknown := env.ParseError{Name: "NoSuchField", Err: errors.New("bang")}
+	err := nameVariables(env.AggregateError{Errors: []error{boom, unknown}})
+	assert.EqualError(t, err, "boom\n"+unknown.Error())
+}
+
+func TestLoad_IssuerURL(t *testing.T) {
+	for _, ok := range []string{"auto", "http://localhost:8080/", "https://tenant.example.com", "https://localhost:8443/tenant/"} {
+		t.Run(ok, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("ISSUER_URL", ok)
+			spec, err := Load()
+			require.NoError(t, err)
+			assert.Equal(t, ok, spec.IssuerURL)
+		})
+	}
+	for _, bad := range []string{"localhost:8080", "localhost", "AUTO", "http://", "http:///path", "ftp://localhost/", "http://localhost:8080/?x=1", "http://localhost:8080/#x", " http://localhost:8080/"} {
+		t.Run(bad, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("ISSUER_URL", bad)
+			_, err := Load()
+			assert.EqualError(t, err, `ISSUER_URL must be "auto" or a full http:// or https:// address without "?" or "#", such as http://localhost:8080/, got "`+bad+`"`)
+		})
+	}
+}
+
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
@@ -75,7 +137,7 @@ func clearEnv(t *testing.T) {
 		"DEFAULT_AUDIENCE", "ACCESS_TOKEN_TTL", "ID_TOKEN_TTL", "TOKEN_LEEWAY", "ADMIN_ALLOW_REMOTE", "LOG_LEVEL",
 		"SPEC_VALIDATION_STRICT", "READ_HEADER_TIMEOUT", "SHUTDOWN_TIMEOUT",
 		"EVENTS_REPLAY_BUFFER", "EVENTS_RECONNECT_HINT", "REQUEST_JOURNAL_SIZE",
-		"CORS_ALLOWED_ORIGINS", "SEED_FILE", "NAMESPACE_MAX",
+		"CORS_ALLOWED_ORIGINS", "SEED_FILE", "NAMESPACE_MAX", "LOGIN_PAGE",
 	} {
 		_ = os.Unsetenv(k)
 	}

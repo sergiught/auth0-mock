@@ -23,7 +23,7 @@ Environment variables (see [`.env.example`](https://github.com/sergiught/auth0-m
 | Variable | Default | Notes |
 |---|---|---|
 | `SIGNING_KEY_FILE` | _empty_ | PEM-encoded RSA key. Otherwise a fresh RS256 key is generated each boot |
-| `ISSUER_URL` | `https://localhost:8443/` | `iss` claim and OIDC discovery base. `auto` derives it from the request's address (scheme, host and port), so a token only verifies at the address it was minted at; `DEFAULT_AUDIENCE` is not derived per request in this mode and keeps its own default |
+| `ISSUER_URL` | `https://localhost:8443/` | `iss` claim and OIDC discovery base. Set a full `http://` or `https://` address, or `auto`; the mock refuses to start on anything else. `auto` derives it from the request's address (scheme, host and port), so a token only verifies at the address it was minted at; `DEFAULT_AUDIENCE` is not derived per request in this mode and keeps its own default |
 | `DEFAULT_AUDIENCE` | `https://localhost:8443/api/v2/` | Default `aud` if request doesn't supply one; blank or whitespace means no default audience, as on a tenant without one: user logins then get opaque access tokens that only `/userinfo` accepts, and `client_credentials` without an `audience` gets 403 `access_denied` |
 | `ACCESS_TOKEN_TTL` | `24h` | Minted access token lifetime |
 | `ID_TOKEN_TTL` | `24h` | Minted ID token lifetime |
