@@ -860,3 +860,41 @@ func TestStepUp_RenamedUser(t *testing.T) {
 		})
 	}
 }
+
+// A setup that is refused after its session ended asks for the password.
+func TestStepUp_SessionEndsWhileRefusing(t *testing.T) {
+	// The session ends when the submission reads the clock for the nth time.
+	finished := false
+	for n := 1; ; n++ {
+		f := newStoreFixture(t)
+		f.create(storedAlice)
+		_, cookie := f.pageLogin(t)
+		setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators())
+		page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+		require.Equal(t, "u/mfa-begin-enroll-options", page)
+		require.Equal(t, http.StatusFound, formPostAs(f.r, cookie, page, id, actionForm("otp")).Code)
+		f.block(t, "auth0|alice", true)
+
+		reads := 0
+		f.onRead = func() {
+			if reads++; reads == n {
+				f.sessions.EndLogin(cookie.Value)
+			}
+		}
+		w := mfaPostAs(f.r, cookie, "u/"+pageSetupOTP, id)
+		f.onRead = nil
+
+		// Once the login is finished, ending the session changes nothing.
+		if finished = finished || strings.HasPrefix(w.Header().Get("Location"), "https://app/cb"); finished {
+			requireErrorRedirect(t, w, "unauthorized", "user is blocked")
+		} else {
+			requireBackAtPassword(t, w, id)
+		}
+		if reads < n {
+			require.True(t, finished)
+			require.Greater(t, n, 1)
+			return
+		}
+		require.False(t, t.Failed(), "ended at clock reading %d", n)
+	}
+}
