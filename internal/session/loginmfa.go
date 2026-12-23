@@ -39,8 +39,8 @@ type PendingProgress struct {
 type PendingState struct {
 	Query      url.Values   // The /authorize query; empty for a device login.
 	DeviceStep string       // The /activate step this login belongs to, or empty.
-	User       *PendingUser // Nil until the password is accepted.
-	Attempt    uint64       // Counts the accepted passwords.
+	User       *PendingUser // Nil while the password is still needed.
+	Attempt    uint64       // Goes up when the user is set or dropped.
 	Progress   PendingProgress
 	PassedAt   time.Time // When MFA was passed; zero before that.
 }

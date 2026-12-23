@@ -55,8 +55,8 @@ type pendingLogin struct {
 	expires time.Time
 
 	step     string       // The /activate step of a device login, or empty.
-	user     *PendingUser // Nil until the password is accepted.
-	attempt  uint64       // Counts the accepted passwords.
+	user     *PendingUser // Nil while the password is still needed.
+	attempt  uint64       // Goes up when the user is set or dropped.
 	progress PendingProgress
 	passedAt time.Time // See PendingState.PassedAt.
 }
