@@ -194,7 +194,7 @@ test('gets its own permissions', async ({ page, request }) => {
 
 ## Reuse a login
 
-Log in once, save the browser state and start the other tests from it. The saved state holds the mock's session cookie, and also the tokens if your app uses `cacheLocation: 'localstorage'`. The login was restored with and without that setting. Log in with the login page off in a setup file:
+Log in once, save the browser state and start the other tests from it. The saved state holds the mock's session cookie, and also the tokens if your app uses `cacheLocation: 'localstorage'`. Either way, the login is restored. Log in with the login page off in a setup file:
 
 ```js
 // tests/auth.setup.js
@@ -231,7 +231,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 ## Get tokens for API tests
 
-To test your API with a token and no browser, post a `client_credentials` grant to the mock with the `request` fixture:
+To test your API with a token and no browser, post a `client_credentials` grant to the mock with the `request` fixture. This test never opens `/authorize`, so it runs with the login page on or off:
 
 ```js
 import { test, expect } from '@playwright/test';

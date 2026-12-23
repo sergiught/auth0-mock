@@ -142,7 +142,7 @@ A rule must match on `username` to fail on the page. A rule that matches only `/
 
 ### Namespaces
 
-Browsers can't send the namespace header on a page navigation, so use the path prefix: point your app at `/ns/<id>/` (for example `http://localhost:8080/ns/test-42/`). The login page then stays inside that namespace. See [Parallel tests](/auth0-mock/guides/parallel-tests/). Playwright can send it: see [Run tests in parallel](/auth0-mock/guides/playwright/#run-tests-in-parallel).
+Browsers can't send the namespace header on a page navigation, so use the path prefix: point your app at `/ns/<id>/` (for example `http://localhost:8080/ns/test-42/`). The login page then stays inside that namespace. See [Parallel tests](/auth0-mock/guides/parallel-tests/). Playwright is the exception: it can add the header to every request. See [Run tests in parallel](/auth0-mock/guides/playwright/#run-tests-in-parallel).
 
 ## Test silent login
 
