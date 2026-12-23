@@ -710,6 +710,22 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	sc.Step(`^the id_token claim "([^"]+)" array contains "([^"]+)"$`, func(claim, item string) error {
+		got, err := claimValueFromToken(c.LastBody, "id_token", claim)
+		if err != nil {
+			return err
+		}
+		if !got.IsArray() {
+			return fmt.Errorf("id_token claim %q is not an array (got %s)", claim, got.Raw)
+		}
+		for _, v := range got.Array() {
+			if v.String() == item {
+				return nil
+			}
+		}
+		return fmt.Errorf("id_token claim %q array does not contain %q (got %s)", claim, item, got.Raw)
+	})
+
 	sc.Step(`^I exchange the code with verifier "([^"]+)"$`, func(verifier string) error {
 		code, err := codeFromLastLocation(c)
 		if err != nil {

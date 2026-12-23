@@ -126,7 +126,7 @@ await page.click('button[name=action]');
 
 For a full setup, see the [Playwright](/auth0-mock/guides/playwright/) and [Cypress](/auth0-mock/guides/cypress/) guides.
 
-If MFA is on for the user, the page asks for a second factor after the password, and only then goes to your `redirect_uri`. See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page).
+If MFA is on for the user, the page asks for a second factor after the password, and only then goes to your `redirect_uri`. See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page). An app can also ask for MFA on one request with `acr_values`, even when MFA is off, as in [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
 
 ### Fail a login
 
