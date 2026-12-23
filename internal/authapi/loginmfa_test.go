@@ -341,6 +341,37 @@ func TestLoginMFA_UsedState(t *testing.T) {
 	})
 }
 
+// The first clock reading of a submission looks the login up, and the second
+// one uses it up or records the next page.
+func TestLoginMFA_LoginEndsWhileSubmitting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		auth mfa.AuthenticatorConfig
+		code string
+	}{
+		"code":          {smsAuth, mfa.AcceptedOTP},
+		"recovery code": {recoveryAuth, mfa.AcceptedRecoveryCode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, factors, sessions, clk := newMFAPageRouter(t)
+			factors.SetRequired(true)
+			setMFAUser(t, factors, "jane@example.com", withAuthenticators(tc.auth))
+			id, page := passPassword(t, r, "jane@example.com")
+
+			reads := 0
+			clk.onRead = func() {
+				if reads++; reads == 2 {
+					sessions.Clear()
+				}
+			}
+			w := mfaPost(r, page, id, otpForm(tc.code))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, pageText(w), errInvalidLogin)
+			assert.Empty(t, w.Header().Get("Set-Cookie"))
+			assert.Empty(t, w.Header().Get("Location"))
+		})
+	}
+}
+
 func TestLoginMFA_LoginAgainStartsOver(t *testing.T) {
 	r, factors, _, _ := newMFAPageRouter(t)
 	factors.SetRequired(true)

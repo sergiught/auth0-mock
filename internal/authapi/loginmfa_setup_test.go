@@ -484,6 +484,38 @@ func TestLoginMFASetup_UnblockedWhileRefused(t *testing.T) {
 	}
 }
 
+// A refused setup whose login ends before the refusal is an invalid login.
+func TestLoginMFASetup_LoginEndsWhileRefused(t *testing.T) {
+	for n := 1; ; n++ {
+		f := newStoreFixture(t)
+		f.create(storedAlice)
+		f.mfa.SetRequired(true)
+		setMFAUser(t, f.mfa, "auth0|alice", withAuthenticators())
+		id := f.authorizePage(t, nil)
+		require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
+		chooseSetup(t, f.r, id, "otp")
+		f.block(t, "auth0|alice", true)
+
+		reads := 0
+		f.onRead = func() {
+			if reads++; reads == n {
+				f.sessions.Clear()
+			}
+		}
+		w := mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+		f.onRead = nil
+		if reads < n {
+			require.Greater(t, n, 1)
+			return
+		}
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, "ended at clock reading %d", n)
+		assert.Contains(t, pageText(w), errInvalidLogin, "ended at clock reading %d", n)
+		assert.Empty(t, w.Header().Get("Location"))
+		assert.Empty(t, authTypes(t, f.mfa, "auth0|alice"))
+	}
+}
+
 func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
 	chooseSetup(t, r, id, "otp")
@@ -602,6 +634,34 @@ func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 
 	assert.Equal(t, pageOTP, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 	assert.Equal(t, enrolledOTP, authTypes(t, factors, "jane@example.com"))
+}
+
+// A user who gets a method elsewhere while their code is submitted is asked for
+// that method, and nothing is added to it.
+func TestLoginMFASetup_BecameEnrolledWhileSaving(t *testing.T) {
+	for n := 1; ; n++ {
+		r, factors, _, clk := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+		id, _ := passPassword(t, r, "jane@example.com")
+		chooseSetup(t, r, id, "otp")
+
+		reads := 0
+		clk.onRead = func() {
+			if reads++; reads == n {
+				setMFAUser(t, factors, "jane@example.com", withAuthenticators(smsAuth))
+			}
+		}
+		w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+		clk.onRead = nil
+		if reads < n {
+			require.Greater(t, n, 1)
+			return
+		}
+
+		assert.Equal(t, pageSMS, nextPage(t, w, id), "enrolled at clock reading %d", n)
+		assert.Equal(t, []string{"oob active"}, authTypes(t, factors, "jane@example.com"), "enrolled at clock reading %d", n)
+	}
 }
 
 func TestLoginMFASetup_LoginAgainKeepsMethod(t *testing.T) {

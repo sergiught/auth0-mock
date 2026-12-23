@@ -232,8 +232,6 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		return enrollActive(store, key, st.Progress)
 	})
 	switch {
-	case errors.Is(err, session.ErrNoPending):
-		return invalidLogin
 	case errors.Is(err, session.ErrProgressChanged):
 		// The first setup page sorts out what was chosen, as in choose.
 		return sendTo(pageSetup, id)
@@ -244,9 +242,8 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 	case errors.Is(err, mfa.ErrAlreadyEnrolled):
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
-		data := setupKindPage(mfaSetups[setupIndex(st.Progress.Method)], name, st.Progress.Phone)
-		data.Error = err.Error()
-		return func(w http.ResponseWriter, _ *http.Request) { writeMFAPage(w, http.StatusBadRequest, data) }
+		// ErrNoPending: Enroll has no other error for a user with a name.
+		return invalidLogin
 	case done.Progress.LastPage != "":
 		return sendTo(done.Progress.LastPage, id)
 	default:
