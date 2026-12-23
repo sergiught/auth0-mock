@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -94,6 +96,15 @@ func TestLoad_ReportsEveryBadValue(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "LOGIN_PAGE must be")
 	assert.Contains(t, err.Error(), "TOKEN_LEEWAY must be")
+}
+
+func TestNameVariables_KeepsOtherErrors(t *testing.T) {
+	boom := errors.New("boom")
+	assert.EqualError(t, nameVariables(boom), "env parse: boom")
+
+	unknown := env.ParseError{Name: "NoSuchField", Err: errors.New("bang")}
+	err := nameVariables(env.AggregateError{Errors: []error{boom, unknown}})
+	assert.EqualError(t, err, "boom\n"+unknown.Error())
 }
 
 func TestLoad_IssuerURL(t *testing.T) {
