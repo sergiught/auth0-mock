@@ -42,6 +42,7 @@ type PendingState struct {
 	User       *PendingUser // Nil until the password is accepted.
 	Attempt    uint64       // Counts the accepted passwords.
 	Progress   PendingProgress
+	PassedAt   time.Time // When MFA was passed; zero before that.
 }
 
 // SetPendingUser records that u passed the password of the pending login id. It
@@ -57,7 +58,7 @@ func (s *Store) SetPendingUser(id string, u PendingUser, now time.Time) bool {
 	}
 	p.user = cloneUser(&u)
 	p.attempt++
-	p.progress = PendingProgress{}
+	p.progress, p.passedAt = PendingProgress{}, time.Time{}
 	s.pending[id] = p
 	return true
 }
@@ -93,6 +94,9 @@ func (s *Store) SetPendingProgress(id string, attempt uint64, pr PendingProgress
 		return false
 	}
 	p.progress = pr
+	if pr.LastPage != "" {
+		p.pass(now)
+	}
 	s.pending[id] = p
 	return true
 }
@@ -107,6 +111,7 @@ func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (Pending
 	if !ok || p.attempt != attempt {
 		return PendingState{}, false
 	}
+	p.pass(now)
 	s.removePendingLocked(id)
 	return p.state(), true
 }
@@ -139,6 +144,7 @@ func (s *Store) CommitPending(id string, st PendingState, now time.Time, save fu
 		return PendingState{}, err
 	}
 	p.progress = PendingProgress{LastPage: lastPage}
+	p.pass(now)
 	if lastPage == "" {
 		s.removePendingLocked(id)
 	} else {
@@ -147,9 +153,16 @@ func (s *Store) CommitPending(id string, st PendingState, now time.Time, save fu
 	return p.state(), nil
 }
 
+// pass records that MFA was passed at now, unless it already was.
+func (p *pendingLogin) pass(now time.Time) {
+	if p.passedAt.IsZero() {
+		p.passedAt = now
+	}
+}
+
 // state returns a deep copy of p for callers.
 func (p pendingLogin) state() PendingState {
-	return PendingState{Query: cloneValues(p.query), DeviceStep: p.step, User: cloneUser(p.user), Attempt: p.attempt, Progress: p.progress}
+	return PendingState{Query: cloneValues(p.query), DeviceStep: p.step, User: cloneUser(p.user), Attempt: p.attempt, Progress: p.progress, PassedAt: p.passedAt}
 }
 
 // cloneUser deep-copies u, which may be nil.

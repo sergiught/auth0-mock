@@ -58,6 +58,7 @@ type pendingLogin struct {
 	user     *PendingUser // Nil until the password is accepted.
 	attempt  uint64       // Counts the accepted passwords.
 	progress PendingProgress
+	passedAt time.Time // See PendingState.PassedAt.
 }
 
 // Login is a mock login session: who signed in and when, kept server-side
@@ -452,7 +453,7 @@ func (s *Store) livePendingLocked(id string, now time.Time) (pendingLogin, bool)
 	}
 	if p.user != nil && p.user.Session != "" {
 		if _, ok := s.logins[p.user.Session]; !ok {
-			p.user, p.progress = nil, PendingProgress{}
+			p.user, p.progress, p.passedAt = nil, PendingProgress{}, time.Time{}
 			p.attempt++
 			s.pending[id] = p
 		}

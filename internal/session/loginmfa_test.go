@@ -158,6 +158,7 @@ func TestPendingMFA_Commit(t *testing.T) {
 			want := before
 			if tc.wantErr == nil {
 				want.Progress = PendingProgress{LastPage: tc.lastPage}
+				want.PassedAt = tc.at
 				assert.Equal(t, want, done)
 			} else {
 				assert.Empty(t, done)
@@ -167,6 +168,90 @@ func TestPendingMFA_Commit(t *testing.T) {
 			if tc.kept {
 				assert.Equal(t, want, st)
 			}
+		})
+	}
+}
+
+// PassedAt is set once, by whatever first records that MFA was passed.
+func TestPendingMFA_PassedAt(t *testing.T) {
+	now := time.Unix(1000, 0)
+	later := now.Add(3 * time.Minute)
+	saved := func() (string, error) { return "x", nil }
+	for name, pass := range map[string]func(t *testing.T, s *Store, id string, st PendingState){
+		"last page": func(t *testing.T, s *Store, id string, st PendingState) {
+			t.Helper()
+			require.True(t, s.SetPendingProgress(id, st.Attempt, PendingProgress{LastPage: "x"}, now))
+		},
+		"commit": func(t *testing.T, s *Store, id string, st PendingState) {
+			t.Helper()
+			done, err := s.CommitPending(id, st, now, saved)
+			require.NoError(t, err)
+			assert.Equal(t, now, done.PassedAt)
+		},
+	} {
+		for kind, start := range map[string]func(t *testing.T, s *Store) string{
+			"app": func(_ *testing.T, s *Store) string {
+				id := s.StartPending(url.Values{}, now.Add(10*time.Minute))
+				s.SetPendingUser(id, mfaUser("u1"), now)
+				return id
+			},
+			"device": func(t *testing.T, s *Store) string {
+				t.Helper()
+				dev := s.StartDevice(Device{Status: DevicePending, Expires: now.Add(time.Hour)})
+				step, ok := s.SetDeviceStep(dev.DeviceCode, "", time.Time{}, 0, now)
+				require.True(t, ok)
+				return s.StartDeviceLogin(step, mfaUser("u1"), now.Add(10*time.Minute))
+			},
+		} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				s := NewStore()
+				id := start(t, s)
+				st := pendingState(t, s, id, now)
+				assert.Zero(t, st.PassedAt)
+
+				pass(t, s, id, st)
+				assert.Equal(t, now, pendingState(t, s, id, later).PassedAt)
+				require.True(t, s.SetPendingProgress(id, st.Attempt, PendingProgress{LastPage: "y"}, later))
+				assert.Equal(t, now, pendingState(t, s, id, later).PassedAt)
+				done, ok := s.FinishPending(id, st.Attempt, later)
+				require.True(t, ok)
+				assert.Equal(t, now, done.PassedAt)
+			})
+		}
+	}
+}
+
+func TestPendingMFA_PassedAtOnFinish(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{}, now.Add(10*time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "sms"}, now))
+	_, err := s.CommitPending(id, pendingState(t, s, id, now), now, func() (string, error) { return "", errors.New("not saved") })
+	require.Error(t, err)
+	assert.Zero(t, pendingState(t, s, id, now).PassedAt)
+
+	done, ok := s.FinishPending(id, 1, now.Add(time.Minute))
+	require.True(t, ok)
+	assert.Equal(t, now.Add(time.Minute), done.PassedAt)
+}
+
+func TestPendingMFA_PassedAtCleared(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for name, again := range map[string]func(s *Store, id, sid string){
+		"another password": func(s *Store, id, _ string) { s.SetPendingUser(id, mfaUser("u2"), now) },
+		"session ended":    func(s *Store, _, sid string) { s.EndLogin(sid) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			u := mfaUser("u1")
+			u.Session = s.StartLogin("u1", now, 3)
+			id := s.StartPending(url.Values{}, now.Add(time.Minute))
+			require.True(t, s.SetPendingUser(id, u, now))
+			require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+
+			again(s, id, u.Session)
+			assert.Zero(t, pendingState(t, s, id, now).PassedAt)
 		})
 	}
 }

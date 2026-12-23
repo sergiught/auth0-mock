@@ -559,3 +559,63 @@ func TestStepUp_SessionEndsWhileSaving(t *testing.T) {
 		assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
 	}
 }
+
+// A new recovery code is shown on a page of its own, which may stay open a
+// while: auth_time is still when MFA was passed.
+func TestStepUp_AuthTimeIsWhenMFAWasPassed(t *testing.T) {
+	// The recovery code page stays open a while before it is submitted.
+	saveLater := func(t *testing.T, r chi.Router, clk *steppedClock, page, id string) (w *httptest.ResponseRecorder, passed time.Time) {
+		t.Helper()
+		passed = clk.Now()
+		clk.Advance(3 * time.Minute)
+		requirePage(t, mfaPost(r, page, id, url.Values{"action": {actionContinue}}), http.StatusBadRequest, newCodePage().Title)
+		return mfaPost(r, page, id, savedForm()), passed
+	}
+
+	t.Run("recovery code", func(t *testing.T) {
+		r, factors, _, clk := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators(recoveryAuth))
+		id, challenge := passPassword(t, r, "jane@example.com")
+		page := nextPage(t, mfaPost(r, challenge, id, otpForm(mfa.AcceptedRecoveryCode)), id)
+		passed := clk.Now()
+
+		// Submitting the code again does not move it.
+		clk.Advance(time.Minute)
+		require.Equal(t, page, nextPage(t, mfaPost(r, challenge, id, otpForm(mfa.AcceptedRecoveryCode)), id))
+		w, _ := saveLater(t, r, clk, page, id)
+
+		claims := exchangedIDClaims(t, r, appCode(t, w))
+		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
+	})
+
+	t.Run("setup", func(t *testing.T) {
+		r, factors, _, clk := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+		id, _ := passPassword(t, r, "jane@example.com")
+		chooseSetup(t, r, id, "otp")
+		clk.Advance(time.Minute)
+		page := nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id)
+
+		passed := clk.Now()
+		clk.Advance(3 * time.Minute)
+		claims := exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, savedForm())))
+		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
+	})
+
+	t.Run("device", func(t *testing.T) {
+		r, factors, _, clk := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators(recoveryAuth))
+		dc, uc, id, challenge := startActivateMFA(t, r)
+		page := nextPage(t, mfaPost(r, challenge, id, otpForm(mfa.AcceptedRecoveryCode)), id)
+
+		w, passed := saveLater(t, r, clk, page, id)
+		confirm, _ := requireConfirm(t, r, w, uc)
+		w = postActivate(r, nil, url.Values{"state": {stateOf(t, confirm)}, "action": {"confirm"}})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		claims := jwtClaims(t, decodeToken(t, pollDevice(r, dc, "app")).IDToken)
+		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
+	})
+}

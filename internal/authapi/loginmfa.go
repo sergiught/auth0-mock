@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -184,10 +185,10 @@ func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
 	a := h.Authorize
 	return func(w http.ResponseWriter, r *http.Request) {
 		if st.DeviceStep == "" {
-			a.finishLogin(w, r, st.Query, *st.User, true)
+			a.finishLogin(w, r, st.Query, *st.User, st.PassedAt, true)
 			return
 		}
-		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User)
+		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User, st.PassedAt)
 		if refusal != "" {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
 			return
@@ -266,13 +267,13 @@ func (h *AuthorizeHandler) userMethods(u session.PendingUser) []mfaMethod {
 	return mfaMethods(cfg, configured)
 }
 
-// finishLogin logs u in to the app of the /authorize query q. Set mfa when u
-// passed an MFA page.
-func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q url.Values, u session.PendingUser, mfa bool) {
+// finishLogin logs u, who authenticated at authTime, in to the app of the
+// /authorize query q. Set mfa when u passed an MFA page.
+func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q url.Values, u session.PendingUser, authTime time.Time, mfa bool) {
 	// The redirect was vetted at /authorize, so a failure here is not expected.
 	target, mode, rt, _, ok := h.target(w, q)
 	if !ok {
 		return
 	}
-	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Stored, h.now(), u.Gen, false, mfa)
+	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Stored, authTime, u.Gen, false, mfa)
 }

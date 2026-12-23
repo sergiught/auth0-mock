@@ -138,7 +138,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	a.finishLogin(w, r, q, u, false)
+	a.finishLogin(w, r, q, u, a.now(), false)
 }
 
 // askForCode keeps the login id pending and sends u, who passed the password,
