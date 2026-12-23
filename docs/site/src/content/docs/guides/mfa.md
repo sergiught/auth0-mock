@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-This guide covers MFA in the mock: how a password grant returns an `mfa_token`, how to answer it with the `mfa-*` grants, per-user MFA settings, and how to enroll and manage authenticators. The other login flows are in [Login flows](/auth0-mock/guides/login-flows/).
+This guide covers MFA in the mock: how a password grant returns an `mfa_token`, how to answer it with the `mfa-*` grants, per-user MFA settings, how to enroll and manage authenticators, and how the login page asks for MFA. The other login flows are in [Login flows](/auth0-mock/guides/login-flows/).
 
 ## Test an MFA challenge flow
 
@@ -130,3 +130,76 @@ _, err := c.MFA.SetUser(ctx, "alice@example.com", auth0mock.MFAUser{
 ```
 
 Seed the same config at startup with the `mfa_users` key. See the [seed file guide](/auth0-mock/guides/seed-file/).
+
+## MFA on the login page
+
+With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the code come only after the second factor.
+
+No message is sent and no device is asked. The code is always `123456`, and the recovery code is always `ABCDEFGHIJKLMNOP`.
+
+### Which page comes first
+
+| User | First page |
+|---|---|
+| Has MFA settings | The first of their active methods, in the order of their `authenticators` list. A recovery code always counts as last. |
+| Has no MFA settings, and MFA is on for everyone | The one-time code page. Every method is offered. |
+| Has MFA settings with no active method | None. The user cannot log in, and the form shows "This user has no active MFA method." |
+
+A setting with only `"required":true` and no `authenticators` is in the last row.
+
+To choose the first page, put that method first in the user's list. This user starts on the SMS page:
+
+```bash
+curl -X PUT http://localhost:8080/admin0/mfa/users/jane@example.com \
+  -H 'Content-Type: application/json' \
+  -d '{"required":true,"authenticators":[{"type":"oob","oob_channel":"sms"},{"type":"otp"}]}'
+```
+
+### The pages
+
+All buttons are named `action`.
+
+| Page | Fill in | Buttons (`value`) |
+|---|---|---|
+| `/u/mfa-otp-challenge` | `#code`: `123456` | Continue (`default`) |
+| `/u/mfa-sms-challenge` | `#code`: `123456` | Continue (`default`), Resend (`resend-code`) |
+| `/u/mfa-voice-challenge` | `#code`: `123456` | Continue (`default`), Call again (`resend-code`) |
+| `/u/mfa-email-challenge` | `#code`: `123456` | Continue (`default`), Resend (`resend-code`) |
+| `/u/mfa-push-challenge-push` | Nothing | I've responded on my device (`continue`), Resend (`resend`), Manually Enter Code (`enter-otp-code`) |
+| `/u/mfa-recovery-code-challenge` | `#code`: `ABCDEFGHIJKLMNOP` | Continue (`default`) |
+| `/u/mfa-recovery-code-challenge-new-code` | The `#saved` checkbox | Continue (`default`) |
+| `/u/mfa-login-options` | Nothing | One per method: `otp`, `sms`, `voice`, `email`, `push-notification`, `recovery-code`. Go back (`back-action`) |
+
+A user with more than one method also has a "Try another method" button (`pick-authenticator`) on each challenge page. "Manually Enter Code" shows only when the user has an `otp` method.
+
+A wrong or empty code shows an error with status `400`, and you can try again. After a right recovery code, the new-code page shows the code to save. It is the same code, and the login finishes when you continue from that page.
+
+### Playwright
+
+For a fresh browser context, with MFA on for everyone:
+
+```js
+await page.goto('https://my-app.test/login'); // redirects to the mock's login page
+await page.fill('#username', 'jane@example.com');
+await page.fill('#password', 'x');
+await page.click('button[name=action]');
+
+await page.waitForURL('**/u/mfa-otp-challenge**');
+await page.fill('#code', '123456');
+await page.getByRole('button', { name: 'Continue', exact: true }).click();
+```
+
+To use another method, click "Try another method", then pick it:
+
+```js
+await page.getByRole('button', { name: 'Try another method' }).click();
+await page.getByRole('button', { name: 'SMS' }).click();
+await page.fill('#code', '123456');
+await page.getByRole('button', { name: 'Continue', exact: true }).click();
+```
+
+### Not covered
+
+- `prompt=none` does not ask for MFA.
+- A browser that already has a session is not asked again, even if you turned MFA on after that login.
+- The tokens have no `amr` claim.

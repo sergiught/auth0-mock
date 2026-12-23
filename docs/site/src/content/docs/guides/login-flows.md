@@ -126,6 +126,8 @@ await page.click('button[name=action]');
 
 For a full setup, see the [Playwright](/auth0-mock/guides/playwright/) and [Cypress](/auth0-mock/guides/cypress/) guides.
 
+If MFA is on for the user, the page asks for a second factor after the password, and only then goes to your `redirect_uri`. See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page).
+
 ### Fail a login
 
 A failure rule that matches the `/authorize` query, plus `username`, makes the page show an error with status `400` instead of signing in:
