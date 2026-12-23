@@ -3,17 +3,16 @@ name: pr-title
 # Lints the PR title against Conventional Commits. The title becomes the
 # squash-merge commit subject, which release-please parses for CHANGELOG.md.
 #
-# `pull_request_target` (not `pull_request`) is used so the check re-runs when
-# the title is *edited* without a new push. That trigger runs with the base
-# repo's elevated token, so this workflow is written to be safe regardless:
-#   - it never checks out the PR head; the default checkout is the trusted
-#     base branch, so no code from the fork is ever executed;
-#   - the elevated token is dropped to `contents: read`;
-#   - the attacker-controlled title is passed via `env`, never interpolated
-#     into the shell, so it cannot inject commands.
+# `edited` is listed so the check re-runs when the title changes without a
+# new push; it is not one of the default `pull_request` types. The check needs
+# no secrets and no write access, so it does not use `pull_request_target`,
+# which GitHub blocks on public repositories by default.
+#
+# The title is attacker-controlled: it is passed via `env`, never interpolated
+# into the shell, so it cannot inject commands.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
