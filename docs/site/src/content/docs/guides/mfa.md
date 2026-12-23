@@ -133,7 +133,7 @@ Seed the same config at startup with the `mfa_users` key. See the [seed file gui
 
 ## MFA on the login page
 
-With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
+With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password, from release 0.236.0. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
 
 No message is sent and no device is asked. The code is always `123456`, and the recovery code is always `ABCDEFGHIJKLMNOP`.
 

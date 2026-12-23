@@ -193,7 +193,7 @@ A per-user setting beats the global switch, so also check `GET /admin0/mfa/users
 
 After the password, the browser is on a `/u/mfa-...` page and your test does not continue.
 
-MFA is on, either globally or for that user, and the login page asks for it. Earlier versions let such a login straight through.
+MFA is on, either globally or for that user, and the login page asks for it. Releases before 0.236.0 let such a login straight through.
 
 The code is `123456`. The recovery code page takes `ABCDEFGHIJKLMNOP` instead, and the push page has no code: click "I've responded on my device". See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page) for the other pages.
 
