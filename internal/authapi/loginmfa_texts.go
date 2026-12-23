@@ -45,9 +45,6 @@ const (
 	errCodeWrong   = "The code you entered is invalid"
 	errCodeUnsaved = "Please confirm you have recorded the code"
 
-	// Shown on the login form to a user whose MFA settings have no active method.
-	errNoMFAMethod = "This user has no active MFA method."
-
 	hintCode     = "This is a mock: the code is " + mfa.AcceptedOTP + "."
 	hintRecovery = "This is a mock: the recovery code is " + mfa.AcceptedRecoveryCode + "."
 	hintPush     = "This is a mock: no device is asked. The first button approves the login."

@@ -301,6 +301,9 @@ paths:
               - mfa-recovery-code-challenge
               - mfa-recovery-code-challenge-new-code
               - mfa-login-options
+              - mfa-begin-enroll-options
+              - mfa-otp-enrollment-qr
+              - mfa-recovery-code-enrollment
         - &mfaState { name: state, in: query, required: true, description: "Login id from the redirect to this page.", schema: { type: string } }
       responses:
         "200":

@@ -17,6 +17,8 @@ type PendingUser struct {
 // PendingProgress is how far a pending login got after its password.
 type PendingProgress struct {
 	LastPage string // The only page left once the code was accepted, or empty.
+	Method   string // The button value of the kind being set up, or empty.
+	Phone    string // The cleaned phone number typed during setup, or empty.
 }
 
 // PendingState is a copy of a pending login.

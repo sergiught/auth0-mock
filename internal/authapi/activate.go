@@ -153,7 +153,7 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
 	if a.mfaNeeded(u) {
-		h.askForCode(w, state, u, fail)
+		h.askForCode(w, state, u)
 		return
 	}
 	dev, next, refusal := h.passLogin(w, r, state, u)
@@ -164,17 +164,12 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 	writeActivate(w, http.StatusOK, activateData{View: "confirm", State: next, Code: dev.UserCode})
 }
 
-// askForCode sends u, who passed the password on the step, to the MFA page of
-// their first method. The step is not used up until the code is accepted.
-func (h *ActivateHandler) askForCode(w http.ResponseWriter, step string, u session.PendingUser, fail func(string)) {
+// askForCode sends u, who passed the password on the step, to their first MFA
+// page. The step is not used up until MFA is passed.
+func (h *ActivateHandler) askForCode(w http.ResponseWriter, step string, u session.PendingUser) {
 	a := h.Authorize
-	methods := a.userMethods(u)
-	if len(methods) == 0 {
-		fail(errNoMFAMethod)
-		return
-	}
 	id := a.Sessions.StartDeviceLogin(step, u, a.now().Add(pendingLoginTTL))
-	redirectTo(w, "u/"+methods[0].page, id)
+	redirectTo(w, "u/"+a.firstPage(u), id)
 }
 
 // passLogin ends the login step of an activation for u: it takes step, refuses

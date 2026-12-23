@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -16,10 +17,12 @@ type LoginMFAHandler struct {
 	Authorize *AuthorizeHandler
 	// Activate finishes the logins that /activate started.
 	Activate *ActivateHandler
+	// Held while a setup is saved, so that one at a time is.
+	enrolling sync.Mutex
 }
 
 // loginMFAPages is the MFA pages that are mounted.
-var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker}
+var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker, pageSetup, pageSetupOTP, pageSetupRecovery}
 
 // loginPageName is the login page as another page under /u/ links to it.
 const loginPageName = "login"
@@ -44,18 +47,19 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 		if st.User != nil {
 			methods = a.userMethods(*st.User)
 		}
-		switch target := pageFor(st, methods, name); target {
-		case name:
-		case "":
-			renderLoginError(w, http.StatusBadRequest, errNoMFAMethod)
-			return
-		default:
+		if target := pageFor(st, methods, name); target != name {
 			redirectTo(w, target, id)
 			return
 		}
 		switch name {
 		case pageNewCode:
-			h.newCode(w, r, id, st)
+			h.savedCode(w, r, id, st, newCodePage())
+		case pageSetupRecovery:
+			h.savedCode(w, r, id, st, setupRecoveryPage())
+		case pageSetup:
+			h.setupStart(w, r, id, st)
+		case pageSetupOTP:
+			h.setupOTP(w, r, id, st)
 		case pagePicker:
 			picker(w, r, id, methods)
 		default:
@@ -118,9 +122,8 @@ func (h *LoginMFAHandler) submitCode(w http.ResponseWriter, r *http.Request, id 
 	redirectTo(w, pageNewCode, id)
 }
 
-// newCode serves the page that shows the recovery code to save.
-func (h *LoginMFAHandler) newCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
-	data := newCodePage()
+// savedCode serves a page that shows the recovery code to save.
+func (h *LoginMFAHandler) savedCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, data mfaPageData) {
 	if r.Method != http.MethodPost {
 		writeMFAPage(w, http.StatusOK, data)
 		return
@@ -170,8 +173,8 @@ func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id stri
 	redirectTo(w, "../activate", next)
 }
 
-// pageFor is the page a pending login belongs on when page was asked for, or
-// "" when its user has no method to be asked for. Whether MFA is still needed
+// pageFor is the page a pending login belongs on when page was asked for. A
+// user with no method to be asked for sets one up. Whether MFA is still needed
 // is not looked at: once a code was asked for, it stays asked for.
 func pageFor(st session.PendingState, methods []mfaMethod, page string) string {
 	switch {
@@ -180,7 +183,7 @@ func pageFor(st session.PendingState, methods []mfaMethod, page string) string {
 	case st.Progress.LastPage != "":
 		return st.Progress.LastPage
 	case len(methods) == 0:
-		return ""
+		return setupPageFor(st.Progress, page)
 	case page == pagePicker && len(methods) > 1:
 		return page
 	case slices.ContainsFunc(methods, func(m mfaMethod) bool { return m.page == page }):
@@ -215,6 +218,12 @@ func redirectTo(w http.ResponseWriter, location, id string) {
 	// Set by hand: http.Redirect would make the relative Location absolute.
 	w.Header().Set("Location", location+"?state="+url.QueryEscape(id))
 	w.WriteHeader(http.StatusFound)
+}
+
+// firstPage is the MFA page u is sent to after the password.
+func (h *AuthorizeHandler) firstPage(u session.PendingUser) string {
+	// Asking for the setup page leads to the first method of a user who has one.
+	return pageFor(session.PendingState{User: &u}, h.userMethods(u), pageSetup)
 }
 
 // mfaContext is what the MFA store knows a pending user by.

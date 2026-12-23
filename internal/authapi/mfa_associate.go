@@ -69,11 +69,7 @@ func (h *MFAAssociateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	key, _, found := h.MFA.Lookup(ctx)
-	if !found {
-		key = ctx.Subject
-	}
-	enrolled, err := h.MFA.Enroll(key, add)
+	enrolled, err := h.MFA.Enroll(enrollKey(h.MFA, ctx), add)
 	if err != nil {
 		if errors.Is(err, mfa.ErrAlreadyEnrolled) {
 			httperr.WriteAuth(w, http.StatusForbidden, "access_denied", "User is already enrolled.")

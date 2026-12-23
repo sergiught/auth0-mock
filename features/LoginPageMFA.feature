@@ -307,7 +307,7 @@ Feature: MFA on the login page
     Then I receive a 200 response
     And the access_token claim "sub" equals "jane@example.com"
 
-  Scenario: A user with settings but no method is told so
+  Scenario: A user with settings but no method is sent to setup
     Given the mock is running with LOGIN_PAGE
     And I PUT "/admin0/mfa/users/jane@example.com" with body:
       """
@@ -322,8 +322,8 @@ Feature: MFA on the login page
       password=anything
       action=default
       """
-    Then I receive a 400 response
-    And the response body contains "This user has no active MFA method."
+    Then I receive a 302 response
+    And the response Location header contains "mfa-begin-enroll-options?state="
     And the response header "Set-Cookie" does not exist
 
   Scenario: A device login asks for MFA before the confirmation

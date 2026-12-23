@@ -117175,7 +117175,10 @@
                 "mfa-push-challenge-push",
                 "mfa-recovery-code-challenge",
                 "mfa-recovery-code-challenge-new-code",
-                "mfa-login-options"
+                "mfa-login-options",
+                "mfa-begin-enroll-options",
+                "mfa-otp-enrollment-qr",
+                "mfa-recovery-code-enrollment"
               ],
               "type": "string"
             }
@@ -117236,7 +117239,10 @@
                 "mfa-push-challenge-push",
                 "mfa-recovery-code-challenge",
                 "mfa-recovery-code-challenge-new-code",
-                "mfa-login-options"
+                "mfa-login-options",
+                "mfa-begin-enroll-options",
+                "mfa-otp-enrollment-qr",
+                "mfa-recovery-code-enrollment"
               ],
               "type": "string"
             }
