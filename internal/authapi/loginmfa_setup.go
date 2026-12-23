@@ -216,11 +216,12 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	}
 	store := a.Token.MFA
 	key := enrollKey(store, mfaContext(*st.User))
-	// A new password or a reset can end this attempt despite h.enrolling, so the
-	// methods are saved only while the login cannot change. Deleting a user waits
-	// for that too, in OnUserDelete.
+	// Despite h.enrolling, a new password or a reset can end this attempt and
+	// another request can choose another method, so the methods are saved only
+	// while the login cannot change. Deleting a user waits for that too, in
+	// OnUserDelete.
 	var code, text string // Why the user was refused.
-	done, err := a.Sessions.CommitPending(id, attempt, a.now(), func() (lastPage string, err error) {
+	done, err := a.Sessions.CommitPending(id, st, a.now(), func() (lastPage string, err error) {
 		if _, code, text = a.Token.userRefusal(st.User.Subject, org); code != "" {
 			return "", errUserRefused
 		}
@@ -233,6 +234,9 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	switch {
 	case errors.Is(err, session.ErrNoPending):
 		return invalidLogin
+	case errors.Is(err, session.ErrProgressChanged):
+		// The first setup page sorts out what was chosen, as in choose.
+		return sendTo(pageSetup, id)
 	case errors.Is(err, session.ErrNoDeviceStep):
 		return h.refuse(id, st, "", errInvalidCode)
 	case errors.Is(err, errUserRefused):

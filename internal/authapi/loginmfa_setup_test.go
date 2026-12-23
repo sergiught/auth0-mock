@@ -542,6 +542,38 @@ func TestLoginMFASetup_LoginEndsWhileSaving(t *testing.T) {
 	}
 }
 
+// A user who picks another method while the code of the first is submitted keeps
+// that choice, and the first method is not saved.
+func TestLoginMFASetup_ChoiceChangesWhileSaving(t *testing.T) {
+	sms := session.PendingProgress{Method: "sms"}
+	for n := 1; ; n++ {
+		r, factors, sessions, clk := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+		id, _ := passPassword(t, r, "jane@example.com")
+		chooseSetup(t, r, id, "otp")
+
+		reads := 0
+		clk.onRead = func() {
+			if reads++; reads == n {
+				require.True(t, sessions.SetPendingProgress(id, 1, sms, clk.now))
+			}
+		}
+		w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+		clk.onRead = nil
+		if reads < n {
+			require.Greater(t, n, 1)
+			return
+		}
+
+		assert.Equal(t, pageSetup, nextPage(t, w, id), "changed at clock reading %d", n)
+		assert.Empty(t, authTypes(t, factors, "jane@example.com"), "changed at clock reading %d", n)
+		st, ok := sessions.PendingState(id, clk.now)
+		require.True(t, ok)
+		assert.Equal(t, sms, st.Progress, "changed at clock reading %d", n)
+	}
+}
+
 func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
 	chooseSetup(t, r, id, "otp")

@@ -117,8 +117,10 @@ func TestPendingMFA_FinishOnce(t *testing.T) {
 func TestPendingMFA_Commit(t *testing.T) {
 	now := time.Unix(1000, 0)
 	failed := errors.New("not saved")
+	sms := PendingProgress{Method: "sms", Phone: "1"}
 	for name, tc := range map[string]struct {
 		attempt  uint64
+		progress PendingProgress // As the caller read it.
 		at       time.Time
 		lastPage string
 		saveErr  error
@@ -126,22 +128,25 @@ func TestPendingMFA_Commit(t *testing.T) {
 		saved, kept bool
 		wantErr     error
 	}{
-		"last page":   {attempt: 2, at: now, lastPage: "x", saved: true, kept: true},
-		"finished":    {attempt: 2, at: now, saved: true},
-		"save failed": {attempt: 2, at: now, saveErr: failed, saved: true, kept: true, wantErr: failed},
-		"old attempt": {attempt: 1, at: now, kept: true, wantErr: ErrNoPending},
-		"expired":     {attempt: 2, at: now.Add(time.Minute), kept: true, wantErr: ErrNoPending},
+		"last page":      {attempt: 2, progress: sms, at: now, lastPage: "x", saved: true, kept: true},
+		"finished":       {attempt: 2, progress: sms, at: now, saved: true},
+		"save failed":    {attempt: 2, progress: sms, at: now, saveErr: failed, saved: true, kept: true, wantErr: failed},
+		"old attempt":    {attempt: 1, progress: sms, at: now, kept: true, wantErr: ErrNoPending},
+		"expired":        {attempt: 2, progress: sms, at: now.Add(time.Minute), kept: true, wantErr: ErrNoPending},
+		"another method": {attempt: 2, progress: PendingProgress{Method: "otp"}, at: now, kept: true, wantErr: ErrProgressChanged},
+		"another phone":  {attempt: 2, progress: PendingProgress{Method: "sms", Phone: "2"}, at: now, kept: true, wantErr: ErrProgressChanged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := NewStore()
 			id := s.StartPending(url.Values{"client_id": {"c"}}, now.Add(time.Minute))
 			require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
 			require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
-			require.True(t, s.SetPendingProgress(id, 2, PendingProgress{Method: "otp"}, now))
+			require.True(t, s.SetPendingProgress(id, 2, sms, now))
 			before := pendingState(t, s, id, now)
 
 			saved := false
-			done, err := s.CommitPending(id, tc.attempt, tc.at, func() (string, error) {
+			seen := PendingState{Attempt: tc.attempt, Progress: tc.progress}
+			done, err := s.CommitPending(id, seen, tc.at, func() (string, error) {
 				saved = true
 				// Nothing else can change or end the login meanwhile.
 				assert.False(t, s.mu.TryLock())
@@ -291,7 +296,7 @@ func TestPendingMFA_CommitDeviceStep(t *testing.T) {
 			}
 
 			saved := false
-			_, err := s.CommitPending(id, 1, now, func() (string, error) {
+			_, err := s.CommitPending(id, PendingState{Attempt: 1}, now, func() (string, error) {
 				saved = true
 				return "", nil
 			})
