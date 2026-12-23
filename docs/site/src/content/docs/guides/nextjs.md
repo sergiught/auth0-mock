@@ -5,7 +5,7 @@ sidebar:
   order: 9
 ---
 
-A Next.js app that uses `@auth0/nextjs-auth0` can log in against the mock instead of a tenant. The browser is redirected to the mock and back, and the Next.js server swaps the code for tokens itself. These snippets ran against the mock with Next.js 16.5.3 and `@auth0/nextjs-auth0` 4.35.0.
+A Next.js app that uses `@auth0/nextjs-auth0` can log in against the mock instead of a tenant. The browser is redirected to the mock and back, and the Next.js server swaps the code for tokens itself. These snippets ran against the mock with Next.js 16.5.3 and `@auth0/nextjs-auth0` 4.35.0. You need SDK 4.26.0 or later, because versions 4.17.0 to 4.25.0 drop the port from the domain.
 
 ## Start the mock
 
@@ -19,7 +19,7 @@ The image binds `0.0.0.0`, and the mock's `/admin0` API is unauthenticated, so D
 
 ## Point the app at the mock
 
-Put these in `.env.local`. The client ID and secret can be any values:
+Run the app on your machine, not with Docker Compose: inside a container `localhost` is that container, and a service name doesn't resolve in the browser. Put these in `.env.local`, where the client ID and secret can be any values. If the file already has your tenant's values, keep a copy and replace them:
 
 ```bash
 AUTH0_DOMAIN=http://localhost:8080
@@ -31,7 +31,7 @@ APP_BASE_URL=http://localhost:3000
 
 Set `AUTH0_SECRET` to the output of `openssl rand -hex 32`.
 
-Create the client:
+Create the client. If you already have one, add only `allowInsecureRequests` and remove any `domain` set there, because it beats `AUTH0_DOMAIN`, in the Playwright test too:
 
 ```ts
 // lib/auth0.ts
@@ -46,23 +46,23 @@ export const auth0 = new Auth0Client({
 });
 ```
 
-`AUTH0_DOMAIN` must be a full URL. From version 4.17.0 the SDK rejects `localhost:8080` with `Domain cannot contain ports`. `allowInsecureRequests` is what lets the SDK keep `http`, `localhost` and the port.
+`AUTH0_DOMAIN` must be a full URL, because the SDK rejects `localhost:8080` with `Domain cannot contain ports`. `allowInsecureRequests` is what lets the SDK keep `http`, `localhost` and the port.
 
-This snippet only works with `next dev`. Under `next build` and `next start`, `NODE_ENV` is `production`, so `allowInsecureRequests` is off and the SDK fails with `DomainValidationError: localhost domains are not supported.`
+This snippet only works with `next dev`. Under `next build` and `next start`, `NODE_ENV` is `production`, so `allowInsecureRequests` is off and the SDK fails with `DomainValidationError: localhost domains are not supported.` So run your tests against `next dev`, on CI too.
 
-The rest of the app is the SDK's normal setup. See the [SDK's README](https://github.com/auth0/nextjs-auth0#readme) for `proxy.ts`. Then run `npm run dev`.
+The rest of the app is the SDK's normal setup. See the [SDK's README](https://github.com/auth0/nextjs-auth0#readme) for `proxy.ts` (`middleware.ts` before Next.js 16).
 
 :::caution
-Variables exported in your shell beat `.env.local`. If your shell has a real `AUTH0_DOMAIN`, the app logs in against the real tenant. `unset` your `AUTH0_*` variables and `APP_BASE_URL` before you start the app. With the app running, check where the login goes before you open it:
+Before you start the app, `unset` your `AUTH0_*` variables and `APP_BASE_URL` in your shell, and remove them from `.env.development.local`. Both beat `.env.local` under `next dev`, so a real `AUTH0_DOMAIN` there sends the app to the real tenant.
+:::
+
+Then run `npm run dev`, and check where the login goes before you open it:
 
 ```bash
 curl -s -o /dev/null -w '%{redirect_url}\n' http://localhost:3000/auth/login
 ```
 
-The URL must start with `http://localhost:8080/`.
-:::
-
-Open `http://localhost:3000/auth/login`. The mock signs you in at once and sends you back to the app. `/auth/logout` logs you out.
+The URL must start with `http://localhost:8080/`. If it doesn't, fix the values and restart the app. Then open `http://localhost:3000/auth/login`. The mock signs you in at once and sends you back to the app. `/auth/logout` logs you out.
 
 ## Set permissions
 
@@ -74,7 +74,7 @@ curl -X PUT http://localhost:8080/admin0/permissions/https://api.example.test/ \
   -d '["read:orders"]'
 ```
 
-The token from `auth0.getAccessToken()` has them after the next login. The path after `/admin0/permissions/` is the audience, URL slashes included.
+The token from `auth0.getAccessToken()` has them after the next login, and a token the app already has doesn't change. If you use your own audience, put it in the URL. The path after `/admin0/permissions/` is the audience, URL slashes included.
 
 ## Test it with Playwright
 
@@ -85,6 +85,7 @@ This test needs `LOGIN_PAGE=true`. Playwright starts the mock and the app, so st
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
+  retries: 1,
   use: {
     baseURL: 'http://localhost:3000',
   },
@@ -113,7 +114,7 @@ export default defineConfig({
 });
 ```
 
-The values in `webServer.env` beat your shell and `.env.local`, so a real tenant's variables with these names can't leak into the tests. `reuseExistingServer: false` on the app makes sure Playwright never tests a server you started yourself, with other values. Keep `gracefulShutdown`, or the mock's container keeps running. Everything is plain HTTP, so you need no `ignoreHTTPSErrors`.
+The values in `webServer.env` beat your shell and your `.env` files, so with no `domain` set in the client, a real tenant's variables with these names can't leak into the tests. `reuseExistingServer: false` on the app makes sure Playwright never tests a server you started yourself, with other values. Keep `gracefulShutdown` too. Without it, Playwright kills the `docker` command and the container keeps running. Playwright ignores it on Windows, so there you stop the container with `docker stop`. `retries: 1` covers [a failure just after the container starts](/auth0-mock/guides/playwright/#start-the-mock). Everything is plain HTTP, so you need no `ignoreHTTPSErrors`.
 
 The test expects a home page with a `Log in` link to `/auth/login` and, once logged in, a `Welcome, {session.user.name}!` heading. Swap in your own selectors. The labels on the mock's login page are fixed:
 
@@ -127,27 +128,27 @@ test('logs in through the login page', async ({ page }) => {
   await page.getByLabel('Email address').fill('jane@example.com');
   await page.getByLabel('Password').fill('x');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading')).toHaveText('Welcome, jane@example.com!');
+  await expect(page.getByRole('heading', { name: 'Welcome, jane@example.com!' })).toBeVisible();
 });
 ```
 
-See the [Playwright guide](/auth0-mock/guides/playwright/) for login errors, per-test permissions and reusing a login.
+See the [Playwright guide](/auth0-mock/guides/playwright/) for login errors and reusing a login.
 
 ## Parallel tests
 
-The `X-Auth0-Mock-Namespace` header is not enough here. The Next.js server calls the mock itself to swap the code, and it does not pass the header on, so the login fails at `/auth/callback`. Put the [namespace](/auth0-mock/guides/parallel-tests/) in the domain instead, with the login page on or off:
+Don't use the `X-Auth0-Mock-Namespace` header here. The Next.js server calls the mock itself to swap the code and does not pass the header on, so the login fails at `/auth/callback`. Put the [namespace](/auth0-mock/guides/parallel-tests/) in the domain instead:
 
 ```bash
 AUTH0_DOMAIN=http://localhost:8080/ns/<id>/
 ```
 
-The final slash is required. Keep the mock's `ISSUER_URL` as it is. Set permissions under the same prefix, at `http://localhost:8080/ns/<id>/admin0/permissions/https://api.example.test/`.
+This works with the login page on or off. The final slash is required. Keep the mock's `ISSUER_URL` as it is. Set permissions under the same prefix, at `http://localhost:8080/ns/<id>/admin0/permissions/https://api.example.test/`.
 
-The app reads `AUTH0_DOMAIN` when the server starts, so you get one namespace per running app, not per test.
+For Playwright, set this domain in the app's `webServer.env`, which beats `.env.local`. The app reads `AUTH0_DOMAIN` when the server starts, so you get one namespace per running app, not per test. Tests that share an app share its permissions, so run the ones that change them one at a time.
 
 ## Use HTTPS instead
 
-Start the mock with the HTTPS port and no `ISSUER_URL`, because the default issuer is `https://localhost:8443/`:
+Stop the first mock, which holds port `8080`. Start one with the HTTPS port and no `ISSUER_URL`, because the default issuer is `https://localhost:8443/`:
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest

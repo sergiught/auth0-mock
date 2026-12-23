@@ -19,7 +19,7 @@ An id is 1 to 64 characters from `A-Z a-z 0-9 _ -`. A namespace is created the f
 ## Header or prefix
 
 - **Header**: use it when you control the HTTP client. The issuer stays the same.
-- **Prefix**: use it when an SDK only takes a domain or issuer URL and you can't add a header. Point the SDK at `localhost:8443/ns/<id>` (auth0-spa-js and express-openid-connect work this way). nextjs-auth0 needs a full URL with a final slash: see [Next.js](/auth0-mock/guides/nextjs/#parallel-tests).
+- **Prefix**: use it when an SDK only takes a domain or issuer URL and you can't add a header. Point the SDK at `localhost:8443/ns/<id>` (auth0-spa-js and express-openid-connect work this way). nextjs-auth0 (4.26.0 or later) needs a full URL with a final slash: see [Next.js](/auth0-mock/guides/nextjs/#parallel-tests).
 
 SDKs that build every URL from the host alone, such as go-auth0, can't carry a prefix. Send the header instead, with `option.WithHTTPHeader` (or a custom HTTP client):
 
