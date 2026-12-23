@@ -120,6 +120,7 @@ Full docs live at <https://sergiu.dev/auth0-mock/>.
 | [HTTPS / TLS](https://sergiu.dev/auth0-mock/guides/https-tls/) | Run auth0-mock over HTTPS and make clients trust its self-signed certificate. |
 | [Calling the API from Postman or Insomnia](https://sergiu.dev/auth0-mock/guides/postman/) | Import the merged OpenAPI document into Postman or Insomnia, and regenerate it after spec changes. |
 | [Browser apps](https://sergiu.dev/auth0-mock/guides/browser-apps/) | Call the mock from a browser app. |
+| [Next.js](https://sergiu.dev/auth0-mock/guides/nextjs/) | Run a Next.js app that uses @auth0/nextjs-auth0 against the mock, and test it with Playwright. |
 | [Go SDK](https://sergiu.dev/auth0-mock/guides/go-sdk/) | Use the typed Go client and test helpers to drive auth0-mock from Go tests. |
 | [Common recipes](https://sergiu.dev/auth0-mock/guides/common-recipes/) | Short curl recipes for claims, permissions, MFA and the clock. |
 | [What's mocked](https://sergiu.dev/auth0-mock/reference/whats-mocked/) | What the mock implements: the Authentication API, supported OAuth grants, the Management API, event streams, the admin surface and operations endpoints. |

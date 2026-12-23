@@ -20,3 +20,5 @@ CORS_ALLOWED_ORIGINS=http://localhost:3000,https://*.example.com auth0-mock
 Requests from any other origin get no CORS headers, and their preflights get a 403.
 
 To drive an SPA login from a browser test, see the [Playwright](/auth0-mock/guides/playwright/) and [Cypress](/auth0-mock/guides/cypress/) guides.
+
+For a server-rendered app, see the [Next.js](/auth0-mock/guides/nextjs/) guide.
