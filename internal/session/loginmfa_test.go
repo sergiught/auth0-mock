@@ -501,3 +501,16 @@ func TestPendingMFA_FinishEndsStepUpSession(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingMFA_FinishWithoutAUser(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	sid := s.StartLogin("u1", now, 3)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+
+	_, ok := s.FinishPending(id, 0, now)
+
+	require.True(t, ok)
+	_, live := s.Login(sid)
+	assert.True(t, live)
+}

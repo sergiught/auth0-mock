@@ -810,3 +810,22 @@ func TestStepUp_TwoAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestMount_OwnMFAStoreIsOnTheKeysClock(t *testing.T) {
+	r, _, clk, _ := newLoginPageRouter(t, true)
+	var factors *mfa.Store
+	require.NoError(t, chi.Walk(r, func(_, _ string, h http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if a, ok := h.(*AuthorizeHandler); ok {
+			factors = a.Token.MFA
+		}
+		return nil
+	}))
+	require.NotNil(t, factors)
+
+	token := factors.Issue(mfa.Context{Subject: "jane@example.com"})
+	_, ok := factors.Peek(token)
+	assert.True(t, ok)
+	clk.Advance(mfa.DefaultTokenTTL + time.Second)
+	_, ok = factors.Peek(token)
+	assert.False(t, ok)
+}
