@@ -111,6 +111,7 @@ var (
 	otpAuth   = mfa.AuthenticatorConfig{Type: mfa.TypeOTP}
 	smsAuth   = mfa.AuthenticatorConfig{Type: mfa.TypeOOB, OOBChannel: mfa.ChannelSMS}
 	emailAuth = mfa.AuthenticatorConfig{Type: mfa.TypeOOB, OOBChannel: mfa.ChannelEmail}
+	voiceAuth = mfa.AuthenticatorConfig{Type: mfa.TypeOOB, OOBChannel: mfa.ChannelVoice}
 )
 
 func withAuthenticators(auths ...mfa.AuthenticatorConfig) mfa.UserConfig {

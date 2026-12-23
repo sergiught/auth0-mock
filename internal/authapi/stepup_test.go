@@ -671,3 +671,44 @@ func TestStepUp_WithoutAnMFAStore(t *testing.T) {
 		requireMFAClaims(t, exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)))))
 	})
 }
+
+// A step-up uses the MFA settings of the name the user typed to log in, when
+// the email and the username of a stored user have their own.
+func TestStepUp_SettingsOfTheTypedName(t *testing.T) {
+	const bothNames = `{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","username":"alice","password":"Sup3r-secret!"}`
+	notRequired := false
+	newFixture := func(t *testing.T) *storeFixture {
+		t.Helper()
+		f := newStoreFixture(t)
+		f.create(bothNames)
+		for key, auth := range map[string]mfa.AuthenticatorConfig{"alice@example.com": smsAuth, "alice": voiceAuth} {
+			setMFAUser(t, f.mfa, key, mfa.UserConfig{Required: &notRequired, Authenticators: []mfa.AuthenticatorConfig{auth}})
+		}
+		return f
+	}
+	// Step the session up, pass, and step the new one up.
+	stepUpTwice := func(t *testing.T, f *storeFixture, cookie *http.Cookie, want string) {
+		t.Helper()
+		page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+		require.Equal(t, "u/"+want, page)
+		cookie = loginCookieOf(t, mfaPostAs(f.r, cookie, page, id))
+		page, _ = stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+		assert.Equal(t, "u/"+want, page)
+	}
+
+	for name, want := range map[string]string{"alice@example.com": pageSMS, "alice": pageVoice} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.pagePost(f.authorizePage(t, nil), name, "Sup3r-secret!")
+			stepUpTwice(t, f, loginCookieOf(t, w), want)
+		})
+	}
+
+	t.Run("session started on /activate", func(t *testing.T) {
+		f := newFixture(t)
+		_, userCode := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+		w := activatePost(f.r, activateStep(t, f.r, userCode), "alice", "Sup3r-secret!")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		stepUpTwice(t, f, loginCookieOf(t, w), pageVoice)
+	})
+}

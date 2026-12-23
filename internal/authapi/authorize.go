@@ -141,7 +141,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		authTime, reuse, mfa = h.now(), false, true
 	}
 
-	h.finish(w, r, u, mode, q, rt, state, subject, stored, authTime, gen, reuse, mfa)
+	h.finish(w, r, u, mode, q, rt, state, subject, "", stored, authTime, gen, reuse, mfa)
 }
 
 // target builds the redirect URL, delivery mode and response types for a
@@ -185,7 +185,7 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 // finish issues the response for subject, resolved at generation gen, starts
 // a session unless the live one is reused, and delivers. Auto-approve and the
 // login page both end here so they cannot drift.
-func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time, gen uint64, reuse, mfa bool) {
+func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject, name string, stored bool, authTime time.Time, gen uint64, reuse, mfa bool) {
 	if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
 		deliver(w, u, mode, errorParams(code, text, state))
 		return
@@ -195,7 +195,7 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 		return
 	}
 	if !reuse && h.Sessions != nil {
-		h.startSession(w, r, subject, stored, authTime, gen)
+		h.startSession(w, r, session.Login{Subject: subject, Name: name, Stored: stored, AuthTime: authTime, Gen: gen})
 	}
 	// The code and the session are saved with gen: a user deleted or created
 	// again meanwhile gets neither, and they fail when used.
@@ -273,12 +273,12 @@ func (h *AuthorizeHandler) liveLogin(r *http.Request) (string, session.Login, bo
 }
 
 // startSession replaces the request's login session, if any, with a new one
-// for subject, at generation gen, and sets its cookie.
-func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, subject string, stored bool, authTime time.Time, gen uint64) {
+// holding l, and sets its cookie.
+func (h *AuthorizeHandler) startSession(w http.ResponseWriter, r *http.Request, l session.Login) {
 	if old, _, live := currentLogin(r, h.Sessions); live {
 		h.Sessions.EndLogin(old)
 	}
-	setLoginCookie(w, r, h.Sessions.StartLoginFor(subject, stored, authTime, gen))
+	setLoginCookie(w, r, h.Sessions.StartLoginFor(l))
 }
 
 // vetRedirect parses redirect and applies the allow-list, writing the 400
