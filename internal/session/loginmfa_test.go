@@ -264,3 +264,45 @@ func TestPendingMFA_BoundedWithDeviceLogins(t *testing.T) {
 	_, ok = s.Pending(first, now)
 	assert.False(t, ok)
 }
+
+func TestPendingMFA_CommitDeviceStep(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for name, end := range map[string]func(t *testing.T, s *Store, deviceCode, step string){
+		"live": nil,
+		"used up": func(t *testing.T, s *Store, _, step string) {
+			t.Helper()
+			_, ok := s.TakeDeviceStep(step, now)
+			require.True(t, ok)
+		},
+		"replaced": func(t *testing.T, s *Store, deviceCode, _ string) {
+			t.Helper()
+			_, ok := s.SetDeviceStep(deviceCode, "", time.Time{}, 0, now)
+			require.True(t, ok)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			dev := s.StartDevice(Device{ClientID: "app", Expires: now.Add(time.Minute)})
+			step, ok := s.SetDeviceStep(dev.DeviceCode, "", time.Time{}, 0, now)
+			require.True(t, ok)
+			id := s.StartDeviceLogin(step, mfaUser("u1"), now.Add(time.Minute))
+			if end != nil {
+				end(t, s, dev.DeviceCode, step)
+			}
+
+			saved := false
+			_, err := s.CommitPending(id, 1, now, func() (string, error) {
+				saved = true
+				return "", nil
+			})
+			_, kept := s.PendingState(id, now)
+			if end == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrNoDeviceStep)
+			}
+			assert.Equal(t, end == nil, saved)
+			assert.Equal(t, end != nil, kept)
+		})
+	}
+}

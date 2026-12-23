@@ -10,6 +10,10 @@ import (
 // ErrNoPending means a pending login is unknown, expired or on another attempt.
 var ErrNoPending = errors.New("no such pending login")
 
+// ErrNoDeviceStep means the /activate step a pending login belongs to is used
+// up, replaced or expired.
+var ErrNoDeviceStep = errors.New("no such device step")
+
 // PendingUser is who passed the password of a pending login that still needs MFA.
 type PendingUser struct {
 	Subject, Login string   // The subject, and the login as typed.
@@ -105,15 +109,20 @@ func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (Pending
 // nothing else can change or end that login. It then records the page save
 // returned as the only one left or, without one, deletes the entry as
 // FinishPending does, and returns the login as it is after that. When save fails
-// the entry stays as it was and its error is returned; when attempt is not the
-// current one save does not run and the error is ErrNoPending. The store is
-// locked during save, which must not use it.
+// the entry stays as it was and its error is returned. Save does not run when
+// attempt is not the current one (ErrNoPending) or the login's device step is
+// gone (ErrNoDeviceStep). The store is locked during save, which must not use it.
 func (s *Store) CommitPending(id string, attempt uint64, now time.Time, save func() (lastPage string, err error)) (PendingState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.livePendingLocked(id, now)
 	if !ok || p.attempt != attempt {
 		return PendingState{}, ErrNoPending
+	}
+	if p.step != "" {
+		if _, ok := s.stepLocked(p.step, now, false); !ok {
+			return PendingState{}, ErrNoDeviceStep
+		}
 	}
 	lastPage, err := save()
 	if err != nil {

@@ -189,6 +189,9 @@ func (h *LoginMFAHandler) enroll(w http.ResponseWriter, r *http.Request, id stri
 	h.save(id, st.Attempt, path.Base(r.URL.Path))(w, r)
 }
 
+// errUserRefused means the user of a setup may no longer log in.
+var errUserRefused = errors.New("user may no longer log in")
+
 // save is the part of enroll that runs under the lock, for the given attempt on
 // the page name. It returns what writes the answer.
 func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.HandlerFunc {
@@ -205,16 +208,21 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	if target := pageFor(st, a.userMethods(*st.User), name); target != name {
 		return sendTo(target, id)
 	}
-	// Nothing is saved for a user who can no longer log in; finishing the
-	// login tells them why.
-	if h.refused(st) {
-		return h.take(id, st)
+	org := st.Query.Get("organization")
+	if st.DeviceStep != "" {
+		// CommitPending refuses a step that is gone.
+		dev, _ := h.Activate.Devices.DeviceByStep(st.DeviceStep, a.now())
+		org = dev.OrgID
 	}
 	store := a.Token.MFA
 	key := enrollKey(store, mfaContext(*st.User))
 	// A new password or a reset can end this attempt despite h.enrolling, so the
-	// methods are saved only while the login cannot change.
+	// methods are saved only while the login cannot change. Deleting a user waits
+	// for that too, in OnUserDelete.
 	done, err := a.Sessions.CommitPending(id, attempt, a.now(), func() (lastPage string, err error) {
+		if status, _, _ := a.Token.retainedRefusal(st.User.Subject, st.User.Gen, org, ""); status != 0 {
+			return "", errUserRefused
+		}
 		enrolled, err := store.Enroll(key, setupAuthenticators(st.Progress.Method, st.Progress.Phone))
 		if err != nil {
 			return "", err
@@ -231,6 +239,9 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	switch {
 	case errors.Is(err, session.ErrNoPending):
 		return invalidLogin
+	case errors.Is(err, session.ErrNoDeviceStep), errors.Is(err, errUserRefused):
+		// Finishing the login tells the user why.
+		return h.take(id, st)
 	case errors.Is(err, mfa.ErrAlreadyEnrolled):
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
@@ -252,20 +263,4 @@ func invalidLogin(w http.ResponseWriter, _ *http.Request) {
 // sendTo is redirectTo as an answer to write later.
 func sendTo(location, id string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { redirectTo(w, location, id) }
-}
-
-// refused reports whether finishing the login of st would now refuse its user.
-func (h *LoginMFAHandler) refused(st session.PendingState) bool {
-	a := h.Authorize
-	org := st.Query.Get("organization")
-	if st.DeviceStep != "" {
-		// The step is only looked at here; finishing the login uses it up.
-		dev, ok := h.Activate.Devices.DeviceByStep(st.DeviceStep, a.now())
-		if !ok {
-			return true
-		}
-		org = dev.OrgID
-	}
-	status, _, _ := a.Token.userRefusal(st.User.Subject, org)
-	return status != 0 || !a.Token.current(st.User.Subject, st.User.Gen)
 }

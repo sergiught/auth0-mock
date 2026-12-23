@@ -74,6 +74,30 @@ var enrolledOTP = []string{"otp active", "recovery-code active"}
 
 func savedForm() url.Values { return url.Values{"saved": {"on"}, "action": {actionContinue}} }
 
+// endWhileSaving submits the code of the setup start returns, a new one for
+// every time the submission reads the clock, and calls end at that reading. All
+// readings come before the save, so nothing may be saved for key.
+func endWhileSaving(t *testing.T, key string, start func() (r chi.Router, factors *mfa.Store, onRead *func(), id string, end func())) {
+	t.Helper()
+	for n := 1; ; n++ {
+		r, factors, onRead, id, end := start()
+		reads := 0
+		*onRead = func() {
+			if reads++; reads == n {
+				end()
+			}
+		}
+		mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+		*onRead = nil
+		if reads < n {
+			require.Greater(t, n, 1)
+			return
+		}
+		cfg, _ := factors.GetUser(key)
+		assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
+	}
+}
+
 func TestLoginMFASetup_StartPage(t *testing.T) {
 	required := true
 	for name, cfg := range map[string]mfa.UserConfig{
@@ -194,6 +218,25 @@ func TestLoginMFASetup_DeviceStepGone(t *testing.T) {
 		clk.Advance(9*time.Minute + time.Second)
 		refused(t, r, factors, id)
 	})
+
+	for name, end := range map[string]func(t *testing.T, r chi.Router, factors *mfa.Store, step, uc string){
+		"used up while saving": func(t *testing.T, r chi.Router, factors *mfa.Store, step, _ string) {
+			t.Helper()
+			factors.SetRequired(false)
+			require.Equal(t, http.StatusOK, activatePost(r, step, "bob@example.com", "pw").Code)
+		},
+		"replaced while saving": func(t *testing.T, r chi.Router, _ *mfa.Store, _, uc string) {
+			t.Helper()
+			activateStep(t, r, uc)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			endWhileSaving(t, "jane@example.com", func() (chi.Router, *mfa.Store, *func(), string, func()) {
+				r, factors, clk, step, uc := setup(t)
+				return r, factors, &clk.onRead, chosen(t, r, step), func() { end(t, r, factors, step, uc) }
+			})
+		})
+	}
 }
 
 func TestLoginMFASetup_NothingSavedEarly(t *testing.T) {
@@ -370,6 +413,16 @@ func TestLoginMFASetup_UserChanged(t *testing.T) {
 				requireActivateError(t, mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), change.page)
 				assert.Empty(t, authTypes(t, f.mfa, "auth0|alice"))
 			})
+
+			t.Run("while saving", func(t *testing.T) {
+				endWhileSaving(t, "auth0|alice", func() (chi.Router, *mfa.Store, *func(), string, func()) {
+					f := setup(t)
+					id := f.authorizePage(t, change.org)
+					require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
+					chooseSetup(t, f.r, id, "otp")
+					return f.r, f.mfa, &f.onRead, id, func() { change.apply(t, f) }
+				})
+			})
 		})
 	}
 }
@@ -399,8 +452,8 @@ func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 	assert.Equal(t, enrolledOTP, authTypes(t, factors, "jane@example.com"))
 }
 
-// Whatever ends or replaces the login while its setup is being saved, a setup
-// that is refused must have saved nothing.
+// Whatever ends or replaces the login before its setup is saved, nothing is
+// saved.
 func TestLoginMFASetup_LoginEndsWhileSaving(t *testing.T) {
 	ends := map[string]func(t *testing.T, r chi.Router, factors *mfa.Store, sessions *session.Store, id string){
 		"another user's password": func(t *testing.T, r chi.Router, _ *mfa.Store, _ *session.Store, id string) {
@@ -419,36 +472,15 @@ func TestLoginMFASetup_LoginEndsWhileSaving(t *testing.T) {
 	}
 	for name, end := range ends {
 		t.Run(name, func(t *testing.T) {
-			refused := 0
-			// The login ends when the submission reads the clock for the nth time,
-			// until it no longer reads it that often.
-			for n, ended := 1, true; ended; n++ {
+			endWhileSaving(t, "jane@example.com", func() (chi.Router, *mfa.Store, *func(), string, func()) {
 				r, factors, sessions, clk := newMFAPageRouter(t)
 				factors.SetRequired(true)
 				setMFAUser(t, factors, "jane@example.com", withAuthenticators())
 				id, page := passPassword(t, r, "jane@example.com")
 				require.Equal(t, pageSetup, page)
 				chooseSetup(t, r, id, "otp")
-
-				reads := 0
-				ended = false
-				clk.onRead = func() {
-					if reads++; reads == n {
-						ended = true
-						end(t, r, factors, sessions, id)
-					}
-				}
-				w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
-				clk.onRead = nil
-
-				if strings.HasPrefix(w.Header().Get("Location"), pageSetupRecovery+"?") {
-					continue
-				}
-				refused++
-				cfg, _ := factors.GetUser("jane@example.com")
-				assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
-			}
-			assert.Positive(t, refused)
+				return r, factors, &clk.onRead, id, func() { end(t, r, factors, sessions, id) }
+			})
 		})
 	}
 }
