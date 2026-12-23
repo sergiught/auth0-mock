@@ -2,6 +2,7 @@ package authapi
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -377,4 +378,33 @@ func TestStepUp_FailureRuleWins(t *testing.T) {
 	errs.Add(authorizeerr.Rule{Match: map[string]string{"acr_values": stepUpQuery().Get("acr_values")}, Error: "access_denied", ErrorDescription: "No MFA today"})
 
 	requireErrorRedirect(t, loginPageAuthorize(r, cookie, stepUpQuery()), "access_denied", "No MFA today")
+}
+
+func TestStepUp_RefusedUser(t *testing.T) {
+	for name, tc := range map[string]struct {
+		blocked           bool
+		extra             url.Values
+		code, description string
+	}{
+		"blocked":    {blocked: true, code: "unauthorized", description: "user is blocked"},
+		"non-member": {extra: url.Values{"organization": {"acme"}}, code: "access_denied", description: notMemberText},
+	} {
+		for _, prompt := range []string{"", "none"} {
+			t.Run(name+" prompt="+prompt, func(t *testing.T) {
+				f := newStoreFixture(t)
+				f.create(storedAlice)
+				f.seedAcme(t)
+				_, cookie := f.pageLogin(t)
+				if tc.blocked {
+					f.block(t, "auth0|alice", true)
+				}
+				extra := stepUpQuery()
+				maps.Copy(extra, tc.extra)
+				extra.Set("prompt", prompt)
+
+				w := loginPageAuthorize(f.r, cookie, extra)
+				requireErrorRedirect(t, w, tc.code, tc.description)
+			})
+		}
+	}
 }

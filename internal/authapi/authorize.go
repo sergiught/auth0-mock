@@ -119,6 +119,11 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	mfa := false
 	if asksForMFA(q) {
+		// A refused user hears so at once, not after a code.
+		if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
+			deliver(w, u, mode, errorParams(code, text, state))
+			return
+		}
 		if slices.Contains(strings.Fields(q.Get("prompt")), "none") {
 			deliver(w, u, mode, errorParams("login_required", "Multifactor authentication required", state))
 			return
