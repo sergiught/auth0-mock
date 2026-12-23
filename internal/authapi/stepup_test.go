@@ -5,13 +5,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/authorizeerr"
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/pkce"
 )
 
 func requireMFAClaims(t *testing.T, claims map[string]any) {
@@ -140,4 +146,235 @@ func TestMFAClaims_NotForDevice(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	requireNoMFAClaims(t, jwtClaims(t, decodeToken(t, pollDevice(r, dc, "app")).IDToken))
+}
+
+// stepUpQuery is what an app adds to /authorize to ask for MFA.
+func stepUpQuery() url.Values {
+	return url.Values{"acr_values": {"http://schemas.openid.net/pape/policies/2007/06/multi-factor"}}
+}
+
+// stepUpPage asserts that w sends a live session to an MFA page, without
+// logging anyone in, and returns that page and the login id.
+func stepUpPage(t *testing.T, w *httptest.ResponseRecorder) (page, id string) {
+	t.Helper()
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	assert.Empty(t, w.Header().Get("Set-Cookie"))
+	page, query, _ := strings.Cut(w.Header().Get("Location"), "?state=")
+	id, err := url.QueryUnescape(query)
+	require.NoError(t, err)
+	require.NotEmpty(t, id, w.Header().Get("Location"))
+	return page, id
+}
+
+// mfaPostAs is mfaPost from a browser that holds cookie.
+func mfaPostAs(r chi.Router, cookie *http.Cookie, page, id string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/"+page+"?state="+url.QueryEscape(id), strings.NewReader(otpForm(mfa.AcceptedOTP).Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// passwordSession logs jane@example.com in on the login page without MFA and
+// returns the session cookie.
+func passwordSession(t *testing.T, r chi.Router) *http.Cookie {
+	t.Helper()
+	id := pageID(t, loginPageAuthorize(r, nil, nil))
+	return loginCookieOf(t, postLogin(r, id, "jane@example.com", "pw"))
+}
+
+// requireErrorRedirect asserts that w sends the app an error with description.
+func requireErrorRedirect(t *testing.T, w *httptest.ResponseRecorder, code, description string) {
+	t.Helper()
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "app", loc.Host, w.Header().Get("Location"))
+	assert.Equal(t, code, loc.Query().Get("error"))
+	assert.Equal(t, description, loc.Query().Get("error_description"))
+	assert.Empty(t, loc.Query().Get("code"))
+}
+
+func TestAsksForMFA(t *testing.T) {
+	const value = "http://schemas.openid.net/pape/policies/2007/06/multi-factor"
+	for name, tc := range map[string]struct {
+		query url.Values
+		want  bool
+	}{
+		"alone":        {stepUpQuery(), true},
+		"among others": {url.Values{"acr_values": {"urn:a  " + value + " urn:b"}}, true},
+		"missing":      {url.Values{}, false},
+		"empty":        {url.Values{"acr_values": {""}}, false},
+		"other value":  {url.Values{"acr_values": {"urn:mace:incommon:iap:silver"}}, false},
+		"longer value": {url.Values{"acr_values": {value + "x"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, asksForMFA(tc.query))
+		})
+	}
+}
+
+func TestStepUp_SessionGoesStraightToMFA(t *testing.T) {
+	r, _, _, clk := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+	clk.Advance(5 * time.Minute)
+
+	page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+	require.Equal(t, "u/mfa-otp-challenge", page)
+
+	w := mfaPostAs(r, cookie, page, id)
+	claims := exchangedIDClaims(t, r, appCode(t, w))
+	assert.Equal(t, "jane@example.com", claims["sub"])
+	requireMFAClaims(t, claims)
+	assert.InDelta(t, clk.Now().Unix(), claims["auth_time"], 0)
+
+	assert.NotEqual(t, cookie.Value, loginCookieOf(t, w).Value)
+	old := loginPageAuthorize(r, cookie, url.Values{"prompt": {"none"}})
+	requireErrorRedirect(t, old, "login_required", "Login required")
+}
+
+func TestStepUp_AskedEveryTime(t *testing.T) {
+	r, _, _, _ := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+	page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+	cookie = loginCookieOf(t, mfaPostAs(r, cookie, page, id))
+
+	page, _ = stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+	assert.Equal(t, "u/mfa-otp-challenge", page)
+
+	code := appCode(t, loginPageAuthorize(r, cookie, nil))
+	requireNoMFAClaims(t, exchangedIDClaims(t, r, code))
+}
+
+func TestStepUp_LoggedOut(t *testing.T) {
+	notRequired := false
+	for name, tc := range map[string]struct {
+		session bool
+		cfg     *mfa.UserConfig
+		extra   url.Values
+	}{
+		"no session":       {},
+		"prompt=login":     {session: true, extra: url.Values{"prompt": {"login"}}},
+		"other login_hint": {session: true, extra: url.Values{"login_hint": {"bob@example.com"}}},
+		"not required": {cfg: &mfa.UserConfig{
+			Required: &notRequired, Authenticators: []mfa.AuthenticatorConfig{otpAuth},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, factors, _, _ := newMFAPageRouter(t)
+			var cookie *http.Cookie
+			if tc.session {
+				cookie = passwordSession(t, r)
+			}
+			if tc.cfg != nil {
+				setMFAUser(t, factors, "bob@example.com", *tc.cfg)
+			}
+			extra := stepUpQuery()
+			for k, v := range tc.extra {
+				extra[k] = v
+			}
+
+			id := pageID(t, loginPageAuthorize(r, cookie, extra))
+			page := nextPage(t, postLogin(r, id, "bob@example.com", "pw"), id)
+			require.Equal(t, pageOTP, page)
+			claims := exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))))
+			assert.Equal(t, "bob@example.com", claims["sub"])
+			requireMFAClaims(t, claims)
+		})
+	}
+}
+
+func TestStepUp_LoginPageOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		session bool
+		hint    string
+		sub     string
+	}{
+		"no session":       {sub: DefaultSubject},
+		"live session":     {session: true, sub: "jane@example.com"},
+		"other login_hint": {session: true, hint: "bob@example.com", sub: "bob@example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, clk, _ := newLoginPageRouter(t, false)
+			var cookie *http.Cookie
+			if tc.session {
+				cookie = loginCookieOf(t, loginPageAuthorize(r, nil, url.Values{"login_hint": {"jane@example.com"}}))
+				clk.Advance(5 * time.Minute)
+			}
+			extra := stepUpQuery()
+			if tc.hint != "" {
+				extra.Set("login_hint", tc.hint)
+			}
+
+			claims := exchangedIDClaims(t, r, appCode(t, loginPageAuthorize(r, cookie, extra)))
+			assert.Equal(t, tc.sub, claims["sub"])
+			assert.InDelta(t, clk.Now().Unix(), claims["auth_time"], 0)
+			requireMFAClaims(t, claims)
+		})
+	}
+}
+
+func TestStepUp_PromptNone(t *testing.T) {
+	for name, on := range map[string]bool{"login page on": true, "login page off": false} {
+		t.Run(name, func(t *testing.T) {
+			var r chi.Router
+			var cookie *http.Cookie
+			if on {
+				r, _, _, _ = newMFAPageRouter(t)
+				cookie = passwordSession(t, r)
+			} else {
+				r, _, _, _ = newLoginPageRouter(t, false)
+				cookie = loginCookieOf(t, loginPageAuthorize(r, nil, nil))
+			}
+			silent := stepUpQuery()
+			silent.Set("prompt", "none")
+
+			requireErrorRedirect(t, loginPageAuthorize(r, cookie, silent), "login_required", "Multifactor authentication required")
+			requireErrorRedirect(t, loginPageAuthorize(r, nil, silent), "login_required", "Login required")
+			appCode(t, loginPageAuthorize(r, cookie, url.Values{"prompt": {"none"}}))
+		})
+	}
+}
+
+func TestStepUp_StoredUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	cookie := loginCookieOf(t, f.pagePost(f.authorizePage(t, nil), "alice@example.com", "Sup3r-secret!"))
+	setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators(smsAuth))
+
+	page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+	require.Equal(t, "u/mfa-sms-challenge", page)
+
+	claims := jwtClaims(t, f.exchange(t, mfaPostAs(f.r, cookie, page, id)).IDToken)
+	assert.Equal(t, "auth0|alice", claims["sub"])
+	assert.Equal(t, "Alice A", claims["name"])
+	requireMFAClaims(t, claims)
+}
+
+func TestStepUp_LoginPageOfAStepUp(t *testing.T) {
+	r, _, _, _ := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+	_, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+
+	page := nextPage(t, postLogin(r, id, "bob@example.com", "pw"), id)
+	require.Equal(t, pageOTP, page)
+	claims := exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))))
+	assert.Equal(t, "bob@example.com", claims["sub"])
+	requireMFAClaims(t, claims)
+}
+
+func TestStepUp_FailureRuleWins(t *testing.T) {
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+	require.NoError(t, err)
+	errs := authorizeerr.NewStore()
+	r := chi.NewRouter()
+	Mount(Deps{
+		Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), PKCE: pkce.NewStore(),
+		MFA: mfa.NewStore(), AuthorizeErrors: errs, LoginPage: true,
+	})
+	cookie := passwordSession(t, r)
+	errs.Add(authorizeerr.Rule{Match: map[string]string{"acr_values": stepUpQuery().Get("acr_values")}, Error: "access_denied", ErrorDescription: "No MFA today"})
+
+	requireErrorRedirect(t, loginPageAuthorize(r, cookie, stepUpQuery()), "access_denied", "No MFA today")
 }

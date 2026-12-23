@@ -117,7 +117,22 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.finish(w, r, u, mode, q, rt, state, subject, stored, authTime, gen, reuse, false)
+	mfa := false
+	if asksForMFA(q) {
+		if slices.Contains(strings.Fields(q.Get("prompt")), "none") {
+			deliver(w, u, mode, errorParams("login_required", "Multifactor authentication required", state))
+			return
+		}
+		// With the login page on, getting here means a live session is reused.
+		if h.LoginPage && h.Sessions != nil && h.hasMFAStore() {
+			h.stepUp(w, q, session.Login{Subject: subject, Stored: stored, Gen: gen})
+			return
+		}
+		// Without the MFA pages the request is approved as if MFA was passed now.
+		authTime, reuse, mfa = h.now(), false, true
+	}
+
+	h.finish(w, r, u, mode, q, rt, state, subject, stored, authTime, gen, reuse, mfa)
 }
 
 // target builds the redirect URL, delivery mode and response types for a

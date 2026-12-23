@@ -199,7 +199,9 @@ paths:
       description: >-
         With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`,
         or a different `login_hint`) stores its query and answers 302 to
-        `u/login?state=<id>`. `prompt=none` and live sessions are unchanged.
+        `u/login?state=<id>`. `prompt=none` and live sessions are unchanged,
+        except that a live session that asks for MFA in `acr_values` answers
+        302 to `u/mfa-*`.
       parameters:
         - { name: response_type,        in: query, required: true,  schema: { type: string, description: "Space-separated set of code, token and id_token, in any order (Auth0 lists code, token, id_token, code token, code id_token, token id_token, code token id_token)." } }
         - { name: client_id,            in: query, required: true,  schema: { type: string } }
@@ -215,6 +217,7 @@ paths:
         - { name: organization,        in: query, required: false, description: "Organization id (`org_...`) or name. Adds `org_id`, and `org_name` for a name, to the tokens.", schema: { type: string } }
         - { name: invitation,          in: query, required: false, description: "Accepted and ignored; the login completes as if the invitation was accepted.", schema: { type: string } }
         - { name: prompt,              in: query, required: false, description: "`none` answers from the session cookie or returns `login_required`; `login` ignores the session. Other values are ignored.", schema: { type: string } }
+        - { name: acr_values,          in: query, required: false, description: "Space-separated. `http://schemas.openid.net/pape/policies/2007/06/multi-factor` makes the user pass MFA and adds `amr` and `acr` to the ID token; other values are ignored.", schema: { type: string } }
       responses:
         "302":
           description: Redirect to `redirect_uri` with the result (`code`, `access_token`, `id_token`, `token_type`, `expires_in`, `scope` and `state`, or `error`/`error_description`/`state`) in the query or fragment per `response_mode`.

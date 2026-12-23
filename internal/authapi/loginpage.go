@@ -129,7 +129,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		Subject: subject, Login: username, Logins: storedLogins(stored),
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
-	if a.mfaNeeded(u) {
+	if a.codeNeeded(q, u) {
 		h.askForCode(w, id, u)
 		return
 	}
