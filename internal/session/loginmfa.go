@@ -3,7 +3,6 @@ package session
 import (
 	"errors"
 	"net/url"
-	"slices"
 	"time"
 )
 
@@ -20,8 +19,7 @@ var ErrProgressChanged = errors.New("progress of the pending login changed")
 
 // PendingUser is who passed the password of a pending login that still needs MFA.
 type PendingUser struct {
-	Subject, Login string   // The subject, and the login as typed.
-	Logins         []string // The stored user's other logins.
+	Subject, Login string // The subject, and the login as typed.
 	Stored         bool
 	Gen            uint64 // See Grant.Gen.
 	// The login session that stands in for the password in a step-up, or empty.
@@ -186,6 +184,5 @@ func cloneUser(u *PendingUser) *PendingUser {
 		return nil
 	}
 	c := *u
-	c.Logins = slices.Clone(u.Logins)
 	return &c
 }

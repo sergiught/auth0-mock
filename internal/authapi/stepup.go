@@ -33,14 +33,8 @@ func (h *AuthorizeHandler) codeNeeded(q url.Values, u session.PendingUser) bool 
 // sid, holding login, to their first MFA page, without asking for the password.
 func (h *AuthorizeHandler) stepUp(w http.ResponseWriter, q url.Values, sid string, login session.Login) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
-	logins := storedLogins(h.Token.storedBySubject(login.Subject, login.Stored))
-	name := login.Name
-	// A name the user no longer has may be another user's by now.
-	if login.Stored && !slices.ContainsFunc(logins, func(l string) bool { return strings.EqualFold(name, l) }) {
-		name = ""
-	}
 	u := session.PendingUser{
-		Subject: login.Subject, Login: name, Logins: logins,
+		Subject: login.Subject, Login: login.Name,
 		Stored: login.Stored, Gen: login.Gen, Session: sid,
 	}
 	if !h.Sessions.SetPendingUser(id, u, h.now()) {

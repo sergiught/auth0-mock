@@ -13,7 +13,7 @@ import (
 )
 
 func mfaUser(subject string) PendingUser {
-	return PendingUser{Subject: subject, Login: subject + "@example.com", Logins: []string{"other-" + subject}, Stored: true, Gen: 3}
+	return PendingUser{Subject: subject, Login: subject + "@example.com", Stored: true, Gen: 3}
 }
 
 // accepted is the refused of FinishPending for a login that stands.
@@ -387,11 +387,10 @@ func TestPendingMFA_Copies(t *testing.T) {
 	device := s.StartDeviceLogin("step-1", du, now.Add(time.Minute))
 
 	q["a"][0] = "changed"
-	u.Logins[0] = "changed"
-	du.Logins[0] = "changed"
+	u.Subject = "changed"
+	du.Subject = "changed"
 	st := pendingState(t, s, id, now)
 	st.Query["a"][0] = "changed"
-	st.User.Logins[0] = "changed"
 	st.User.Subject = "changed"
 
 	st = pendingState(t, s, id, now)

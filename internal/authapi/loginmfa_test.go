@@ -758,3 +758,109 @@ func TestLoginMFA_PushContinueOnlyFromThePushPage(t *testing.T) {
 		requirePage(t, mfaGet(r, pageNewCode, id), http.StatusOK, titleSaveCode)
 	})
 }
+
+// aliceWithUsername is a stored user with an email and a username.
+const aliceWithUsername = `{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","username":"alice","password":"Sup3r-secret!"}`
+
+// renameAlice changes the username of aliceWithUsername.
+func renameAlice(t *testing.T, f *storeFixture) {
+	t.Helper()
+	w := f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"username":"alicia"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// An MFA page uses the settings of the names a user has now, not those they had
+// when the login started: an old one may be another user's by then.
+func TestLoginMFA_RenamedMeanwhile(t *testing.T) {
+	// Each start logs alice in up to the SMS page, and returns how to check the
+	// response that ends the login. The cookie only matters for a step-up.
+	type start func(t *testing.T, f *storeFixture) (id, page string, cookie *http.Cookie, done func(*httptest.ResponseRecorder))
+	noCookie := &http.Cookie{Name: "none"}
+	loggedIn := func(t *testing.T) func(*httptest.ResponseRecorder) {
+		return func(w *httptest.ResponseRecorder) {
+			t.Helper()
+			appCode(t, w)
+		}
+	}
+	for name, tc := range map[string]struct {
+		required bool
+		start    start
+	}{
+		"step-up": {start: func(t *testing.T, f *storeFixture) (string, string, *http.Cookie, func(*httptest.ResponseRecorder)) {
+			t.Helper()
+			cookie := loginCookieOf(t, f.pagePost(f.authorizePage(t, nil), "alice", "Sup3r-secret!"))
+			page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+			return id, strings.TrimPrefix(page, "u/"), cookie, loggedIn(t)
+		}},
+		"login page": {required: true, start: func(t *testing.T, f *storeFixture) (string, string, *http.Cookie, func(*httptest.ResponseRecorder)) {
+			t.Helper()
+			id := f.authorizePage(t, nil)
+			page := nextPage(t, f.pagePost(id, "alice", "Sup3r-secret!"), id)
+			return id, page, noCookie, loggedIn(t)
+		}},
+		"activate": {required: true, start: func(t *testing.T, f *storeFixture) (string, string, *http.Cookie, func(*httptest.ResponseRecorder)) {
+			t.Helper()
+			_, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+			id, page := activateMFA(t, activatePost(f.r, activateStep(t, f.r, uc), "alice", "Sup3r-secret!"))
+			return id, page, noCookie, func(w *httptest.ResponseRecorder) {
+				t.Helper()
+				requireConfirm(t, f.r, w, uc)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(aliceWithUsername)
+			for key, auth := range map[string]mfa.AuthenticatorConfig{"alice": smsAuth, "alice@example.com": voiceAuth} {
+				setMFAUser(t, f.mfa, key, mfa.UserConfig{Required: &tc.required, Authenticators: []mfa.AuthenticatorConfig{auth}})
+			}
+			id, page, cookie, done := tc.start(t, f)
+			require.Equal(t, pageSMS, page)
+			renameAlice(t, f)
+
+			assert.Equal(t, pageVoice, nextPage(t, getAs(f.r, cookie, "/u/"+pageSMS+"?state="+url.QueryEscape(id)), id))
+			assert.Equal(t, pageVoice, nextPage(t, mfaPostAs(f.r, cookie, "u/"+pageSMS, id), id))
+			done(mfaPostAs(f.r, cookie, "u/"+pageVoice, id))
+		})
+	}
+}
+
+// A setup saves the method for the names the user has at the save.
+func TestLoginMFASetup_RenamedWhileSaving(t *testing.T) {
+	required := true
+	underSubject := false
+	// The user is renamed when the submission reads the clock for the nth time.
+	for n := 1; ; n++ {
+		f := newStoreFixture(t)
+		f.create(aliceWithUsername)
+		setMFAUser(t, f.mfa, "alice", mfa.UserConfig{Required: &required})
+		id := f.authorizePage(t, nil)
+		require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice", "Sup3r-secret!"), id))
+		chooseSetup(t, f.r, id, "otp")
+
+		reads, savedBefore := 0, false
+		f.onRead = func() {
+			if reads++; reads == n {
+				savedBefore = len(authTypes(t, f.mfa, "alice")) > 0
+				renameAlice(t, f)
+			}
+		}
+		mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+		f.onRead = nil
+		if reads < n {
+			require.True(t, underSubject, "no rename led to a save under the subject")
+			return
+		}
+
+		if savedBefore {
+			assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "alice"), "renamed at clock reading %d", n)
+			continue
+		}
+		assert.Empty(t, authTypes(t, f.mfa, "alice"), "renamed at clock reading %d", n)
+		// An early rename sends the browser to another page, saving nothing.
+		if _, ok := f.mfa.GetUser("auth0|alice"); ok {
+			assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "auth0|alice"), "renamed at clock reading %d", n)
+			underSubject = true
+		}
+	}
+}

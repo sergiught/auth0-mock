@@ -215,7 +215,6 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		org, deletedText = dev.OrgID, errInvalidCode
 	}
 	store := a.Token.MFA
-	key := enrollKey(store, mfaContext(*st.User))
 	// Despite h.enrolling, a new password or a reset can end this attempt and
 	// another request can choose another method or phone number, so the methods
 	// are saved only while the login cannot change, and only if it is still as in
@@ -229,7 +228,7 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 			code, text = "access_denied", deletedText
 			return "", errUserRefused
 		}
-		return enrollActive(store, key, st.Progress)
+		return enrollActive(store, enrollKey(store, a.mfaContext(*st.User)), st.Progress)
 	})
 	switch {
 	case errors.Is(err, session.ErrProgressChanged):

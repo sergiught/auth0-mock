@@ -260,20 +260,28 @@ func (h *AuthorizeHandler) firstPage(u session.PendingUser) string {
 	return pageFor(session.PendingState{User: &u}, h.userMethods(u), pageSetup)
 }
 
-// mfaContext is what the MFA store knows a pending user by.
-func mfaContext(u session.PendingUser) mfa.Context {
-	return mfa.Context{Subject: u.Subject, Login: u.Login, Logins: u.Logins, Stored: u.Stored, Gen: u.Gen}
+// mfaContext is what the MFA store knows a pending user by. A stored user's
+// names are read now: after a rename, an old one may be another user's.
+func (h *AuthorizeHandler) mfaContext(u session.PendingUser) mfa.Context {
+	ctx := mfa.Context{Subject: u.Subject, Login: u.Login, Stored: u.Stored, Gen: u.Gen}
+	if u.Stored {
+		ctx.Logins = h.Token.storedLoginsOf(u.Subject)
+		if !slices.ContainsFunc(ctx.Logins, func(l string) bool { return strings.EqualFold(u.Login, l) }) {
+			ctx.Login = ""
+		}
+	}
+	return ctx
 }
 
 // mfaNeeded reports whether u must pass MFA. It is false without an MFA store.
 func (h *AuthorizeHandler) mfaNeeded(u session.PendingUser) bool {
-	return h.Token != nil && h.Token.MFA != nil && h.Token.MFA.Needed(mfaContext(u))
+	return h.Token != nil && h.Token.MFA != nil && h.Token.MFA.Needed(h.mfaContext(u))
 }
 
 // userMethods is the methods u can be asked for, as the MFA settings are now.
 // It needs an MFA store, which a user asked for a code always has.
 func (h *AuthorizeHandler) userMethods(u session.PendingUser) []mfaMethod {
-	_, cfg, configured := h.Token.MFA.Lookup(mfaContext(u))
+	_, cfg, configured := h.Token.MFA.Lookup(h.mfaContext(u))
 	return mfaMethods(cfg, configured)
 }
 

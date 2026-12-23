@@ -149,7 +149,7 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		}
 	}
 	u := session.PendingUser{
-		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Subject: subject, Login: username,
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
 	if a.mfaNeeded(u) {
