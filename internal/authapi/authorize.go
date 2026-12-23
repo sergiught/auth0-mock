@@ -103,7 +103,10 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if h.needsLoginPage(r, q) {
+	// Looked up once: a session ending between two lookups would let a request
+	// that skipped the password go on as someone else.
+	_, login, live := h.liveLogin(r)
+	if h.needsLoginPage(login, live, q) {
 		id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
 		// Set by hand: http.Redirect would make the relative Location absolute.
 		w.Header().Set("Location", loginPagePath+"?state="+url.QueryEscape(id))
@@ -111,7 +114,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subject, stored, authTime, gen, reuse, ok := h.resolveLogin(r, q)
+	subject, stored, authTime, gen, reuse, ok := h.resolveLogin(login, live, q)
 	if !ok {
 		deliver(w, u, mode, errorParams("login_required", "Login required", state))
 		return
@@ -130,7 +133,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// With the login page on, getting here means a live session is reused.
 		if h.LoginPage && h.Sessions != nil && h.hasMFAStore() {
-			h.stepUp(w, q, session.Login{Subject: subject, Stored: stored, Gen: gen})
+			h.stepUp(w, q, login)
 			return
 		}
 		// Without the MFA pages the request is approved as if MFA was passed now.
@@ -163,7 +166,7 @@ func (h *AuthorizeHandler) target(w http.ResponseWriter, q url.Values) (u *url.U
 // the page is on, the request is not prompt=none, and there is no live
 // session that can be reused (a live session is reused unless prompt=login or
 // a login_hint names someone else).
-func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
+func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.Values) bool {
 	if !h.LoginPage || h.Sessions == nil {
 		return false
 	}
@@ -171,7 +174,6 @@ func (h *AuthorizeHandler) needsLoginPage(r *http.Request, q url.Values) bool {
 	if slices.Contains(prompts, "none") {
 		return false
 	}
-	_, login, live := h.liveLogin(r)
 	if !live || slices.Contains(prompts, "login") {
 		return true
 	}
@@ -242,8 +244,7 @@ func (h *AuthorizeHandler) now() time.Time {
 // user passed the login. Reuse reports that the
 // request's live session stays as is. Ok is false when prompt=none finds no
 // live session, which is a login_required error.
-func (h *AuthorizeHandler) resolveLogin(r *http.Request, q url.Values) (subject string, stored bool, authTime time.Time, gen uint64, reuse, ok bool) {
-	_, login, live := h.liveLogin(r)
+func (h *AuthorizeHandler) resolveLogin(login session.Login, live bool, q url.Values) (subject string, stored bool, authTime time.Time, gen uint64, reuse, ok bool) {
 	prompts := strings.Fields(q.Get("prompt"))
 	if slices.Contains(prompts, "none") {
 		return login.Subject, login.Stored, login.AuthTime, login.Gen, true, live
