@@ -273,7 +273,7 @@ func enrollActive(store *mfa.Store, key string, pr session.PendingProgress) (las
 // log in by now would get in without the method.
 func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text string) http.HandlerFunc {
 	a := h.Authorize
-	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
+	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now(), func() bool { return true })
 	if !ok {
 		return h.changedLogin(id)
 	}

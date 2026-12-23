@@ -861,40 +861,78 @@ func TestStepUp_RenamedUser(t *testing.T) {
 	}
 }
 
-// A setup that is refused after its session ended asks for the password.
-func TestStepUp_SessionEndsWhileRefusing(t *testing.T) {
-	// The session ends when the submission reads the clock for the nth time.
-	finished := false
-	for n := 1; ; n++ {
-		f := newStoreFixture(t)
-		f.create(storedAlice)
-		_, cookie := f.pageLogin(t)
-		setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators())
-		page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
-		require.Equal(t, "u/mfa-begin-enroll-options", page)
-		require.Equal(t, http.StatusFound, formPostAs(f.r, cookie, page, id, actionForm("otp")).Code)
-		f.block(t, "auth0|alice", true)
-
-		reads := 0
-		f.onRead = func() {
-			if reads++; reads == n {
-				f.sessions.EndLogin(cookie.Value)
+// A step-up that is refused after the code keeps its session, as a refused
+// request that reuses one does.
+func TestStepUp_RefusedKeepsTheSession(t *testing.T) {
+	for name, setUp := range map[string]bool{"code page": false, "setup page": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(storedAlice)
+			f.seedAcme(t)
+			f.post(t, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`)
+			_, cookie := f.pageLogin(t)
+			if setUp {
+				setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators())
 			}
-		}
-		w := mfaPostAs(f.r, cookie, "u/"+pageSetupOTP, id)
-		f.onRead = nil
+			extra := stepUpQuery()
+			extra.Set("organization", "acme")
+			page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, extra))
+			if setUp {
+				require.Equal(t, http.StatusFound, formPostAs(f.r, cookie, page, id, actionForm("otp")).Code)
+				page = "u/" + pageSetupOTP
+			}
+			w := f.serve(http.MethodDelete, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
-		// Once the login is finished, ending the session changes nothing.
-		if finished = finished || strings.HasPrefix(w.Header().Get("Location"), "https://app/cb"); finished {
-			requireErrorRedirect(t, w, "unauthorized", "user is blocked")
-		} else {
-			requireBackAtPassword(t, w, id)
-		}
-		if reads < n {
-			require.True(t, finished)
-			require.Greater(t, n, 1)
-			return
-		}
-		require.False(t, t.Failed(), "ended at clock reading %d", n)
+			requireErrorRedirect(t, mfaPostAs(f.r, cookie, page, id), "access_denied", notMemberText)
+			assert.Equal(t, http.StatusBadRequest, mfaPostAs(f.r, cookie, page, id).Code)
+			appCode(t, loginPageAuthorize(f.r, cookie, url.Values{"prompt": {"none"}}))
+		})
+	}
+}
+
+// A step-up that is refused after its session ended asks for the password.
+func TestStepUp_SessionEndsWhileRefusing(t *testing.T) {
+	for name, setUp := range map[string]bool{"code page": false, "setup page": true} {
+		t.Run(name, func(t *testing.T) {
+			// The session ends when the submission reads the clock for the nth time.
+			finished := false
+			for n := 1; ; n++ {
+				f := newStoreFixture(t)
+				f.create(storedAlice)
+				_, cookie := f.pageLogin(t)
+				if setUp {
+					setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators())
+				}
+				page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+				if setUp {
+					require.Equal(t, http.StatusFound, formPostAs(f.r, cookie, page, id, actionForm("otp")).Code)
+					page = "u/" + pageSetupOTP
+				}
+				f.block(t, "auth0|alice", true)
+
+				reads := 0
+				f.onRead = func() {
+					if reads++; reads == n {
+						f.sessions.EndLogin(cookie.Value)
+					}
+				}
+				w := mfaPostAs(f.r, cookie, page, id)
+				f.onRead = nil
+
+				// Once the login is finished, ending the session changes nothing.
+				if finished = finished || strings.HasPrefix(w.Header().Get("Location"), "https://app/cb"); finished {
+					requireErrorRedirect(t, w, "unauthorized", "user is blocked")
+				} else {
+					requireBackAtPassword(t, w, id)
+				}
+				if reads < n {
+					require.True(t, finished)
+					require.Greater(t, n, 1)
+					return
+				}
+				require.False(t, t.Failed(), "ended at clock reading %d", n)
+			}
+		})
 	}
 }

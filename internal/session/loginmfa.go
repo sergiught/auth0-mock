@@ -102,9 +102,11 @@ func (s *Store) SetPendingProgress(id string, attempt uint64, pr PendingProgress
 }
 
 // FinishPending is PendingState that also deletes the entry, so a login is
-// finished only once. A step-up also ends the login session it started from. It
-// reports false, keeping the entry, when attempt is not the current one.
-func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (PendingState, bool) {
+// finished only once. A step-up also ends the login session it started from,
+// unless refused reports that the login is refused. It reports false, keeping
+// the entry and not calling refused, when attempt is not the current one.
+// The store is locked during refused, which must not use it.
+func (s *Store) FinishPending(id string, attempt uint64, now time.Time, refused func() bool) (PendingState, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.livePendingLocked(id, now)
@@ -113,7 +115,9 @@ func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (Pending
 	}
 	p.pass(now)
 	s.removePendingLocked(id)
-	s.endLoginLocked(p.stepUpSession())
+	if !refused() {
+		s.endLoginLocked(p.stepUpSession())
+	}
 	return p.state(), true
 }
 

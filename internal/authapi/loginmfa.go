@@ -172,12 +172,22 @@ func picker(w http.ResponseWriter, r *http.Request, id string, methods []mfaMeth
 // a device login, to the confirm page of /activate.
 func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
 	a := h.Authorize
-	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
-	if !ok {
+	var code, text string // Why the user was refused.
+	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now(), func() bool {
+		// A device login is checked by passLogin.
+		if st.DeviceStep == "" {
+			_, code, text = a.Token.userRefusal(st.User.Subject, st.Query.Get("organization"))
+		}
+		return code != ""
+	})
+	switch {
+	case !ok:
 		h.changedLogin(id)(w, r)
-		return
+	case code != "":
+		a.refuseLogin(w, st.Query, code, text)
+	default:
+		h.logIn(st)(w, r)
 	}
-	h.logIn(st)(w, r)
 }
 
 // logIn returns what logs in the user of st, a pending login that was used up.

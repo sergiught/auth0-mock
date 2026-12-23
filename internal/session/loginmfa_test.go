@@ -16,6 +16,9 @@ func mfaUser(subject string) PendingUser {
 	return PendingUser{Subject: subject, Login: subject + "@example.com", Logins: []string{"other-" + subject}, Stored: true, Gen: 3}
 }
 
+// accepted is the refused of FinishPending for a login that stands.
+func accepted() bool { return false }
+
 func pendingState(t *testing.T, s *Store, id string, now time.Time) PendingState {
 	t.Helper()
 	st, ok := s.PendingState(id, now)
@@ -81,15 +84,18 @@ func TestPendingMFA_OldAttemptCannotFinish(t *testing.T) {
 	require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
 
 	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
-	_, ok := s.FinishPending(id, 1, now)
+	_, ok := s.FinishPending(id, 1, now, func() bool {
+		t.Error("refused ran for an old attempt")
+		return false
+	})
 	assert.False(t, ok)
 	assert.Empty(t, pendingState(t, s, id, now).Progress)
 
-	st, ok := s.FinishPending(id, 2, now)
+	st, ok := s.FinishPending(id, 2, now, accepted)
 	require.True(t, ok)
 	require.NotNil(t, st.User)
 	assert.Equal(t, mfaUser("u2"), *st.User)
-	_, ok = s.FinishPending(id, 2, now)
+	_, ok = s.FinishPending(id, 2, now, accepted)
 	assert.False(t, ok)
 	_, ok = s.PendingState(id, now)
 	assert.False(t, ok)
@@ -105,7 +111,7 @@ func TestPendingMFA_FinishOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
-			if _, ok := s.FinishPending(id, 1, now); ok {
+			if _, ok := s.FinishPending(id, 1, now, accepted); ok {
 				won.Add(1)
 			}
 		})
@@ -213,7 +219,7 @@ func TestPendingMFA_PassedAt(t *testing.T) {
 				assert.Equal(t, now, pendingState(t, s, id, later).PassedAt)
 				require.True(t, s.SetPendingProgress(id, st.Attempt, PendingProgress{LastPage: "y"}, later))
 				assert.Equal(t, now, pendingState(t, s, id, later).PassedAt)
-				done, ok := s.FinishPending(id, st.Attempt, later)
+				done, ok := s.FinishPending(id, st.Attempt, later, accepted)
 				require.True(t, ok)
 				assert.Equal(t, now, done.PassedAt)
 			})
@@ -231,7 +237,7 @@ func TestPendingMFA_PassedAtOnFinish(t *testing.T) {
 	require.Error(t, err)
 	assert.Zero(t, pendingState(t, s, id, now).PassedAt)
 
-	done, ok := s.FinishPending(id, 1, now.Add(time.Minute))
+	done, ok := s.FinishPending(id, 1, now.Add(time.Minute), accepted)
 	require.True(t, ok)
 	assert.Equal(t, now.Add(time.Minute), done.PassedAt)
 }
@@ -281,7 +287,7 @@ func TestPendingMFA_SessionEnded(t *testing.T) {
 	assert.Equal(t, before.Query, st.Query)
 
 	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
-	_, ok := s.FinishPending(id, 1, now)
+	_, ok := s.FinishPending(id, 1, now, accepted)
 	assert.False(t, ok)
 	_, err := s.CommitPending(id, before, now, func() (string, error) {
 		t.Error("save ran")
@@ -292,7 +298,7 @@ func TestPendingMFA_SessionEnded(t *testing.T) {
 
 	// The next password starts a login of its own.
 	require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
-	done, ok := s.FinishPending(id, 3, now)
+	done, ok := s.FinishPending(id, 3, now, accepted)
 	require.True(t, ok)
 	assert.Equal(t, mfaUser("u2"), *done.User)
 }
@@ -330,7 +336,7 @@ func TestPendingMFA_DeviceLogin(t *testing.T) {
 	assert.Equal(t, st, pendingState(t, s, id, now))
 
 	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
-	done, ok := s.FinishPending(id, 1, now)
+	done, ok := s.FinishPending(id, 1, now, accepted)
 	require.True(t, ok)
 	assert.Equal(t, "step-1", done.DeviceStep)
 	assert.Equal(t, "x", done.Progress.LastPage)
@@ -363,7 +369,7 @@ func TestPendingMFA_ExpiryAndClear(t *testing.T) {
 				assert.False(t, ok)
 				assert.False(t, s.SetPendingUser(id, mfaUser("u2"), tc.at))
 				assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, tc.at))
-				_, ok = s.FinishPending(id, 1, tc.at)
+				_, ok = s.FinishPending(id, 1, tc.at, accepted)
 				assert.False(t, ok)
 			}
 		})
@@ -455,8 +461,17 @@ func TestPendingMFA_FinishEndsStepUpSession(t *testing.T) {
 	now := time.Unix(1000, 0)
 	finish := func(t *testing.T, s *Store, id string) {
 		t.Helper()
-		_, ok := s.FinishPending(id, 1, now)
+		_, ok := s.FinishPending(id, 1, now, accepted)
 		require.True(t, ok)
+	}
+	refuse := func(t *testing.T, s *Store, id string) {
+		t.Helper()
+		calls := 0
+		_, ok := s.FinishPending(id, 1, now, func() bool { calls++; return true })
+		require.True(t, ok)
+		assert.Equal(t, 1, calls)
+		_, ok = s.PendingState(id, now)
+		assert.False(t, ok)
 	}
 	commit := func(lastPage string, saveErr error) func(*testing.T, *Store, string) {
 		return func(t *testing.T, s *Store, id string) {
@@ -473,6 +488,7 @@ func TestPendingMFA_FinishEndsStepUpSession(t *testing.T) {
 		ends   bool
 	}{
 		"finish":                  {end: finish, stepUp: true, ends: true},
+		"finish refused":          {end: refuse, stepUp: true},
 		"commit":                  {end: commit("", nil), stepUp: true, ends: true},
 		"commit with a last page": {end: commit("x", nil), stepUp: true},
 		"commit not saved":        {end: commit("", assert.AnError), stepUp: true},
@@ -508,7 +524,7 @@ func TestPendingMFA_FinishWithoutAUser(t *testing.T) {
 	sid := s.StartLogin("u1", now, 3)
 	id := s.StartPending(url.Values{}, now.Add(time.Minute))
 
-	_, ok := s.FinishPending(id, 0, now)
+	_, ok := s.FinishPending(id, 0, now, accepted)
 
 	require.True(t, ok)
 	_, live := s.Login(sid)
