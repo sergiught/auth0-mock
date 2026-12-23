@@ -164,17 +164,13 @@ func picker(w http.ResponseWriter, r *http.Request, id string, methods []mfaMeth
 // finish ends the pending login of st and logs its user in, to the app or, for
 // a device login, to the confirm page of /activate.
 func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
-	h.take(id, st)(w, r)
-}
-
-// take uses up the pending login of st and returns what logs its user in.
-func (h *LoginMFAHandler) take(id string, st session.PendingState) http.HandlerFunc {
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
 	if !ok {
-		return invalidLogin
+		invalidLogin(w, r)
+		return
 	}
-	return h.logIn(st)
+	h.logIn(st)(w, r)
 }
 
 // logIn returns what logs in the user of st, a pending login that was used up.

@@ -208,40 +208,35 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	if target := pageFor(st, a.userMethods(*st.User), name); target != name {
 		return sendTo(target, id)
 	}
-	org := st.Query.Get("organization")
+	org, deletedText := st.Query.Get("organization"), errWrongCredentials
 	if st.DeviceStep != "" {
 		// CommitPending refuses a step that is gone.
 		dev, _ := h.Activate.Devices.DeviceByStep(st.DeviceStep, a.now())
-		org = dev.OrgID
+		org, deletedText = dev.OrgID, errInvalidCode
 	}
 	store := a.Token.MFA
 	key := enrollKey(store, mfaContext(*st.User))
 	// A new password or a reset can end this attempt despite h.enrolling, so the
 	// methods are saved only while the login cannot change. Deleting a user waits
 	// for that too, in OnUserDelete.
+	var code, text string // Why the user was refused.
 	done, err := a.Sessions.CommitPending(id, attempt, a.now(), func() (lastPage string, err error) {
-		if status, _, _ := a.Token.retainedRefusal(st.User.Subject, st.User.Gen, org, ""); status != 0 {
+		if _, code, text = a.Token.userRefusal(st.User.Subject, org); code != "" {
 			return "", errUserRefused
 		}
-		enrolled, err := store.Enroll(key, setupAuthenticators(st.Progress.Method, st.Progress.Phone))
-		if err != nil {
-			return "", err
+		if !a.Token.current(st.User.Subject, st.User.Gen) {
+			code, text = "access_denied", deletedText
+			return "", errUserRefused
 		}
-		if !store.Activate(key, enrolled[0].ID) {
-			// The settings were changed meanwhile.
-			return "", mfa.ErrAlreadyEnrolled
-		}
-		if slices.ContainsFunc(enrolled, func(c mfa.AuthenticatorConfig) bool { return c.Type == mfa.TypeRecoveryCode }) {
-			lastPage = pageSetupRecovery
-		}
-		return lastPage, nil
+		return enrollActive(store, key, st.Progress)
 	})
 	switch {
 	case errors.Is(err, session.ErrNoPending):
 		return invalidLogin
-	case errors.Is(err, session.ErrNoDeviceStep), errors.Is(err, errUserRefused):
-		// Finishing the login tells the user why.
-		return h.take(id, st)
+	case errors.Is(err, session.ErrNoDeviceStep):
+		return h.refuse(id, st, "", errInvalidCode)
+	case errors.Is(err, errUserRefused):
+		return h.refuse(id, st, code, text)
 	case errors.Is(err, mfa.ErrAlreadyEnrolled):
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
@@ -252,6 +247,45 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 		return sendTo(done.Progress.LastPage, id)
 	default:
 		return h.logIn(done)
+	}
+}
+
+// enrollActive saves the method set up in pr for key, as active. It returns the
+// page that shows the new recovery code, or "" when there is none.
+func enrollActive(store *mfa.Store, key string, pr session.PendingProgress) (lastPage string, err error) {
+	enrolled, err := store.Enroll(key, setupAuthenticators(pr.Method, pr.Phone))
+	if err != nil {
+		return "", err
+	}
+	if !store.Activate(key, enrolled[0].ID) {
+		// The settings were changed meanwhile.
+		return "", mfa.ErrAlreadyEnrolled
+	}
+	if slices.ContainsFunc(enrolled, func(c mfa.AuthenticatorConfig) bool { return c.Type == mfa.TypeRecoveryCode }) {
+		lastPage = pageSetupRecovery
+	}
+	return lastPage, nil
+}
+
+// refuse uses up the pending login of st, whose setup was not saved, and returns
+// what answers with the given error. The user is not checked again: one who may
+// log in by now would get in without the method.
+func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text string) http.HandlerFunc {
+	a := h.Authorize
+	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
+	if !ok {
+		return invalidLogin
+	}
+	if st.DeviceStep != "" {
+		h.Activate.Devices.TakeDeviceStep(st.DeviceStep, a.now())
+		return func(w http.ResponseWriter, _ *http.Request) {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: text})
+		}
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if u, mode, _, _, ok := a.target(w, st.Query); ok {
+			deliver(w, fromLoginPage(u), mode, errorParams(code, text, st.Query.Get("state")))
+		}
 	}
 }
 

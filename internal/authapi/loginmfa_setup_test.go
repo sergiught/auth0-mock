@@ -427,6 +427,63 @@ func TestLoginMFASetup_UserChanged(t *testing.T) {
 	}
 }
 
+// A blocked user who is unblocked while their code is submitted either sets up
+// the method or is refused, but never logs in without it.
+func TestLoginMFASetup_UnblockedWhileRefused(t *testing.T) {
+	for name, login := range map[string]func(t *testing.T, f *storeFixture) (id string){
+		"app": func(t *testing.T, f *storeFixture) string {
+			t.Helper()
+			id := f.authorizePage(t, nil)
+			require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
+			return id
+		},
+		"device": func(t *testing.T, f *storeFixture) string {
+			t.Helper()
+			_, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+			id, page := activateMFA(t, activatePost(f.r, activateStep(t, f.r, uc), "alice@example.com", "Sup3r-secret!"))
+			require.Equal(t, pageSetup, page)
+			return id
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Unblocked when the submission reads the clock for the nth time.
+			for n := 1; ; n++ {
+				f := newStoreFixture(t)
+				f.create(storedAlice)
+				f.mfa.SetRequired(true)
+				setMFAUser(t, f.mfa, "auth0|alice", withAuthenticators())
+				id := login(t, f)
+				chooseSetup(t, f.r, id, "otp")
+				f.block(t, "auth0|alice", true)
+
+				reads := 0
+				f.onRead = func() {
+					if reads++; reads == n {
+						f.block(t, "auth0|alice", false)
+					}
+				}
+				w := mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+				f.onRead = nil
+
+				location := w.Header().Get("Location")
+				if strings.HasPrefix(location, pageSetupRecovery+"?") {
+					assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "auth0|alice"))
+				} else {
+					assert.Empty(t, authTypes(t, f.mfa, "auth0|alice"))
+					assert.Empty(t, w.Header().Get("Set-Cookie"), "unblocked at clock reading %d", n)
+					assert.Contains(t, location+pageText(w), map[string]string{
+						"app": url.QueryEscape(blockedText), "device": blockedText,
+					}[name], "unblocked at clock reading %d", n)
+				}
+				if reads < n {
+					require.Greater(t, n, 1)
+					return
+				}
+			}
+		})
+	}
+}
+
 func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
 	chooseSetup(t, r, id, "otp")
