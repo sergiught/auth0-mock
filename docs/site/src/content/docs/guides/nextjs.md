@@ -132,7 +132,7 @@ test('logs in through the login page', async ({ page }) => {
 });
 ```
 
-See the [Playwright guide](/auth0-mock/guides/playwright/) for login errors and reusing a login. When MFA is on for the user, the page [asks for a code](/auth0-mock/guides/mfa/#mfa-on-the-login-page) after the password.
+See the [Playwright guide](/auth0-mock/guides/playwright/) for login errors and reusing a login. When MFA is on for the user, the page [asks for a second factor](/auth0-mock/guides/mfa/#mfa-on-the-login-page) after the password.
 
 ## Parallel tests
 
