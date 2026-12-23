@@ -14,6 +14,8 @@ import (
 // LoginMFAHandler serves the MFA pages of the login page, /u/mfa-*.
 type LoginMFAHandler struct {
 	Authorize *AuthorizeHandler
+	// Activate finishes the logins that /activate started.
+	Activate *ActivateHandler
 }
 
 // loginMFAPages is the MFA pages that are mounted.
@@ -147,7 +149,8 @@ func picker(w http.ResponseWriter, r *http.Request, id string, methods []mfaMeth
 	writeMFAPage(w, http.StatusOK, pickerPage(methods))
 }
 
-// finish ends the pending login of st and logs its user in.
+// finish ends the pending login of st and logs its user in, to the app or, for
+// a device login, to the confirm page of /activate.
 func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
@@ -155,7 +158,16 @@ func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id stri
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	a.finishLogin(w, r, st.Query, *st.User)
+	if st.DeviceStep == "" {
+		a.finishLogin(w, r, st.Query, *st.User)
+		return
+	}
+	_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User)
+	if refusal != "" {
+		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
+		return
+	}
+	redirectTo(w, "../activate", next)
 }
 
 // pageFor is the page a pending login belongs on when page was asked for, or

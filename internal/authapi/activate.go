@@ -20,17 +20,34 @@ type ActivateHandler struct {
 	Devices   *session.Store
 }
 
-// ServeHTTP renders the code form on GET and runs the activation steps on POST.
+// ServeHTTP renders the code form or a confirm step on GET and runs the activation steps on POST.
 func (h *ActivateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeActivate(w, http.StatusOK, activateData{View: "code", Code: r.URL.Query().Get("user_code")})
+		h.get(w, r)
 	case http.MethodPost:
 		h.post(w, r)
 	default:
 		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// get renders the code form, or, given the state an MFA page came back with,
+// the confirm page of that step.
+func (h *ActivateHandler) get(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	state := q.Get("state")
+	if state == "" {
+		writeActivate(w, http.StatusOK, activateData{View: "code", Code: q.Get("user_code")})
+		return
+	}
+	dev, ok := h.Devices.DeviceByStep(state, h.Authorize.now())
+	if !ok || dev.Subject == "" {
+		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
+		return
+	}
+	writeActivate(w, http.StatusOK, activateData{View: "confirm", State: state, Code: dev.UserCode})
 }
 
 func (h *ActivateHandler) post(w http.ResponseWriter, r *http.Request) {
@@ -131,24 +148,58 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 			return
 		}
 	}
-	dev, ok = h.Devices.TakeDeviceStep(state, now)
+	u := session.PendingUser{
+		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
+	}
+	if a.mfaNeeded(u) {
+		h.askForCode(w, state, u, fail)
+		return
+	}
+	dev, next, refusal := h.passLogin(w, r, state, u)
+	if refusal != "" {
+		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
+		return
+	}
+	writeActivate(w, http.StatusOK, activateData{View: "confirm", State: next, Code: dev.UserCode})
+}
+
+// askForCode sends u, who passed the password on the step, to the MFA page of
+// their first method. The step is not used up until the code is accepted.
+func (h *ActivateHandler) askForCode(w http.ResponseWriter, step string, u session.PendingUser, fail func(string)) {
+	a := h.Authorize
+	methods := a.userMethods(u)
+	if len(methods) == 0 {
+		fail(errNoMFAMethod)
+		return
+	}
+	id := a.Sessions.StartDeviceLogin(step, u, a.now().Add(pendingLoginTTL))
+	redirectTo(w, "u/"+methods[0].page, id)
+}
+
+// passLogin ends the login step of an activation for u: it takes step, refuses
+// a user who may no longer log in, starts the browser session and returns the
+// device with its confirm step. On refusal it returns the text to show.
+func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step string, u session.PendingUser) (dev session.Device, next, refusal string) {
+	a := h.Authorize
+	now := a.now()
+	dev, ok := h.Devices.TakeDeviceStep(step, now)
 	if !ok {
-		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
-		return
+		return dev, "", errInvalidCode
 	}
-	gen := a.Token.loginGen(subject, stored)
-	if !a.Token.current(subject, gen) {
-		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
-		return
+	if status, _, text := a.Token.userRefusal(u.Subject, dev.OrgID); status != 0 {
+		return dev, "", text
 	}
-	a.Token.recordStoredLogin(r, subject, stored != nil, gen)
-	a.startSession(w, r, subject, stored != nil, now, gen)
-	step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, subject, stored != nil, now, gen, now)
+	if !a.Token.current(u.Subject, u.Gen) {
+		return dev, "", errInvalidCode
+	}
+	a.Token.recordStoredLogin(r, u.Subject, u.Stored, u.Gen)
+	a.startSession(w, r, u.Subject, u.Stored, now, u.Gen)
+	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, u.Subject, u.Stored, now, u.Gen, now)
 	if !ok {
-		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
-		return
+		return dev, "", errInvalidCode
 	}
-	writeActivate(w, http.StatusOK, activateData{View: "confirm", State: step, Code: dev.UserCode})
+	return dev, next, ""
 }
 
 func (h *ActivateHandler) decide(w http.ResponseWriter, state string, confirm bool) {

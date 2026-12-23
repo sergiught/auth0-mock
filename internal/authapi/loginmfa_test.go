@@ -726,3 +726,30 @@ func TestLoginMFA_Picker(t *testing.T) {
 		assert.Equal(t, pageSMS, nextPage(t, mfaPost(r, pagePicker, id, actionForm(actionBack)), id))
 	})
 }
+
+func TestLoginMFA_NewCodeNeedsAnAcceptedRecoveryCode(t *testing.T) {
+	r, id, _ := newMFALogin(t)
+	saved := url.Values{"saved": {"on"}, "action": {actionDefault}}
+
+	assert.Equal(t, pageOTP, nextPage(t, mfaPost(r, pageNewCode, id, saved), id))
+
+	require.Equal(t, pageNewCode, nextPage(t, mfaPost(r, pageRecovery, id, otpForm(mfa.AcceptedRecoveryCode)), id))
+	require.Equal(t, pageOTP, nextPage(t, postLogin(r, id, "jane@example.com", "pw"), id))
+	assert.Equal(t, pageOTP, nextPage(t, mfaPost(r, pageNewCode, id, saved), id))
+	requirePage(t, mfaGet(r, pageOTP, id), http.StatusOK, titleChallenge)
+}
+
+func TestLoginMFA_PushContinueOnlyFromThePushPage(t *testing.T) {
+	t.Run("a user with only sms", func(t *testing.T) {
+		r, id, _ := newMFALogin(t, smsAuth)
+		assert.Equal(t, pageSMS, nextPage(t, mfaPost(r, pagePush, id, actionForm(actionContinue)), id))
+		requirePage(t, mfaGet(r, pageSMS, id), http.StatusOK, titleChallenge)
+	})
+
+	t.Run("on the new-code page", func(t *testing.T) {
+		r, id, _ := newMFALogin(t, pushAuth, recoveryAuth)
+		require.Equal(t, pageNewCode, nextPage(t, mfaPost(r, pageRecovery, id, otpForm(mfa.AcceptedRecoveryCode)), id))
+		assert.Equal(t, pageNewCode, nextPage(t, mfaPost(r, pagePush, id, actionForm(actionContinue)), id))
+		requirePage(t, mfaGet(r, pageNewCode, id), http.StatusOK, titleSaveCode)
+	})
+}
