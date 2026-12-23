@@ -84740,7 +84740,7 @@
                 }
               }
             },
-            "description": "Unknown or expired code or step, an empty field, a failure rule, or a user with no active MFA method; the page shows the error."
+            "description": "Unknown or expired code or step, an empty field, or a failure rule; the page shows the error."
           }
         },
         "summary": "Run a step of the device activation (only with `LOGIN_PAGE` on).",
@@ -117149,7 +117149,7 @@
                 }
               }
             },
-            "description": "Unknown or expired `state`, an empty field, a failure rule, or a user with no active MFA method; the page shows the error."
+            "description": "Unknown or expired `state`, an empty field, or a failure rule; the page shows the error."
           }
         },
         "summary": "Submit the login form and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
@@ -117160,7 +117160,7 @@
     },
     "/u/{page}": {
       "get": {
-        "description": "The login page and `/activate` send the browser here after the password when MFA is on for the user.",
+        "description": "The login page and `/activate` send the browser here after the password when MFA is on for the user. A user with no active MFA method is sent to set one up, starting at `mfa-begin-enroll-options`.",
         "parameters": [
           {
             "in": "path",
@@ -117220,7 +117220,7 @@
                 }
               }
             },
-            "description": "Unknown, used or expired `state`, or a user with no active MFA method."
+            "description": "Unknown, used or expired `state`."
           }
         },
         "summary": "Show an MFA page (only with `LOGIN_PAGE` on).",
@@ -117229,7 +117229,7 @@
         ]
       },
       "post": {
-        "description": "The code is `123456`, and the recovery code is `ABCDEFGHIJKLMNOP`. A right answer finishes the login.",
+        "description": "The code is `123456`, and the recovery code is `ABCDEFGHIJKLMNOP`. A right answer finishes the login. A setup saves its method as active once its code or the push page is confirmed (push saves `otp` as well), and a recovery code when the user had none, which `mfa-recovery-code-enrollment` shows before the login finishes.",
         "parameters": [
           {
             "in": "path",
@@ -117295,8 +117295,12 @@
                     "description": "The code, on the pages with a code field.",
                     "type": "string"
                   },
+                  "phone": {
+                    "description": "The phone number, on `mfa-sms-enrollment` and `mfa-voice-enrollment`.",
+                    "type": "string"
+                  },
                   "saved": {
-                    "description": "`on` ticks the box of `mfa-recovery-code-challenge-new-code`.",
+                    "description": "`on` ticks the box of `mfa-recovery-code-challenge-new-code` and `mfa-recovery-code-enrollment`.",
                     "type": "string"
                   }
                 },
@@ -117328,7 +117332,7 @@
                 }
               }
             },
-            "description": "Unknown, used or expired `state`, a wrong or empty code, an unticked box, or a user with no active MFA method. A device login can also be refused at the last step: the user is blocked, deleted, created again or not a member of the device's organization, or the device code has expired or its activation step was replaced. The page shows the error."
+            "description": "Unknown, used or expired `state`, a wrong or empty code, a missing or unusable phone number, or an unticked box. A device login can also be refused at the last step: the user is blocked, deleted, created again or not a member of the device's organization, or the device code has expired or its activation step was replaced. The page shows the error."
           }
         },
         "summary": "Answer an MFA page (only with `LOGIN_PAGE` on).",

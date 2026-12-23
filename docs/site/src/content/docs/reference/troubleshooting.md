@@ -207,11 +207,11 @@ curl -X DELETE http://localhost:8080/admin0/mfa/users/jane@example.com
 
 A seed file with `mfa_required: true` or an `mfa_users` entry turns MFA on again after each reset.
 
-## The login page says "This user has no active MFA method."
+## The login page asks the user to set up MFA
 
 MFA is on for this user, and the user has MFA settings with no active authenticator. For example, the settings only have `"required":true`, or an enrollment with `/mfa/associate` was never confirmed.
 
-Give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `{"required":false}` with `PUT /admin0/mfa/users/{user}`. See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
+To set up a method, [go through the setup pages](/auth0-mock/guides/mfa/#set-up-mfa-on-the-login-page). To skip them, give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `{"required":false}` with `PUT /admin0/mfa/users/{user}`. See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
 
 ## A browser app gets a CORS error
 

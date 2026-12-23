@@ -145,7 +145,7 @@ The MFA pages share the login's 10-minute limit. It counts from `/authorize`, or
 |---|---|
 | Has MFA settings | The first of their active methods, in the order of their `authenticators` list. A recovery code always counts as last. |
 | Has no MFA settings, and MFA is on for everyone | The one-time code page. Every method is offered. |
-| Has MFA settings with no active method | None. The user cannot log in, and the form shows "This user has no active MFA method." |
+| Has MFA settings with no active method | The first setup page. See [Set up MFA on the login page](#set-up-mfa-on-the-login-page). |
 
 A setting with only `"required":true` and no `authenticators` is in the last row.
 
@@ -172,9 +172,40 @@ All buttons are named `action`.
 | `/u/mfa-recovery-code-challenge-new-code` | The `#saved` checkbox | Continue (`default`) |
 | `/u/mfa-login-options` | Nothing | One per method: `otp`, `sms`, `voice`, `email`, `push-notification`, `recovery-code`. Go back (`back-action`) |
 
-A user with more than one method also has a "Try another method" button (`pick-authenticator`) on each challenge page. "Manually Enter Code" shows only when the user has an `otp` method.
+On the challenge pages, a user with more than one method also has a "Try another method" button (`pick-authenticator`). "Manually Enter Code" shows only when the user has an `otp` method.
 
 A wrong or empty code shows an error with status `400`, and you can try again. After a right recovery code, the new-code page shows the code to save. It is the same code, and the login finishes when you continue from that page.
+
+### Set up MFA on the login page
+
+A user who has MFA settings but no active method sets one up after the password. To put a user there, require MFA and give an empty `authenticators` list:
+
+```bash
+curl -X PUT http://localhost:8080/admin0/mfa/users/carol@example.com \
+  -H 'Content-Type: application/json' \
+  -d '{"required":true,"authenticators":[]}'
+```
+
+The first setup page asks which method to set up. The pages after it depend on the choice:
+
+| Page | Fill in | Buttons (`value`) |
+|---|---|---|
+| `/u/mfa-begin-enroll-options` | Nothing | One per method: `otp`, `sms`, `voice`, `push-notification` |
+| `/u/mfa-otp-enrollment-qr` | `#code`: `123456` | Continue (`default`), Try another method (`pick-authenticator`) |
+| `/u/mfa-sms-enrollment` | `#phone`: a phone number | Continue (`default`), Try another method (`pick-authenticator`) |
+| `/u/mfa-sms-enrollment-verify` | `#code`: `123456` | Continue (`default`), Resend (`resend-code`), Try another method (`pick-authenticator`) |
+| `/u/mfa-voice-enrollment` | `#phone`: a phone number | Continue (`default`), Try another method (`pick-authenticator`) |
+| `/u/mfa-voice-enrollment-verify` | `#code`: `123456` | Continue (`default`), Call again (`resend-code`), Try another method (`pick-authenticator`) |
+| `/u/mfa-push-enrollment-qr` | Nothing | Continue (`continue`), Try another method (`pick-authenticator`) |
+| `/u/mfa-recovery-code-enrollment` | The `#saved` checkbox | Continue (`continue`) |
+
+The recovery code page comes last, and only when the user had no recovery code. It shows `ABCDEFGHIJKLMNOP`.
+
+A phone number can have spaces, dashes, dots and brackets, which are removed. What is left must be 6 to 15 digits, with an optional `+` in front. This is looser than `/mfa/associate`, which wants a number such as `+15551234567`.
+
+Nothing is saved until you confirm the code, or continue on the push page. Then the method is saved as active, with a recovery code if the user had none. Push saves a push and an `otp` authenticator together. `GET /admin0/mfa/users/{user}` and `GET /mfa/authenticators` show what was saved, and the next login asks for it.
+
+There is no setup page for email. To go through setup again, send the empty list again.
 
 ### Playwright
 
