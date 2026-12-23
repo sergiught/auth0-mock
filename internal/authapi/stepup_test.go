@@ -169,12 +169,40 @@ func stepUpPage(t *testing.T, w *httptest.ResponseRecorder) (page, id string) {
 
 // mfaPostAs is mfaPost from a browser that holds cookie.
 func mfaPostAs(r chi.Router, cookie *http.Cookie, page, id string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("POST", "/"+page+"?state="+url.QueryEscape(id), strings.NewReader(otpForm(mfa.AcceptedOTP).Encode()))
+	return formPostAs(r, cookie, page, id, otpForm(mfa.AcceptedOTP))
+}
+
+// formPostAs posts form to page from a browser that holds cookie.
+func formPostAs(r chi.Router, cookie *http.Cookie, page, id string, form url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/"+page+"?state="+url.QueryEscape(id), strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	return w
+}
+
+// getAs gets target from a browser that holds cookie.
+func getAs(r chi.Router, cookie *http.Cookie, target string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", target, nil)
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// requireBackAtPassword asserts that w sends the browser to the password page of
+// the login id, without logging anyone in.
+func requireBackAtPassword(t *testing.T, w *httptest.ResponseRecorder, id string) {
+	t.Helper()
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	assert.Equal(t, "login?state="+url.QueryEscape(id), w.Header().Get("Location"))
+	assert.Empty(t, w.Header().Get("Set-Cookie"))
+}
+
+func logout(t *testing.T, r chi.Router, cookie *http.Cookie) {
+	t.Helper()
+	require.Less(t, getAs(r, cookie, "/v2/logout").Code, http.StatusBadRequest)
 }
 
 // passwordSession logs jane@example.com in on the login page without MFA and
@@ -429,5 +457,105 @@ func TestStepUp_RefusedUser(t *testing.T) {
 				requireErrorRedirect(t, w, tc.code, tc.description)
 			})
 		}
+	}
+}
+
+func TestStepUp_SessionEnded(t *testing.T) {
+	for name, end := range map[string]func(t *testing.T, r chi.Router, cookie *http.Cookie, page, id string){
+		"logout": func(t *testing.T, r chi.Router, cookie *http.Cookie, page, id string) {
+			t.Helper()
+			logout(t, r, cookie)
+			requireBackAtPassword(t, getAs(r, cookie, "/"+page+"?state="+url.QueryEscape(id)), id)
+			requireBackAtPassword(t, mfaPostAs(r, cookie, page, id), id)
+		},
+		"another login": func(t *testing.T, r chi.Router, cookie *http.Cookie, page, id string) {
+			t.Helper()
+			other := pageID(t, loginPageAuthorize(r, cookie, url.Values{"prompt": {"login"}}))
+			bob := loginCookieOf(t, formPostAs(r, cookie, "u/login", other, url.Values{"username": {"bob@example.com"}, "password": {"pw"}}))
+			requireBackAtPassword(t, mfaPostAs(r, bob, page, id), id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, _, _ := newMFAPageRouter(t)
+			cookie := passwordSession(t, r)
+			page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+			end(t, r, cookie, page, id)
+		})
+	}
+}
+
+func TestStepUp_WithoutTheCookie(t *testing.T) {
+	r, _, _, _ := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+	page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+
+	// Unlike stepUpPage, mfaPost takes the page without its u/ prefix.
+	requireBackAtPassword(t, mfaPost(r, strings.TrimPrefix(page, "u/"), id, otpForm(mfa.AcceptedOTP)), id)
+
+	claims := exchangedIDClaims(t, r, appCode(t, mfaPostAs(r, cookie, page, id)))
+	assert.Equal(t, "jane@example.com", claims["sub"])
+}
+
+func TestStepUp_PasswordAfterLogout(t *testing.T) {
+	r, _, _, _ := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+	_, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+	logout(t, r, cookie)
+
+	page := nextPage(t, postLogin(r, id, "bob@example.com", "pw"), id)
+	require.Equal(t, pageOTP, page)
+	claims := exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))))
+	assert.Equal(t, "bob@example.com", claims["sub"])
+	requireMFAClaims(t, claims)
+}
+
+func TestStepUp_SessionEndsMeanwhile(t *testing.T) {
+	r, _, sessions, clk := newMFAPageRouter(t)
+	reads := 0
+	clk.onRead = func() { reads++ }
+	cookie := passwordSession(t, r)
+	reads = 0
+	require.Equal(t, http.StatusFound, loginPageAuthorize(r, cookie, stepUpQuery()).Code)
+
+	// The last clock reading of a step-up is the one that saves the user.
+	last := reads
+	reads = 0
+	clk.onRead = func() {
+		if reads++; reads == last {
+			sessions.EndLogin(cookie.Value)
+		}
+	}
+	page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+	clk.onRead = nil
+
+	requireBackAtPassword(t, getAs(r, cookie, "/"+page+"?state="+url.QueryEscape(id)), id)
+}
+
+func TestStepUp_SessionEndsWhileSaving(t *testing.T) {
+	// The session ends when the submission reads the clock for the nth time.
+	for n := 1; ; n++ {
+		r, factors, sessions, clk := newMFAPageRouter(t)
+		cookie := passwordSession(t, r)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+		page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+		require.Equal(t, "u/mfa-begin-enroll-options", page)
+		require.Equal(t, http.StatusFound, formPostAs(r, cookie, page, id, actionForm("otp")).Code)
+
+		reads := 0
+		clk.onRead = func() {
+			if reads++; reads == n {
+				sessions.EndLogin(cookie.Value)
+			}
+		}
+		mfaPostAs(r, cookie, "u/"+pageSetupOTP, id)
+		clk.onRead = nil
+		cfg, ok := factors.GetUser("jane@example.com")
+		require.True(t, ok)
+		if reads < n {
+			require.Greater(t, n, 1)
+			assert.NotEmpty(t, cfg.Authenticators)
+			return
+		}
+		assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
 	}
 }

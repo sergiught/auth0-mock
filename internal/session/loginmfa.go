@@ -24,6 +24,8 @@ type PendingUser struct {
 	Logins         []string // The stored user's other logins.
 	Stored         bool
 	Gen            uint64 // See Grant.Gen.
+	// The login session that stands in for the password in a step-up, or empty.
+	Session string
 }
 
 // PendingProgress is how far a pending login got after its password.

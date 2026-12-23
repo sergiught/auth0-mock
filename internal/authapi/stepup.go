@@ -35,13 +35,13 @@ func (h *AuthorizeHandler) codeNeeded(q url.Values, u session.PendingUser) bool 
 }
 
 // stepUp keeps the request of q pending and sends the user of the live session
-// login to their first MFA page, without asking for the password.
-func (h *AuthorizeHandler) stepUp(w http.ResponseWriter, q url.Values, login session.Login) {
+// sid, holding login, to their first MFA page, without asking for the password.
+func (h *AuthorizeHandler) stepUp(w http.ResponseWriter, q url.Values, sid string, login session.Login) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
 	// Login stays empty, as nothing was typed.
 	u := session.PendingUser{
 		Subject: login.Subject, Logins: storedLogins(h.Token.storedBySubject(login.Subject, login.Stored)),
-		Stored: login.Stored, Gen: login.Gen,
+		Stored: login.Stored, Gen: login.Gen, Session: sid,
 	}
 	if !h.Sessions.SetPendingUser(id, u, h.now()) {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)

@@ -105,7 +105,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Looked up once: a session ending between two lookups would let a request
 	// that skipped the password go on as someone else.
-	_, login, live := h.liveLogin(r)
+	sid, login, live := h.liveLogin(r)
 	if h.needsLoginPage(login, live, q) {
 		id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
 		// Set by hand: http.Redirect would make the relative Location absolute.
@@ -133,7 +133,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// With the login page on, getting here means a live session is reused.
 		if h.LoginPage && h.Sessions != nil && h.hasMFAStore() {
-			h.stepUp(w, q, login)
+			h.stepUp(w, q, sid, login)
 			return
 		}
 		// Without the MFA pages the request is approved as if MFA was passed now.

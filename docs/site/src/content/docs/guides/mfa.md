@@ -276,6 +276,8 @@ With the login page off, a request that would log in is approved at once and cou
 
 A passed step-up is a new login: `auth_time` is the moment MFA was passed.
 
+If the session ends while the MFA page is open, through a logout or another login in that browser, the user is asked for the password again.
+
 ### What the ID token has
 
 ```json

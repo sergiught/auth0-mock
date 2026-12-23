@@ -171,6 +171,60 @@ func TestPendingMFA_Commit(t *testing.T) {
 	}
 }
 
+// A step-up is only as good as the session it started from.
+func TestPendingMFA_SessionEnded(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	sid := s.StartLogin("u1", now, 3)
+	u := mfaUser("u1")
+	u.Session = sid
+	id := s.StartPending(url.Values{"client_id": {"c"}}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, u, now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "sms"}, now))
+
+	before := pendingState(t, s, id, now)
+	require.NotNil(t, before.User)
+	assert.Equal(t, u, *before.User)
+	assert.Equal(t, uint64(1), before.Attempt)
+	assert.Equal(t, PendingProgress{Method: "sms"}, before.Progress)
+
+	s.EndLogin(sid)
+	st := pendingState(t, s, id, now)
+	assert.Nil(t, st.User)
+	assert.Empty(t, st.Progress)
+	assert.Equal(t, uint64(2), st.Attempt)
+	assert.Equal(t, before.Query, st.Query)
+
+	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+	_, ok := s.FinishPending(id, 1, now)
+	assert.False(t, ok)
+	_, err := s.CommitPending(id, before, now, func() (string, error) {
+		t.Error("save ran")
+		return "", nil
+	})
+	require.ErrorIs(t, err, ErrNoPending)
+	assert.Equal(t, uint64(2), pendingState(t, s, id, now).Attempt)
+
+	// The next password starts a login of its own.
+	require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
+	done, ok := s.FinishPending(id, 3, now)
+	require.True(t, ok)
+	assert.Equal(t, mfaUser("u2"), *done.User)
+}
+
+func TestPendingMFA_NoSessionToEnd(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	sid := s.StartLogin("u1", now, 3)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+
+	s.EndLogin(sid)
+	st := pendingState(t, s, id, now)
+	require.NotNil(t, st.User)
+	assert.Equal(t, uint64(1), st.Attempt)
+}
+
 func TestPendingMFA_DeviceLogin(t *testing.T) {
 	s := NewStore()
 	now := time.Unix(1000, 0)

@@ -43,6 +43,12 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 			renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 			return
 		}
+		// A step-up is only for the browser that holds its session.
+		if st.User != nil && st.User.Session != "" {
+			if sid, _, _ := currentLogin(r, h.Authorize.Sessions); sid != st.User.Session {
+				st.User = nil
+			}
+		}
 		if target := pageFor(st, methods, name); target != name {
 			redirectTo(w, target, id)
 			return

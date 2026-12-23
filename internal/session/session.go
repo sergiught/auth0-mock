@@ -443,10 +443,19 @@ func (s *Store) pendingLocked(id string, now time.Time, take bool) (url.Values, 
 }
 
 // livePendingLocked returns the unexpired entry of id; the caller holds s.mu.
+// A step-up whose login session has ended is first put back at the password, on
+// a new attempt.
 func (s *Store) livePendingLocked(id string, now time.Time) (pendingLogin, bool) {
 	p, ok := s.pending[id]
 	if !ok || !now.Before(p.expires) {
 		return pendingLogin{}, false
+	}
+	if p.user != nil && p.user.Session != "" {
+		if _, ok := s.logins[p.user.Session]; !ok {
+			p.user, p.progress = nil, PendingProgress{}
+			p.attempt++
+			s.pending[id] = p
+		}
 	}
 	return p, true
 }
