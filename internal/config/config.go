@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,6 +194,10 @@ func nameVariables(err error) error {
 		}
 		name := field.Tag.Get("env")
 		named[i] = fmt.Errorf("%s must be %s, got %q", name, want, os.Getenv(name))
+		// "9999999999999999999" is a whole number, so say why it is refused.
+		if errors.Is(parse.Err, strconv.ErrRange) {
+			named[i] = fmt.Errorf("%w: %w", named[i], strconv.ErrRange)
+		}
 	}
 	return errors.Join(named...)
 }

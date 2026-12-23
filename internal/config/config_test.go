@@ -74,6 +74,8 @@ func TestLoad_BadValueNamesTheVariable(t *testing.T) {
 		{"LOGIN_PAGE", "yes", `LOGIN_PAGE must be true or false, got "yes"`},
 		{"TOKEN_LEEWAY", "5", `TOKEN_LEEWAY must be a duration such as 30s or 5m, got "5"`},
 		{"NAMESPACE_MAX", "many", `NAMESPACE_MAX must be a whole number, got "many"`},
+		{"NAMESPACE_MAX", "3000000000", `NAMESPACE_MAX must be a whole number, got "3000000000": value out of range`},
+		{"MAX_REQUEST_BODY_BYTES", "9223372036854775808", `MAX_REQUEST_BODY_BYTES must be a whole number, got "9223372036854775808": value out of range`},
 		{"HTTP_ADDR", "8080", `HTTP_ADDR must be "off" or a host:port address such as 127.0.0.1:8080, got "8080": address 8080: missing port in address`},
 		{"HTTPS_ADDR", "https://localhost:8443", `HTTPS_ADDR must be "off" or a host:port address such as 127.0.0.1:8443, got "https://localhost:8443": address https://localhost:8443: too many colons in address`},
 		{"HTTP_ADDR", "127.0.0.1:99999", `HTTP_ADDR must be "off" or a host:port address such as 127.0.0.1:8080, got "127.0.0.1:99999": address 99999: invalid port`},
