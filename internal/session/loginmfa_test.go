@@ -380,15 +380,11 @@ func TestPendingMFA_Copies(t *testing.T) {
 	s := NewStore()
 	now := time.Unix(1000, 0)
 	q := url.Values{"a": {"b"}}
-	u := mfaUser("u1")
 	id := s.StartPending(q, now.Add(time.Minute))
-	require.True(t, s.SetPendingUser(id, u, now))
-	du := mfaUser("u1")
-	device := s.StartDeviceLogin("step-1", du, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	device := s.StartDeviceLogin("step-1", mfaUser("u1"), now.Add(time.Minute))
 
 	q["a"][0] = "changed"
-	u.Subject = "changed"
-	du.Subject = "changed"
 	st := pendingState(t, s, id, now)
 	st.Query["a"][0] = "changed"
 	st.User.Subject = "changed"

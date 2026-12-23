@@ -838,10 +838,9 @@ func TestLoginMFASetup_RenamedWhileSaving(t *testing.T) {
 		require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice", "Sup3r-secret!"), id))
 		chooseSetup(t, f.r, id, "otp")
 
-		reads, savedBefore := 0, false
+		reads := 0
 		f.onRead = func() {
 			if reads++; reads == n {
-				savedBefore = len(authTypes(t, f.mfa, "alice")) > 0
 				renameAlice(t, f)
 			}
 		}
@@ -852,10 +851,6 @@ func TestLoginMFASetup_RenamedWhileSaving(t *testing.T) {
 			return
 		}
 
-		if savedBefore {
-			assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "alice"), "renamed at clock reading %d", n)
-			continue
-		}
 		assert.Empty(t, authTypes(t, f.mfa, "alice"), "renamed at clock reading %d", n)
 		// An early rename sends the browser to another page, saving nothing.
 		if _, ok := f.mfa.GetUser("auth0|alice"); ok {
