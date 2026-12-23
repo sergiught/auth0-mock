@@ -829,3 +829,34 @@ func TestMount_OwnMFAStoreIsOnTheKeysClock(t *testing.T) {
 	_, ok = factors.Peek(token)
 	assert.False(t, ok)
 }
+
+// A step-up uses the typed name only while the user still logs in with it: after
+// a rename it may be another user's.
+func TestStepUp_RenamedUser(t *testing.T) {
+	const withUsername = `{"user_id":"auth0|alice","connection":"` + storeConn + `","email":"alice@example.com","username":"alice","password":"Sup3r-secret!"}`
+	notRequired := false
+	for name, tc := range map[string]struct {
+		typed, key string // Key has the voice settings, the email the SMS ones.
+		rename     bool
+		want       string
+	}{
+		"renamed":            {typed: "alice", key: "alice", rename: true, want: pageSMS},
+		"typed another case": {typed: " ALICE ", key: "ALICE", want: pageVoice},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(withUsername)
+			for key, auth := range map[string]mfa.AuthenticatorConfig{"alice@example.com": smsAuth, tc.key: voiceAuth} {
+				setMFAUser(t, f.mfa, key, mfa.UserConfig{Required: &notRequired, Authenticators: []mfa.AuthenticatorConfig{auth}})
+			}
+			cookie := loginCookieOf(t, f.pagePost(f.authorizePage(t, nil), tc.typed, "Sup3r-secret!"))
+			if tc.rename {
+				w := f.serve(http.MethodPatch, "/api/v2/users/auth0%7Calice", `{"username":"alicia"}`)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			}
+
+			page, _ := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+			assert.Equal(t, "u/"+tc.want, page)
+		})
+	}
+}
