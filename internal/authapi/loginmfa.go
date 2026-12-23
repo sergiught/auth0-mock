@@ -178,7 +178,7 @@ func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
 	a := h.Authorize
 	return func(w http.ResponseWriter, r *http.Request) {
 		if st.DeviceStep == "" {
-			a.finishLogin(w, r, st.Query, *st.User)
+			a.finishLogin(w, r, st.Query, *st.User, true)
 			return
 		}
 		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User)
@@ -260,12 +260,13 @@ func (h *AuthorizeHandler) userMethods(u session.PendingUser) []mfaMethod {
 	return mfaMethods(cfg, configured)
 }
 
-// finishLogin logs u in to the app of the /authorize query q.
-func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q url.Values, u session.PendingUser) {
+// finishLogin logs u in to the app of the /authorize query q. Set mfa when u
+// passed an MFA page.
+func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q url.Values, u session.PendingUser, mfa bool) {
 	// The redirect was vetted at /authorize, so a failure here is not expected.
 	target, mode, rt, _, ok := h.target(w, q)
 	if !ok {
 		return
 	}
-	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Stored, h.now(), u.Gen, false)
+	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Stored, h.now(), u.Gen, false, mfa)
 }
