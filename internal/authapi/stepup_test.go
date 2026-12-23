@@ -652,3 +652,22 @@ func TestStepUp_NonMemberRefusedBeforeTheCode(t *testing.T) {
 		})
 	}
 }
+
+// Mount makes the MFA store itself, so a step-up challenges a live session and
+// a logged-out browser alike.
+func TestStepUp_WithoutAnMFAStore(t *testing.T) {
+	t.Run("live session", func(t *testing.T) {
+		r, _, _, _ := newLoginPageRouter(t, true)
+		cookie := passwordSession(t, r)
+		page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+		require.Equal(t, "u/mfa-otp-challenge", page)
+		requireMFAClaims(t, exchangedIDClaims(t, r, appCode(t, mfaPostAs(r, cookie, page, id))))
+	})
+	t.Run("logged out", func(t *testing.T) {
+		r, _, _, _ := newLoginPageRouter(t, true)
+		id := pageID(t, loginPageAuthorize(r, nil, stepUpQuery()))
+		page := nextPage(t, postLogin(r, id, "jane@example.com", "pw"), id)
+		require.Equal(t, pageOTP, page)
+		requireMFAClaims(t, exchangedIDClaims(t, r, appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)))))
+	})
+}

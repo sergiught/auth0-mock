@@ -23,15 +23,10 @@ func asksForMFA(q url.Values) bool {
 	return slices.Contains(strings.Split(q.Get("acr_values"), " "), acrMultiFactor)
 }
 
-// hasMFAStore reports whether the MFA pages have settings to work from.
-func (h *AuthorizeHandler) hasMFAStore() bool {
-	return h.Token != nil && h.Token.MFA != nil
-}
-
 // codeNeeded reports whether u, logging in for the /authorize query q, is
 // asked for a code.
 func (h *AuthorizeHandler) codeNeeded(q url.Values, u session.PendingUser) bool {
-	return h.mfaNeeded(u) || (asksForMFA(q) && h.hasMFAStore())
+	return h.mfaNeeded(u) || asksForMFA(q)
 }
 
 // stepUp keeps the request of q pending and sends the user of the live session

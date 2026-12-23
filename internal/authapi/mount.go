@@ -5,6 +5,7 @@ package authapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog"
@@ -64,6 +65,10 @@ func Mount(d Deps) {
 		// Strict refresh tokens are only valid once stored, so strict mode
 		// needs a session store to issue usable ones.
 		d.Sessions = session.NewStore()
+	}
+	if d.LoginPage && d.MFA == nil {
+		// A step-up on the login page needs the MFA pages' settings.
+		d.MFA = mfa.NewStore(mfa.WithNow(func() time.Time { return d.Keys.Cfg().Now() }))
 	}
 	// Device entries live in the shared store when there is one; otherwise in a
 	// store only the device endpoints see.

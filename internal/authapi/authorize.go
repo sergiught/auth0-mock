@@ -40,7 +40,8 @@ type AuthorizeHandler struct {
 	Sessions *session.Store
 
 	// LoginPage sends logged-out requests to the /u/login page instead of
-	// approving them on the spot. Needs Sessions to hold the pending login.
+	// approving them on the spot. Needs Sessions to hold the pending login, and
+	// Token.MFA for the MFA pages.
 	LoginPage bool
 }
 
@@ -132,7 +133,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// With the login page on, getting here means a live session is reused.
-		if h.LoginPage && h.Sessions != nil && h.hasMFAStore() {
+		if h.LoginPage && h.Sessions != nil {
 			h.stepUp(w, q, sid, login)
 			return
 		}
