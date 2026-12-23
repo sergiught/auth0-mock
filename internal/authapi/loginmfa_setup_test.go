@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
@@ -77,7 +78,7 @@ func TestLoginMFASetup_StartPage(t *testing.T) {
 			requirePage(t, w, http.StatusOK, titleSetup)
 			assert.Contains(t, pageText(w), textSetup)
 			assert.Equal(t, []string{"otp", "sms", "voice", "push-notification"}, buttonValues(w.Body.String()))
-			assert.Contains(t, pageText(w), ">Google Authenticator or similar</button>")
+			assert.Contains(t, pageText(w), ">"+kindOf("otp").button+"</button>")
 
 			requirePage(t, mfaPost(r, pageSetup, id, actionForm("email")), http.StatusOK, titleSetup)
 			st, ok := sessions.PendingState(id, clk.Now())
@@ -99,7 +100,7 @@ func TestLoginMFASetup_OTP(t *testing.T) {
 	requirePage(t, w, http.StatusOK, titleSetupMethod)
 	assert.Contains(t, pageText(w), textSetupOTP)
 	assert.Contains(t, pageText(w), "<strong>"+associateSecret+"</strong>")
-	assert.Contains(t, pageText(w), ">Enter your one-time code</label>")
+	assert.Contains(t, pageText(w), ">"+kindOf("otp").label+"</label>")
 	assert.Contains(t, pageText(w), hintCode)
 	assert.Equal(t, []string{actionDefault, actionPick}, buttonValues(w.Body.String()))
 	assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageSetupOTP, id, actionForm(actionPick)), id))
@@ -137,6 +138,48 @@ func TestLoginMFASetup_Device(t *testing.T) {
 	chooseOTP(t, r, id)
 	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 	requireConfirm(t, r, mfaPost(r, pageSetupRecovery, id, savedForm()), uc)
+}
+
+func TestLoginMFASetup_DeviceStepGone(t *testing.T) {
+	// The login of jane@example.com, up to the code of the authenticator app.
+	setup := func(t *testing.T) (r chi.Router, factors *mfa.Store, clk *steppedClock, step, uc string) {
+		t.Helper()
+		r, factors, _, clk = newMFAPageRouter(t)
+		factors.SetRequired(true)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+		_, uc = startDevice(t, r, url.Values{"client_id": {"app"}})
+		// So that the device code can expire while the login is still pending.
+		clk.Advance(6 * time.Minute)
+		return r, factors, clk, activateStep(t, r, uc), uc
+	}
+	chosen := func(t *testing.T, r chi.Router, step string) (id string) {
+		t.Helper()
+		id, page := activateMFA(t, activatePost(r, step, "jane@example.com", "pw"))
+		require.Equal(t, pageSetup, page)
+		chooseOTP(t, r, id)
+		return id
+	}
+	refused := func(t *testing.T, r chi.Router, factors *mfa.Store, id string) {
+		t.Helper()
+		requireActivateError(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), errInvalidCode)
+		assert.Empty(t, authTypes(t, factors, "jane@example.com"))
+	}
+
+	t.Run("used up", func(t *testing.T) {
+		r, factors, _, step, uc := setup(t)
+		id := chosen(t, r, step)
+		other, page := activateMFA(t, activatePost(r, step, "bob@example.com", "pw"))
+		requireConfirm(t, r, mfaPost(r, page, other, otpForm(mfa.AcceptedOTP)), uc)
+		refused(t, r, factors, id)
+	})
+
+	t.Run("expired", func(t *testing.T) {
+		r, factors, clk, step, _ := setup(t)
+		id := chosen(t, r, step)
+		// Past the device code's 15 minutes, within the login's 10.
+		clk.Advance(9*time.Minute + time.Second)
+		refused(t, r, factors, id)
+	})
 }
 
 func TestLoginMFASetup_NothingSavedEarly(t *testing.T) {
