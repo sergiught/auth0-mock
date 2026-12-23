@@ -1,0 +1,110 @@
+package session
+
+import (
+	"net/url"
+	"slices"
+	"time"
+)
+
+// PendingUser is who passed the password of a pending login that still needs MFA.
+type PendingUser struct {
+	Subject, Login string   // The subject, and the login as typed.
+	Logins         []string // The stored user's other logins.
+	Stored         bool
+	Gen            uint64 // See Grant.Gen.
+}
+
+// PendingProgress is how far a pending login got after its password.
+type PendingProgress struct {
+	LastPage string // The only page left once the code was accepted, or empty.
+}
+
+// PendingState is a copy of a pending login.
+type PendingState struct {
+	Query      url.Values   // The /authorize query; empty for a device login.
+	DeviceStep string       // The /activate step this login belongs to, or empty.
+	User       *PendingUser // Nil until the password is accepted.
+	Attempt    uint64       // Counts the accepted passwords.
+	Progress   PendingProgress
+}
+
+// SetPendingUser records that u passed the password of the pending login id. It
+// clears the progress and starts a new attempt, so a caller holding an older
+// attempt number can no longer change or finish the login. It reports false
+// when the id is unknown, expired at now or a device login.
+func (s *Store) SetPendingUser(id string, u PendingUser, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.livePendingLocked(id, now)
+	if !ok || p.step != "" {
+		return false
+	}
+	p.user = cloneUser(&u)
+	p.attempt++
+	p.progress = PendingProgress{}
+	s.pending[id] = p
+	return true
+}
+
+// StartDeviceLogin stores a pending login for u, who already passed the
+// password on /activate with the given step, and returns its random id. It is
+// bounded together with the logins of StartPending.
+func (s *Store) StartDeviceLogin(step string, u PendingUser, expires time.Time) string {
+	return s.insertPending(pendingLogin{expires: expires, step: step, user: cloneUser(&u), attempt: 1})
+}
+
+// PendingState returns a copy of the pending login id, leaving it in place. It
+// reports false when the id is unknown or expired at now.
+func (s *Store) PendingState(id string, now time.Time) (PendingState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.livePendingLocked(id, now)
+	if !ok {
+		return PendingState{}, false
+	}
+	return p.state(), true
+}
+
+// SetPendingProgress records how far the given attempt of the pending login id
+// got. It reports false when the id is unknown or expired at now, or attempt is
+// not the current one.
+func (s *Store) SetPendingProgress(id string, attempt uint64, pr PendingProgress, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.livePendingLocked(id, now)
+	if !ok || p.attempt != attempt {
+		return false
+	}
+	p.progress = pr
+	s.pending[id] = p
+	return true
+}
+
+// FinishPending is PendingState that also deletes the entry, so a login is
+// finished only once. It reports false, keeping the entry, when attempt is not
+// the current one.
+func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (PendingState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.livePendingLocked(id, now)
+	if !ok || p.attempt != attempt {
+		return PendingState{}, false
+	}
+	s.removePendingLocked(id)
+	return p.state(), true
+}
+
+// state returns a deep copy of p for callers.
+func (p pendingLogin) state() PendingState {
+	return PendingState{Query: cloneValues(p.query), DeviceStep: p.step, User: cloneUser(p.user), Attempt: p.attempt, Progress: p.progress}
+}
+
+// cloneUser deep-copies u, which may be nil.
+func cloneUser(u *PendingUser) *PendingUser {
+	if u == nil {
+		return nil
+	}
+	c := *u
+	c.Logins = slices.Clone(u.Logins)
+	return &c
+}

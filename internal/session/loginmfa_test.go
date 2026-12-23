@@ -1,0 +1,194 @@
+package session
+
+import (
+	"net/url"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func mfaUser(subject string) PendingUser {
+	return PendingUser{Subject: subject, Login: subject + "@example.com", Logins: []string{"other-" + subject}, Stored: true, Gen: 3}
+}
+
+func pendingState(t *testing.T, s *Store, id string, now time.Time) PendingState {
+	t.Helper()
+	st, ok := s.PendingState(id, now)
+	require.True(t, ok)
+	return st
+}
+
+func TestPendingMFA_UserAndProgress(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{"client_id": {"c"}}, now.Add(10*time.Minute))
+
+	st := pendingState(t, s, id, now)
+	assert.Equal(t, url.Values{"client_id": {"c"}}, st.Query)
+	assert.Empty(t, st.DeviceStep)
+	assert.Nil(t, st.User)
+	assert.Zero(t, st.Attempt)
+
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	st = pendingState(t, s, id, now)
+	require.NotNil(t, st.User)
+	assert.Equal(t, mfaUser("u1"), *st.User)
+	assert.Equal(t, uint64(1), st.Attempt)
+
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+	assert.Equal(t, PendingProgress{LastPage: "x"}, pendingState(t, s, id, now).Progress)
+
+	require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
+	st = pendingState(t, s, id, now)
+	assert.Equal(t, uint64(2), st.Attempt)
+	assert.Empty(t, st.Progress)
+
+	// The query is still served to the login page.
+	q, ok := s.Pending(id, now)
+	require.True(t, ok)
+	assert.Equal(t, "c", q.Get("client_id"))
+}
+
+func TestPendingMFA_OldAttemptCannotFinish(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
+
+	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+	_, ok := s.FinishPending(id, 1, now)
+	assert.False(t, ok)
+	assert.Empty(t, pendingState(t, s, id, now).Progress)
+
+	st, ok := s.FinishPending(id, 2, now)
+	require.True(t, ok)
+	require.NotNil(t, st.User)
+	assert.Equal(t, mfaUser("u2"), *st.User)
+	_, ok = s.FinishPending(id, 2, now)
+	assert.False(t, ok)
+	_, ok = s.PendingState(id, now)
+	assert.False(t, ok)
+}
+
+func TestPendingMFA_FinishOnce(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+
+	var won atomic.Int32
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			if _, ok := s.FinishPending(id, 1, now); ok {
+				won.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), won.Load())
+}
+
+func TestPendingMFA_DeviceLogin(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartDeviceLogin("step-1", mfaUser("u1"), now.Add(time.Minute))
+
+	st := pendingState(t, s, id, now)
+	assert.Equal(t, "step-1", st.DeviceStep)
+	assert.Empty(t, st.Query)
+	require.NotNil(t, st.User)
+	assert.Equal(t, mfaUser("u1"), *st.User)
+	assert.Equal(t, uint64(1), st.Attempt)
+
+	_, ok := s.Pending(id, now)
+	assert.False(t, ok)
+	_, ok = s.TakePending(id, now)
+	assert.False(t, ok)
+	assert.False(t, s.SetPendingUser(id, mfaUser("u2"), now))
+	assert.Equal(t, st, pendingState(t, s, id, now))
+
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+	done, ok := s.FinishPending(id, 1, now)
+	require.True(t, ok)
+	assert.Equal(t, "step-1", done.DeviceStep)
+	assert.Equal(t, "x", done.Progress.LastPage)
+}
+
+func TestPendingMFA_ExpiryAndClear(t *testing.T) {
+	now := time.Unix(1000, 0)
+	exp := now.Add(time.Minute)
+	for name, tc := range map[string]struct {
+		clear bool
+		at    time.Time
+	}{
+		"expired": {at: exp},
+		"cleared": {clear: true, at: now},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			authorize := s.StartPending(url.Values{}, exp)
+			require.True(t, s.SetPendingUser(authorize, mfaUser("u1"), now))
+			device := s.StartDeviceLogin("step-1", mfaUser("u1"), exp)
+			if tc.clear {
+				s.Clear()
+			}
+			for _, id := range []string{authorize, device} {
+				_, ok := s.PendingState(id, tc.at)
+				assert.False(t, ok)
+				_, ok = s.Pending(id, tc.at)
+				assert.False(t, ok)
+				_, ok = s.TakePending(id, tc.at)
+				assert.False(t, ok)
+				assert.False(t, s.SetPendingUser(id, mfaUser("u2"), tc.at))
+				assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, tc.at))
+				_, ok = s.FinishPending(id, 1, tc.at)
+				assert.False(t, ok)
+			}
+		})
+	}
+}
+
+func TestPendingMFA_Copies(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	q := url.Values{"a": {"b"}}
+	u := mfaUser("u1")
+	id := s.StartPending(q, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, u, now))
+	du := mfaUser("u1")
+	device := s.StartDeviceLogin("step-1", du, now.Add(time.Minute))
+
+	q["a"][0] = "changed"
+	u.Logins[0] = "changed"
+	du.Logins[0] = "changed"
+	st := pendingState(t, s, id, now)
+	st.Query["a"][0] = "changed"
+	st.User.Logins[0] = "changed"
+	st.User.Subject = "changed"
+
+	st = pendingState(t, s, id, now)
+	assert.Equal(t, url.Values{"a": {"b"}}, st.Query)
+	assert.Equal(t, mfaUser("u1"), *st.User)
+	assert.Equal(t, mfaUser("u1"), *pendingState(t, s, device, now).User)
+}
+
+func TestPendingMFA_BoundedWithDeviceLogins(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	exp := now.Add(time.Hour)
+	first := s.StartPending(url.Values{}, exp)
+	for range MaxEntries - 1 {
+		s.StartDeviceLogin("step", mfaUser("u1"), exp)
+	}
+	_, ok := s.Pending(first, now)
+	assert.True(t, ok)
+	s.StartDeviceLogin("step", mfaUser("u1"), exp)
+	_, ok = s.Pending(first, now)
+	assert.False(t, ok)
+}

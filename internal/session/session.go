@@ -48,10 +48,16 @@ type profileEntry struct {
 	gen    uint64
 }
 
-// pendingLogin is an /authorize query waiting for the login page to be filled in.
+// pendingLogin is an /authorize query waiting for the login page to be filled
+// in, or a device login waiting for MFA.
 type pendingLogin struct {
 	query   url.Values
 	expires time.Time
+
+	step     string       // The /activate step of a device login, or empty.
+	user     *PendingUser // Nil until the password is accepted.
+	attempt  uint64       // Counts the accepted passwords.
+	progress PendingProgress
 }
 
 // Login is a mock login session: who signed in and when, kept server-side
@@ -390,11 +396,13 @@ func (s *Store) EndLogin(id string) {
 // login page and returns its random id. It is bounded by MaxEntries like the
 // other maps, evicting oldest first.
 func (s *Store) StartPending(q url.Values, expires time.Time) string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	id := base64.RawURLEncoding.EncodeToString(b)
+	return s.insertPending(pendingLogin{query: cloneValues(q), expires: expires})
+}
+
+// insertPending stores p under a new random id and returns it, evicting the
+// oldest pending login at MaxEntries.
+func (s *Store) insertPending(p pendingLogin) string {
+	id := randomID()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -403,12 +411,12 @@ func (s *Store) StartPending(q url.Values, expires time.Time) string {
 		s.pendingOrder = s.pendingOrder[1:]
 	}
 	s.pendingOrder = append(s.pendingOrder, id)
-	s.pending[id] = pendingLogin{query: cloneValues(q), expires: expires}
+	s.pending[id] = p
 	return id
 }
 
 // Pending returns a copy of the query stored under id, leaving it in place.
-// It reports false when the id is unknown or expired at now.
+// It reports false when the id is unknown, expired at now or a device login.
 func (s *Store) Pending(id string, now time.Time) (url.Values, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -422,17 +430,31 @@ func (s *Store) TakePending(id string, now time.Time) (url.Values, bool) {
 	return s.pendingLocked(id, now, true)
 }
 
-// pendingLocked looks up id; the caller holds s.mu.
+// pendingLocked looks up the query of id; the caller holds s.mu.
 func (s *Store) pendingLocked(id string, now time.Time, take bool) (url.Values, bool) {
-	p, ok := s.pending[id]
-	if !ok || !now.Before(p.expires) {
+	p, ok := s.livePendingLocked(id, now)
+	if !ok || p.step != "" {
 		return nil, false
 	}
 	if take {
-		delete(s.pending, id)
-		s.pendingOrder = slices.DeleteFunc(s.pendingOrder, func(x string) bool { return x == id })
+		s.removePendingLocked(id)
 	}
 	return cloneValues(p.query), true
+}
+
+// livePendingLocked returns the unexpired entry of id; the caller holds s.mu.
+func (s *Store) livePendingLocked(id string, now time.Time) (pendingLogin, bool) {
+	p, ok := s.pending[id]
+	if !ok || !now.Before(p.expires) {
+		return pendingLogin{}, false
+	}
+	return p, true
+}
+
+// removePendingLocked deletes the entry of id; the caller holds s.mu.
+func (s *Store) removePendingLocked(id string) {
+	delete(s.pending, id)
+	s.pendingOrder = slices.DeleteFunc(s.pendingOrder, func(x string) bool { return x == id })
 }
 
 // cloneValues deep-copies q so callers cannot change the stored slices.
