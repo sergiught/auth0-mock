@@ -346,7 +346,12 @@ paths:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown, used or expired `state`, a wrong or empty code, an unticked box, or a user with no active MFA method; the page shows the error.
+          description: >-
+            Unknown, used or expired `state`, a wrong or empty code, an unticked
+            box, or a user with no active MFA method. A device login can also be
+            refused at the last step: the user is blocked, deleted, created again
+            or not a member of the device's organization, or the device code has
+            expired or its activation step was replaced. The page shows the error.
           content:
             text/html:
               schema: { type: string }

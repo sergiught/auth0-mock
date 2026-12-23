@@ -195,7 +195,7 @@ After the password, the browser is on a `/u/mfa-...` page and your test does not
 
 MFA is on, either globally or for that user, and the login page asks for it. Earlier versions let such a login straight through.
 
-The code is `123456`. See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page) for the other pages.
+The code is `123456`. The recovery code page takes `ABCDEFGHIJKLMNOP` instead, and the push page has no code: click "I've responded on my device". See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page) for the other pages.
 
 To switch MFA off instead, turn off the global switch. A per-user setting beats it, so also check the user and delete a setting that you do not need:
 
@@ -211,7 +211,7 @@ A seed file with `mfa_required: true` or an `mfa_users` entry turns MFA on again
 
 MFA is on for this user, and the user has MFA settings with no active authenticator. For example, the settings only have `"required":true`, or an enrollment with `/mfa/associate` was never confirmed.
 
-Give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `"required":false`. See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
+Give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `{"required":false}` with `PUT /admin0/mfa/users/{user}`. See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
 
 ## A browser app gets a CORS error
 

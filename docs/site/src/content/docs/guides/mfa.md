@@ -133,9 +133,11 @@ Seed the same config at startup with the `mfa_users` key. See the [seed file gui
 
 ## MFA on the login page
 
-With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the code come only after the second factor.
+With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
 
 No message is sent and no device is asked. The code is always `123456`, and the recovery code is always `ABCDEFGHIJKLMNOP`.
+
+The MFA pages share the login's 10-minute limit. It counts from `/authorize`, or on `/activate` from the password. After that, the pages show "Invalid or expired login".
 
 ### Which page comes first
 
@@ -150,7 +152,7 @@ A setting with only `"required":true` and no `authenticators` is in the last row
 To choose the first page, put that method first in the user's list. This user starts on the SMS page:
 
 ```bash
-curl -X PUT http://localhost:8080/admin0/mfa/users/jane@example.com \
+curl -X PUT http://localhost:8080/admin0/mfa/users/bob@example.com \
   -H 'Content-Type: application/json' \
   -d '{"required":true,"authenticators":[{"type":"oob","oob_channel":"sms"},{"type":"otp"}]}'
 ```
@@ -176,7 +178,7 @@ A wrong or empty code shows an error with status `400`, and you can try again. A
 
 ### Playwright
 
-For a fresh browser context, with MFA on for everyone:
+For a fresh browser context, with MFA on for everyone and a user with no MFA settings:
 
 ```js
 await page.goto('https://my-app.test/login'); // redirects to the mock's login page
@@ -189,7 +191,7 @@ await page.fill('#code', '123456');
 await page.getByRole('button', { name: 'Continue', exact: true }).click();
 ```
 
-To use another method, click "Try another method", then pick it:
+To use another method, click "Try another method", then pick it. Use these lines instead of the last two lines above:
 
 ```js
 await page.getByRole('button', { name: 'Try another method' }).click();
@@ -201,5 +203,5 @@ await page.getByRole('button', { name: 'Continue', exact: true }).click();
 ### Not covered
 
 - `prompt=none` does not ask for MFA.
-- A browser that already has a session is not asked again, even if you turned MFA on after that login.
+- A browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` for another user, the login page shows again and asks for MFA.
 - The tokens have no `amr` claim.
