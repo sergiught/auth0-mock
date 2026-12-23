@@ -51,7 +51,7 @@ type TokenHandler struct {
 	// code that was stashed at /authorize with a code_challenge, the matching
 	// code_verifier is required and verified.
 	PKCE *pkce.Store
-	// MFA may be nil. When set and IsRequired() returns true, the password
+	// MFA may be nil. When set and Needed reports true for the login, the password
 	// and password-realm grants return 403 mfa_required + mfa_token instead
 	// of minting; the three Auth0 mfa-* grants then trade the mfa_token plus
 	// a fixed canned challenge for an access_token.

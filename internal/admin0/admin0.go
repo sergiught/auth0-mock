@@ -243,7 +243,8 @@ type mfaRequiredBody struct {
 }
 
 // GetMFARequiredHandler reports whether the password and password-realm grants
-// currently demand MFA step-up.
+// currently demand MFA step-up. With LOGIN_PAGE on, the login page and
+// /activate ask for a second factor too.
 type GetMFARequiredHandler struct {
 	Store *mfa.Store
 }
