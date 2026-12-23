@@ -205,7 +205,7 @@ func writeLoginPage(w http.ResponseWriter, status int, data loginPageData) {
 	_ = loginPageTmpl.Execute(w, data)
 }
 
-// pageCSS is the stylesheet shared by the login and activate pages.
+// pageCSS is the stylesheet shared by the login, MFA and activate pages.
 const pageCSS = `body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;display:flex;justify-content:center;padding:48px 16px}
 main{background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.12);padding:32px;width:100%;max-width:360px}
 h1{margin:0 0 8px;font-size:24px}
@@ -214,4 +214,7 @@ label{display:block;margin:12px 0 4px;font-size:14px}
 input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #bbb;border-radius:4px;font-size:16px}
 button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:4px;background:#1f2933;color:#fff;font-size:16px;cursor:pointer}
 .error{color:#b00020;margin:0 0 12px}
+.alt{background:#fff;color:#1f2933;border:1px solid #bbb}
+.check input{width:auto;margin-right:8px}
+.hint{margin:20px 0 0;font-size:13px}
 `
