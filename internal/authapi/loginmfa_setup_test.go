@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
 
 // unconfirmed is a as an enrollment that was never confirmed.
@@ -260,6 +261,10 @@ func TestLoginMFASetup_WrongPages(t *testing.T) {
 		require.Equal(t, pageSetupSMS, nextPage(t, mfaPost(r, pageSetup, id, actionForm("sms")), id))
 		assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 		assert.Empty(t, authTypes(t, factors, "jane@example.com"))
+
+		require.Equal(t, pageSetupSMSVerify, nextPage(t, mfaPost(r, pageSetupSMS, id, phoneForm("+15550100123")), id))
+		assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageSetupVoiceVerify, id, otpForm(mfa.AcceptedOTP)), id))
+		assert.Empty(t, authTypes(t, factors, "jane@example.com"))
 	})
 
 	t.Run("user with a method", func(t *testing.T) {
@@ -270,6 +275,27 @@ func TestLoginMFASetup_WrongPages(t *testing.T) {
 			assert.Equal(t, pageSMS, nextPage(t, mfaPost(r, setup, id, actionForm("otp")), id), setup)
 		}
 	})
+}
+
+// A choice the session store refuses goes to the first setup page, which sorts
+// out where the login stands.
+func TestLoginMFASetup_ChoiceRefused(t *testing.T) {
+	sessions := session.NewStore()
+	h := &LoginMFAHandler{Authorize: &AuthorizeHandler{Sessions: sessions}}
+	now := time.Now()
+	id := sessions.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, sessions.SetPendingUser(id, session.PendingUser{Subject: "jane@example.com"}, now))
+	last := session.PendingProgress{LastPage: pageSetupRecovery}
+	require.True(t, sessions.SetPendingProgress(id, 1, last, now))
+
+	for name, attempt := range map[string]uint64{"last page recorded": 1, "old attempt": 0} {
+		w := httptest.NewRecorder()
+		h.choose(w, id, attempt, session.PendingProgress{Method: "otp"}, pageSetupOTP)
+		assert.Equal(t, pageSetup, nextPage(t, w, id), name)
+		st, ok := sessions.PendingState(id, now)
+		require.True(t, ok, name)
+		assert.Equal(t, last, st.Progress, name)
+	}
 }
 
 func TestLoginMFASetup_UserChanged(t *testing.T) {
@@ -453,7 +479,15 @@ func TestLoginMFASetup_Phone(t *testing.T) {
 			assert.Equal(t, []string{actionDefault, actionPick}, buttonValues(w.Body.String()))
 			// No number was typed yet.
 			assert.Equal(t, tc.page, nextPage(t, mfaGet(r, tc.verify, id), id))
+			assert.Equal(t, tc.page, nextPage(t, mfaPost(r, tc.verify, id, otpForm(mfa.AcceptedOTP)), id))
+			assert.Empty(t, authTypes(t, factors, "jane@example.com"))
 			assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, tc.page, id, actionForm(actionPick)), id))
+
+			// The page takes a number, not a code.
+			w = mfaPost(r, tc.page, id, otpForm(mfa.AcceptedOTP))
+			requirePage(t, w, http.StatusBadRequest, titleSetupMethod)
+			assert.Contains(t, pageText(w), `role="alert">`+errPhoneEmpty+"</div>")
+			assert.Empty(t, authTypes(t, factors, "jane@example.com"))
 
 			w = mfaPost(r, tc.page, id, phoneForm(`<b>"12`))
 			requirePage(t, w, http.StatusBadRequest, titleSetupMethod)
