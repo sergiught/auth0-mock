@@ -380,6 +380,29 @@ func TestStepUp_FailureRuleWins(t *testing.T) {
 	requireErrorRedirect(t, loginPageAuthorize(r, cookie, stepUpQuery()), "access_denied", "No MFA today")
 }
 
+// An admin reset can clear the pending login before its user is saved.
+func TestStepUp_ResetMeanwhile(t *testing.T) {
+	r, _, sessions, clk := newMFAPageRouter(t)
+	cookie := passwordSession(t, r)
+
+	reads := 0
+	clk.onRead = func() { reads++ }
+	require.Equal(t, http.StatusFound, loginPageAuthorize(r, cookie, stepUpQuery()).Code)
+
+	// The last clock reading of a step-up is the one that saves the user.
+	last := reads
+	reads = 0
+	clk.onRead = func() {
+		if reads++; reads == last {
+			sessions.Clear()
+		}
+	}
+	w := loginPageAuthorize(r, cookie, stepUpQuery())
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), errInvalidLogin)
+	assert.Empty(t, w.Header().Get("Location"))
+}
+
 func TestStepUp_RefusedUser(t *testing.T) {
 	for name, tc := range map[string]struct {
 		blocked           bool
