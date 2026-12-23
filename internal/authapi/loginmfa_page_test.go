@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -200,4 +201,17 @@ func TestMFAPage_KeepsValue(t *testing.T) {
 	data := challengePage(newMFAMethod(mfaKinds[0], ""), nil)
 	data.Value = "12ab"
 	assert.Contains(t, renderMFAPage(t, data), `value="12ab">`)
+}
+
+func TestFragmentListsEveryMFAPage(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData(Fragment)
+	require.NoError(t, err)
+	item := doc.Paths.Value("/u/{page}")
+	require.NotNil(t, item)
+	for _, op := range []*openapi3.Operation{item.Get, item.Post} {
+		require.NotNil(t, op)
+		page := op.Parameters.GetByInAndName(openapi3.ParameterInPath, "page")
+		require.NotNil(t, page)
+		assert.ElementsMatch(t, loginMFAPages, page.Schema.Value.Enum)
+	}
 }
