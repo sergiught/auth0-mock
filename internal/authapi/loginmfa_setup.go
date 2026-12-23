@@ -203,7 +203,7 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 	a := h.Authorize
 	cur, ok := a.Sessions.PendingState(id, a.now())
 	if !ok || cur.Attempt != st.Attempt {
-		return invalidLogin
+		return h.changedLogin(id)
 	}
 	if target := pageFor(cur, a.userMethods(*cur.User), name); target != name {
 		return sendTo(target, id)
@@ -243,7 +243,7 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
 		// ErrNoPending: Enroll has no other error for a user with a name.
-		return invalidLogin
+		return h.changedLogin(id)
 	case done.Progress.LastPage != "":
 		return sendTo(done.Progress.LastPage, id)
 	default:
@@ -275,7 +275,7 @@ func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text 
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
 	if !ok {
-		return invalidLogin
+		return h.changedLogin(id)
 	}
 	if st.DeviceStep != "" {
 		h.Activate.Devices.TakeDeviceStep(st.DeviceStep, a.now())
@@ -284,6 +284,16 @@ func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text 
 		}
 	}
 	return func(w http.ResponseWriter, _ *http.Request) { a.refuseLogin(w, st.Query, code, text) }
+}
+
+// changedLogin answers for the login id that changed during the request: one
+// whose session ended is back at the password.
+func (h *LoginMFAHandler) changedLogin(id string) http.HandlerFunc {
+	a := h.Authorize
+	if st, ok := a.Sessions.PendingState(id, a.now()); ok && st.User == nil {
+		return sendTo(loginPageName, id)
+	}
+	return invalidLogin
 }
 
 // invalidLogin answers for a login that is unknown, used or expired.

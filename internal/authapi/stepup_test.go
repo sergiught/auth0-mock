@@ -547,7 +547,7 @@ func TestStepUp_SessionEndsWhileSaving(t *testing.T) {
 				sessions.EndLogin(cookie.Value)
 			}
 		}
-		mfaPostAs(r, cookie, "u/"+pageSetupOTP, id)
+		w := mfaPostAs(r, cookie, "u/"+pageSetupOTP, id)
 		clk.onRead = nil
 		cfg, ok := factors.GetUser("jane@example.com")
 		require.True(t, ok)
@@ -557,6 +557,50 @@ func TestStepUp_SessionEndsWhileSaving(t *testing.T) {
 			return
 		}
 		assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
+		requireBackAtPassword(t, w, id)
+	}
+}
+
+// A session that ends while a code is being handled leaves the step-up asking
+// for the password.
+func TestStepUp_SessionEndsWhileSubmitting(t *testing.T) {
+	code, recovery := otpForm(mfa.AcceptedOTP), otpForm(mfa.AcceptedRecoveryCode)
+	for name, tc := range map[string]struct {
+		auth        mfa.AuthenticatorConfig
+		first, form url.Values // When set, first leads to the page that takes form.
+		done        string     // Where the submission goes when it is in time.
+	}{
+		"right code":          {auth: otpAuth, form: code, done: "https://app/cb?code="},
+		"right recovery code": {auth: recoveryAuth, form: recovery, done: pageNewCode},
+		"new code saved":      {auth: recoveryAuth, first: recovery, form: savedForm(), done: "https://app/cb?code="},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The session ends when the submission reads the clock for the nth time.
+			for n := 1; ; n++ {
+				r, factors, sessions, clk := newMFAPageRouter(t)
+				cookie := passwordSession(t, r)
+				setMFAUser(t, factors, "jane@example.com", withAuthenticators(tc.auth))
+				page, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+				if tc.first != nil {
+					page = "u/" + nextPage(t, formPostAs(r, cookie, page, id, tc.first), id)
+				}
+
+				reads := 0
+				clk.onRead = func() {
+					if reads++; reads == n {
+						sessions.EndLogin(cookie.Value)
+					}
+				}
+				w := formPostAs(r, cookie, page, id, tc.form)
+				clk.onRead = nil
+				if strings.HasPrefix(w.Header().Get("Location"), tc.done) {
+					require.Greater(t, n, 1)
+					return
+				}
+				require.GreaterOrEqual(t, reads, n)
+				requireBackAtPassword(t, w, id)
+			}
+		})
 	}
 }
 

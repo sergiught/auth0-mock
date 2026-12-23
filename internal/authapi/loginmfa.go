@@ -132,7 +132,7 @@ func (h *LoginMFAHandler) submitCode(w http.ResponseWriter, r *http.Request, id 
 	}
 	a := h.Authorize
 	if !a.Sessions.SetPendingProgress(id, st.Attempt, session.PendingProgress{LastPage: pageNewCode}, a.now()) {
-		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		h.changedLogin(id)(w, r)
 		return
 	}
 	redirectTo(w, pageNewCode, id)
@@ -174,7 +174,7 @@ func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id stri
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
 	if !ok {
-		invalidLogin(w, r)
+		h.changedLogin(id)(w, r)
 		return
 	}
 	h.logIn(st)(w, r)
