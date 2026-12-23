@@ -113,7 +113,10 @@ func TestMFAPage_Challenge(t *testing.T) {
 			assert.Contains(t, text, "<title>"+titleChallenge+"</title>")
 			assert.Contains(t, text, "<h1>"+titleChallenge+"</h1>")
 			assert.Contains(t, text, m.shown)
-			assert.Contains(t, text, m.label)
+			assert.Contains(t, text, ">"+buttonPick+"</button>")
+			if m.resend != "" {
+				assert.Contains(t, text, ">"+m.resend+"</button>")
+			}
 			assert.Contains(t, text, `<p class="hint">`+m.hint+"</p>")
 			assert.Equal(t, want[m.page], buttonValues(body))
 			// Only the first button is primary.
@@ -124,6 +127,7 @@ func TestMFAPage_Challenge(t *testing.T) {
 				assert.Contains(t, text, buttonEnterOTP)
 			} else {
 				assert.Contains(t, body, `<input id="code" name="code" type="text"`)
+				assert.Contains(t, text, m.label)
 				assert.Contains(t, text, buttonContinue)
 			}
 

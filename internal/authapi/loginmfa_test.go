@@ -207,11 +207,13 @@ func TestLoginMFA_CodeInput(t *testing.T) {
 		"12345a":  errCodeFormat,
 		"１２３４５６":  errCodeFormat,
 		"000000":  errCodeWrong,
+		"908172":  errCodeWrong,
 	} {
 		w := mfaPost(r, page, id, otpForm(code))
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%q", code)
 		assert.Contains(t, pageText(w), `<div class="error" role="alert">`+want+"</div>", "%q", code)
-		assert.Contains(t, pageText(w), `value="`+code+`">`, "%q", code)
+		assert.Contains(t, w.Body.String(), `name="code" type="text" autocomplete="off" autofocus value="">`, "%q", code)
+		assert.NotContains(t, w.Body.String(), "908172", "%q", code)
 		assert.Empty(t, w.Header().Get("Set-Cookie"), "%q", code)
 		assert.Empty(t, w.Header().Get("Location"), "%q", code)
 	}
@@ -482,6 +484,19 @@ func TestLoginMFA_StoredUserChanged(t *testing.T) {
 	}
 }
 
+func TestLoginMFA_StoredUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.mfa.SetRequired(true)
+	id := f.authorizePage(t, nil)
+	page := nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id)
+	before := f.loginCount(t)
+
+	code := appCode(t, mfaPost(f.r, page, id, otpForm(mfa.AcceptedOTP)))
+	assert.Equal(t, "auth0|alice", codeSubject(t, f.r, code))
+	assert.Equal(t, before+1, f.loginCount(t))
+}
+
 var formCodeRe = regexp.MustCompile(`(name="code" value=")[^"]*`)
 
 func TestLoginMFA_FinishMatchesPlainLogin(t *testing.T) {
@@ -506,6 +521,9 @@ func TestLoginMFA_FinishMatchesPlainLogin(t *testing.T) {
 			page := nextPage(t, postLogin(r, id, "jane@example.com", "pw"), id)
 			got := mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))
 
+			// Two equal refusals must not pass for two equal logins.
+			require.Regexp(t, `code=[^&]+|name="code" value="[^"]+"`, want.Header().Get("Location")+want.Body.String())
+
 			wantStatus, wantBody, wantLocation := shape(want)
 			gotStatus, gotBody, gotLocation := shape(got)
 			assert.Equal(t, wantStatus, gotStatus)
@@ -525,7 +543,6 @@ func TestLoginMFA_FinishMatchesPlainLogin(t *testing.T) {
 	})
 }
 
-// The picker and the last page have no route yet, so pageFor is asked directly.
 func TestPageFor(t *testing.T) {
 	two := mfaMethods(withAuthenticators(smsAuth, otpAuth), true)
 	passed := session.PendingState{User: &session.PendingUser{}}
@@ -549,4 +566,163 @@ func TestLoginMFA_MalformedForm(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, pageText(w), errInvalidLogin)
 	appCode(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)))
+}
+
+var (
+	pushAuth     = mfa.AuthenticatorConfig{Type: mfa.TypeOOB, OOBChannel: mfa.ChannelPush, Name: "Jane's phone"}
+	recoveryAuth = mfa.AuthenticatorConfig{Type: mfa.TypeRecoveryCode}
+)
+
+// actionForm is what an MFA page submits with a button that needs no field.
+func actionForm(action string) url.Values { return url.Values{"action": {action}} }
+
+// newMFALogin is a password-passed login of jane@example.com, who is asked for
+// MFA with the given authenticators, or without settings when there are none.
+func newMFALogin(t *testing.T, auths ...mfa.AuthenticatorConfig) (r chi.Router, id, page string) {
+	t.Helper()
+	r, factors, _, _ := newMFAPageRouter(t)
+	factors.SetRequired(true)
+	if len(auths) > 0 {
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators(auths...))
+	}
+	id, page = passPassword(t, r, "jane@example.com")
+	return r, id, page
+}
+
+// requireLogin asserts that w logs jane@example.com in.
+func requireLogin(t *testing.T, r chi.Router, w *httptest.ResponseRecorder) {
+	t.Helper()
+	code := appCode(t, w)
+	assert.Contains(t, w.Header().Get("Set-Cookie"), loginCookieName+"=")
+	assert.Equal(t, "jane@example.com", codeSubject(t, r, code))
+}
+
+// requirePage asserts that w is an MFA page with the given status that logs no
+// one in.
+func requirePage(t *testing.T, w *httptest.ResponseRecorder, status int, title string) {
+	t.Helper()
+	require.Equal(t, status, w.Code, w.Body.String())
+	assert.Contains(t, pageText(w), "<h1>"+title+"</h1>")
+	assert.Empty(t, w.Header().Get("Set-Cookie"))
+	assert.Empty(t, w.Header().Get("Location"))
+}
+
+func TestLoginMFA_Push(t *testing.T) {
+	t.Run("shows the device", func(t *testing.T) {
+		r, id, page := newMFALogin(t, pushAuth)
+		require.Equal(t, pagePush, page)
+		w := mfaGet(r, pagePush, id)
+		requirePage(t, w, http.StatusOK, titleChallenge)
+		assert.Contains(t, pageText(w), pushAuth.Name)
+	})
+
+	for name, form := range map[string]url.Values{
+		"continue":  actionForm(actionContinue),
+		"default":   actionForm(actionDefault),
+		"no action": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id, _ := newMFALogin(t, pushAuth)
+			requireLogin(t, r, mfaPost(r, pagePush, id, form))
+		})
+	}
+
+	t.Run("resend", func(t *testing.T) {
+		r, id, _ := newMFALogin(t, pushAuth)
+		w := mfaPost(r, pagePush, id, actionForm(actionResendPush))
+		requirePage(t, w, http.StatusOK, titleChallenge)
+		assert.Contains(t, pageText(w), pushAuth.Name)
+		requireLogin(t, r, mfaPost(r, pagePush, id, actionForm(actionContinue)))
+	})
+
+	t.Run("enter the code instead", func(t *testing.T) {
+		r, id, _ := newMFALogin(t)
+		assert.Equal(t, pageOTP, nextPage(t, mfaPost(r, pagePush, id, actionForm(actionEnterOTP)), id))
+	})
+
+	t.Run("enter the code without an otp method", func(t *testing.T) {
+		r, id, _ := newMFALogin(t, pushAuth)
+		page := nextPage(t, mfaPost(r, pagePush, id, actionForm(actionEnterOTP)), id)
+		require.Equal(t, pageOTP, page)
+		assert.Equal(t, pagePush, nextPage(t, mfaGet(r, page, id), id))
+		requirePage(t, mfaGet(r, pagePush, id), http.StatusOK, titleChallenge)
+	})
+}
+
+func TestLoginMFA_RecoveryCode(t *testing.T) {
+	r, id, page := newMFALogin(t, recoveryAuth)
+	require.Equal(t, pageRecovery, page)
+
+	for code, want := range map[string]string{"": errCodeEmpty, "123456": errCodeWrong} {
+		w := mfaPost(r, page, id, otpForm(code))
+		requirePage(t, w, http.StatusBadRequest, titleChallenge)
+		assert.Contains(t, pageText(w), `<div class="error" role="alert">`+want+"</div>", "%q", code)
+		assert.Contains(t, w.Body.String(), `value="">`, "%q", code)
+	}
+
+	page = nextPage(t, mfaPost(r, page, id, otpForm(" "+mfa.AcceptedRecoveryCode+" ")), id)
+	require.Equal(t, pageNewCode, page)
+
+	w := mfaGet(r, page, id)
+	requirePage(t, w, http.StatusOK, titleSaveCode)
+	assert.Contains(t, w.Body.String(), "<strong>"+mfa.AcceptedRecoveryCode+"</strong>")
+	assert.NotContains(t, w.Body.String(), `class="error"`)
+
+	for _, form := range []url.Values{actionForm(actionDefault), {"saved": {"off"}, "action": {actionDefault}}} {
+		w = mfaPost(r, page, id, form)
+		requirePage(t, w, http.StatusBadRequest, titleSaveCode)
+		assert.Contains(t, pageText(w), `<div class="error" role="alert">`+errCodeUnsaved+"</div>")
+	}
+
+	requireLogin(t, r, mfaPost(r, page, id, url.Values{"saved": {"on"}, "action": {actionDefault}}))
+	assert.Equal(t, http.StatusBadRequest, mfaGet(r, page, id).Code)
+}
+
+func TestLoginMFA_NewCodePageIsTheOnlyPageLeft(t *testing.T) {
+	r, id, _ := newMFALogin(t)
+	require.Equal(t, pageNewCode, nextPage(t, mfaPost(r, pageRecovery, id, otpForm(mfa.AcceptedRecoveryCode)), id))
+
+	for _, page := range []string{pageOTP, pageRecovery, pagePicker} {
+		assert.Equal(t, pageNewCode, nextPage(t, mfaGet(r, page, id), id), page)
+		assert.Equal(t, pageNewCode, nextPage(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), id), page)
+	}
+	requirePage(t, mfaGet(r, pageNewCode, id), http.StatusOK, titleSaveCode)
+
+	w := getLoginPage(r, id)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `id="password"`)
+	require.Equal(t, pageOTP, nextPage(t, postLogin(r, id, "jane@example.com", "pw"), id))
+	assert.Equal(t, pageOTP, nextPage(t, mfaGet(r, pageNewCode, id), id))
+}
+
+func TestLoginMFA_Picker(t *testing.T) {
+	for _, m := range mfaMethods(mfa.UserConfig{}, false) {
+		t.Run(m.action, func(t *testing.T) {
+			r, id, _ := newMFALogin(t)
+			requirePage(t, mfaGet(r, pagePicker, id), http.StatusOK, titlePicker)
+			assert.Equal(t, m.page, nextPage(t, mfaPost(r, pagePicker, id, actionForm(m.action)), id))
+		})
+	}
+
+	t.Run("go back", func(t *testing.T) {
+		r, id, _ := newMFALogin(t)
+		assert.Equal(t, pageOTP, nextPage(t, mfaPost(r, pagePicker, id, actionForm(actionBack)), id))
+	})
+
+	for name, form := range map[string]url.Values{
+		"unknown":                {"action": {"nope"}},
+		"missing":                {},
+		"a kind this user lacks": {"action": {"email"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id, _ := newMFALogin(t, smsAuth, otpAuth)
+			requirePage(t, mfaPost(r, pagePicker, id, form), http.StatusOK, titlePicker)
+		})
+	}
+
+	t.Run("only one method", func(t *testing.T) {
+		r, id, _ := newMFALogin(t, smsAuth)
+		assert.Equal(t, pageSMS, nextPage(t, mfaGet(r, pagePicker, id), id))
+		assert.Equal(t, pageSMS, nextPage(t, mfaPost(r, pagePicker, id, actionForm(actionBack)), id))
+	})
 }

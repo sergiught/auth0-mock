@@ -17,7 +17,7 @@ type LoginMFAHandler struct {
 }
 
 // loginMFAPages is the MFA pages that are mounted.
-var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail}
+var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker}
 
 // loginPageName is the login page as another page under /u/ links to it.
 const loginPageName = "login"
@@ -51,32 +51,104 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 			redirectTo(w, target, id)
 			return
 		}
-		m := methods[slices.IndexFunc(methods, func(m mfaMethod) bool { return m.page == name })]
-		if r.Method == http.MethodPost {
-			h.submit(w, r, id, st, m, methods)
-			return
+		switch name {
+		case pageNewCode:
+			h.newCode(w, r, id, st)
+		case pagePicker:
+			picker(w, r, id, methods)
+		default:
+			m := methods[slices.IndexFunc(methods, func(m mfaMethod) bool { return m.page == name })]
+			h.challenge(w, r, id, st, m, methods)
 		}
-		writeMFAPage(w, http.StatusOK, challengePage(m, methods))
 	}
 }
 
-// submit acts on the button pressed on the page of m.
-func (h *LoginMFAHandler) submit(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, m mfaMethod, methods []mfaMethod) {
-	switch r.PostFormValue("action") {
-	case actionPick:
+// challenge serves the page that asks for the factor m.
+func (h *LoginMFAHandler) challenge(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, m mfaMethod, methods []mfaMethod) {
+	switch {
+	case r.Method != http.MethodPost:
+		writeMFAPage(w, http.StatusOK, challengePage(m, methods))
+	case r.PostFormValue("action") == actionPick:
 		redirectTo(w, pagePicker, id)
-		return
-	case actionResendCode:
+	case m.page == pagePush:
+		h.submitPush(w, r, id, st, m, methods)
+	default:
+		h.submitCode(w, r, id, st, m, methods)
+	}
+}
+
+// submitPush acts on the button pressed on the push page. No device is asked,
+// so any button but the two others approves the login.
+func (h *LoginMFAHandler) submitPush(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, m mfaMethod, methods []mfaMethod) {
+	switch r.PostFormValue("action") {
+	case actionResendPush:
+		writeMFAPage(w, http.StatusOK, challengePage(m, methods))
+	case actionEnterOTP:
+		// A user without that method is sent on from there.
+		redirectTo(w, pageOTP, id)
+	default:
+		h.finish(w, r, id, st)
+	}
+}
+
+// submitCode acts on the button pressed on a page with a code field. A right
+// recovery code does not finish the login: its new code is shown first.
+func (h *LoginMFAHandler) submitCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, m mfaMethod, methods []mfaMethod) {
+	if r.PostFormValue("action") == actionResendCode {
 		writeMFAPage(w, http.StatusOK, challengePage(m, methods))
 		return
 	}
-	typed := r.PostFormValue("code")
-	if msg := codeError(m.mfaKind, typed); msg != "" {
+	if msg := codeError(m.mfaKind, r.PostFormValue("code")); msg != "" {
 		data := challengePage(m, methods)
-		data.Value, data.Error = typed, msg
+		data.Error = msg
 		writeMFAPage(w, http.StatusBadRequest, data)
 		return
 	}
+	if m.typ != mfa.TypeRecoveryCode {
+		h.finish(w, r, id, st)
+		return
+	}
+	a := h.Authorize
+	if !a.Sessions.SetPendingProgress(id, st.Attempt, session.PendingProgress{LastPage: pageNewCode}, a.now()) {
+		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		return
+	}
+	redirectTo(w, pageNewCode, id)
+}
+
+// newCode serves the page that shows the recovery code to save.
+func (h *LoginMFAHandler) newCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
+	data := newCodePage()
+	if r.Method != http.MethodPost {
+		writeMFAPage(w, http.StatusOK, data)
+		return
+	}
+	if r.PostFormValue("saved") != "on" {
+		data.Error = errCodeUnsaved
+		writeMFAPage(w, http.StatusBadRequest, data)
+		return
+	}
+	h.finish(w, r, id, st)
+}
+
+// picker serves the page that lists the user's methods.
+func picker(w http.ResponseWriter, r *http.Request, id string, methods []mfaMethod) {
+	if r.Method == http.MethodPost {
+		action := r.PostFormValue("action")
+		if action == actionBack {
+			redirectTo(w, methods[0].page, id)
+			return
+		}
+		if i := slices.IndexFunc(methods, func(m mfaMethod) bool { return m.action == action }); i >= 0 {
+			redirectTo(w, methods[i].page, id)
+			return
+		}
+	}
+	writeMFAPage(w, http.StatusOK, pickerPage(methods))
+}
+
+// finish ends the pending login of st and logs its user in.
+func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
 	if !ok {
