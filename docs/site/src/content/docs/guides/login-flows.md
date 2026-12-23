@@ -124,7 +124,7 @@ await page.fill('#password', 'x');
 await page.click('button[name=action]');
 ```
 
-For Cypress, see the [Cypress guide](/auth0-mock/guides/cypress/).
+For a full setup, see the [Playwright](/auth0-mock/guides/playwright/) and [Cypress](/auth0-mock/guides/cypress/) guides.
 
 ### Fail a login
 
@@ -142,7 +142,7 @@ A rule must match on `username` to fail on the page. A rule that matches only `/
 
 ### Namespaces
 
-Browsers can't send the namespace header on a page navigation, so use the path prefix: point your app at `/ns/<id>/` (for example `http://localhost:8080/ns/test-42/`). The login page then stays inside that namespace. See [Parallel tests](/auth0-mock/guides/parallel-tests/).
+Browsers can't send the namespace header on a page navigation, so use the path prefix: point your app at `/ns/<id>/` (for example `http://localhost:8080/ns/test-42/`). The login page then stays inside that namespace. See [Parallel tests](/auth0-mock/guides/parallel-tests/). Playwright can send it: see [Run tests in parallel](/auth0-mock/guides/playwright/#run-tests-in-parallel).
 
 ## Test silent login
 
