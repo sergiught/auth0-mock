@@ -399,6 +399,60 @@ func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 	assert.Equal(t, enrolledOTP, authTypes(t, factors, "jane@example.com"))
 }
 
+// Whatever ends or replaces the login while its setup is being saved, a setup
+// that is refused must have saved nothing.
+func TestLoginMFASetup_LoginEndsWhileSaving(t *testing.T) {
+	ends := map[string]func(t *testing.T, r chi.Router, factors *mfa.Store, sessions *session.Store, id string){
+		"another user's password": func(t *testing.T, r chi.Router, _ *mfa.Store, _ *session.Store, id string) {
+			t.Helper()
+			require.Equal(t, pageOTP, nextPage(t, postLogin(r, id, "bob@example.com", "pw"), id))
+		},
+		"a login without MFA": func(t *testing.T, r chi.Router, factors *mfa.Store, _ *session.Store, id string) {
+			t.Helper()
+			factors.SetRequired(false)
+			appCode(t, postLogin(r, id, "bob@example.com", "pw"))
+		},
+		"a reset": func(_ *testing.T, _ chi.Router, factors *mfa.Store, sessions *session.Store, _ string) {
+			sessions.Clear()
+			factors.Reset()
+		},
+	}
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			refused := 0
+			// The login ends when the submission reads the clock for the nth time,
+			// until it no longer reads it that often.
+			for n, ended := 1, true; ended; n++ {
+				r, factors, sessions, clk := newMFAPageRouter(t)
+				factors.SetRequired(true)
+				setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+				id, page := passPassword(t, r, "jane@example.com")
+				require.Equal(t, pageSetup, page)
+				chooseSetup(t, r, id, "otp")
+
+				reads := 0
+				ended = false
+				clk.onRead = func() {
+					if reads++; reads == n {
+						ended = true
+						end(t, r, factors, sessions, id)
+					}
+				}
+				w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+				clk.onRead = nil
+
+				if strings.HasPrefix(w.Header().Get("Location"), pageSetupRecovery+"?") {
+					continue
+				}
+				refused++
+				cfg, _ := factors.GetUser("jane@example.com")
+				assert.Empty(t, cfg.Authenticators, "ended at clock reading %d", n)
+			}
+			assert.Positive(t, refused)
+		})
+	}
+}
+
 func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
 	chooseSetup(t, r, id, "otp")

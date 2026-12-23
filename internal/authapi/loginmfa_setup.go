@@ -212,22 +212,35 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	}
 	store := a.Token.MFA
 	key := enrollKey(store, mfaContext(*st.User))
-	enrolled, err := store.Enroll(key, setupAuthenticators(st.Progress.Method, st.Progress.Phone))
+	// A new password or a reset can end this attempt despite h.enrolling, so the
+	// methods are saved only while the login cannot change.
+	done, err := a.Sessions.CommitPending(id, attempt, a.now(), func() (lastPage string, err error) {
+		enrolled, err := store.Enroll(key, setupAuthenticators(st.Progress.Method, st.Progress.Phone))
+		if err != nil {
+			return "", err
+		}
+		if !store.Activate(key, enrolled[0].ID) {
+			// The settings were changed meanwhile.
+			return "", mfa.ErrAlreadyEnrolled
+		}
+		if slices.ContainsFunc(enrolled, func(c mfa.AuthenticatorConfig) bool { return c.Type == mfa.TypeRecoveryCode }) {
+			lastPage = pageSetupRecovery
+		}
+		return lastPage, nil
+	})
 	switch {
-	case errors.Is(err, mfa.ErrAlreadyEnrolled) || (err == nil && !store.Activate(key, enrolled[0].ID)):
-		// The settings were changed meanwhile.
+	case errors.Is(err, session.ErrNoPending):
+		return invalidLogin
+	case errors.Is(err, mfa.ErrAlreadyEnrolled):
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
 		data := setupKindPage(mfaSetups[setupIndex(st.Progress.Method)], name, st.Progress.Phone)
 		data.Error = err.Error()
 		return func(w http.ResponseWriter, _ *http.Request) { writeMFAPage(w, http.StatusBadRequest, data) }
-	case slices.ContainsFunc(enrolled, func(c mfa.AuthenticatorConfig) bool { return c.Type == mfa.TypeRecoveryCode }):
-		if !a.Sessions.SetPendingProgress(id, st.Attempt, session.PendingProgress{LastPage: pageSetupRecovery}, a.now()) {
-			return invalidLogin
-		}
-		return sendTo(pageSetupRecovery, id)
+	case done.Progress.LastPage != "":
+		return sendTo(done.Progress.LastPage, id)
 	default:
-		return h.take(id, st)
+		return h.logIn(done)
 	}
 }
 

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,58 @@ func TestPendingMFA_FinishOnce(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, int32(1), won.Load())
+}
+
+func TestPendingMFA_Commit(t *testing.T) {
+	now := time.Unix(1000, 0)
+	failed := errors.New("not saved")
+	for name, tc := range map[string]struct {
+		attempt  uint64
+		at       time.Time
+		lastPage string
+		saveErr  error
+
+		saved, kept bool
+		wantErr     error
+	}{
+		"last page":   {attempt: 2, at: now, lastPage: "x", saved: true, kept: true},
+		"finished":    {attempt: 2, at: now, saved: true},
+		"save failed": {attempt: 2, at: now, saveErr: failed, saved: true, kept: true, wantErr: failed},
+		"old attempt": {attempt: 1, at: now, kept: true, wantErr: ErrNoPending},
+		"expired":     {attempt: 2, at: now.Add(time.Minute), kept: true, wantErr: ErrNoPending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			id := s.StartPending(url.Values{"client_id": {"c"}}, now.Add(time.Minute))
+			require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+			require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
+			require.True(t, s.SetPendingProgress(id, 2, PendingProgress{Method: "otp"}, now))
+			before := pendingState(t, s, id, now)
+
+			saved := false
+			done, err := s.CommitPending(id, tc.attempt, tc.at, func() (string, error) {
+				saved = true
+				// Nothing else can change or end the login meanwhile.
+				assert.False(t, s.mu.TryLock())
+				return tc.lastPage, tc.saveErr
+			})
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.saved, saved)
+
+			want := before
+			if tc.wantErr == nil {
+				want.Progress = PendingProgress{LastPage: tc.lastPage}
+				assert.Equal(t, want, done)
+			} else {
+				assert.Empty(t, done)
+			}
+			st, ok := s.PendingState(id, now)
+			require.Equal(t, tc.kept, ok)
+			if tc.kept {
+				assert.Equal(t, want, st)
+			}
+		})
+	}
 }
 
 func TestPendingMFA_DeviceLogin(t *testing.T) {

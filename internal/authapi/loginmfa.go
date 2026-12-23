@@ -174,6 +174,12 @@ func (h *LoginMFAHandler) take(id string, st session.PendingState) http.HandlerF
 	if !ok {
 		return invalidLogin
 	}
+	return h.logIn(st)
+}
+
+// logIn returns what logs in the user of st, a pending login that was used up.
+func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
+	a := h.Authorize
 	return func(w http.ResponseWriter, r *http.Request) {
 		if st.DeviceStep == "" {
 			a.finishLogin(w, r, st.Query, *st.User)
