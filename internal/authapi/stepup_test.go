@@ -619,3 +619,36 @@ func TestStepUp_AuthTimeIsWhenMFAWasPassed(t *testing.T) {
 		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
 	})
 }
+
+// A user who may not log in to the organization hears so for the password, not
+// after a code.
+func TestStepUp_NonMemberRefusedBeforeTheCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra    url.Values
+		required bool
+	}{
+		"step-up":      {extra: stepUpQuery()},
+		"required MFA": {extra: url.Values{}, required: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(storedAlice)
+			f.seedAcme(t)
+			f.mfa.SetRequired(tc.required)
+			extra := url.Values{"organization": {"acme"}}
+			maps.Copy(extra, tc.extra)
+
+			id := f.authorizePage(t, extra)
+			w := f.pagePost(id, "alice@example.com", "Sup3r-secret!")
+			requireErrorRedirect(t, w, "access_denied", notMemberText)
+			assert.Empty(t, w.Header().Get("Set-Cookie"))
+			w = f.pagePost(id, "alice@example.com", "Sup3r-secret!")
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), errInvalidLogin)
+
+			f.post(t, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`)
+			id = f.authorizePage(t, extra)
+			assert.Equal(t, pageOTP, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
+		})
+	}
+}

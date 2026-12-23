@@ -283,11 +283,7 @@ func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text 
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: text})
 		}
 	}
-	return func(w http.ResponseWriter, _ *http.Request) {
-		if u, mode, _, _, ok := a.target(w, st.Query); ok {
-			deliver(w, fromLoginPage(u), mode, errorParams(code, text, st.Query.Get("state")))
-		}
-	}
+	return func(w http.ResponseWriter, _ *http.Request) { a.refuseLogin(w, st.Query, code, text) }
 }
 
 // invalidLogin answers for a login that is unknown, used or expired.
