@@ -9,7 +9,8 @@ import (
 // MFAClient owns the MFA admin routes. Get and Set drive
 // /admin0/mfa-required, a global boolean that controls whether the
 // password and password-realm grants demand an MFA step-up before
-// issuing a token. SetUser, GetUser, DeleteUser and ListUsers manage
+// issuing a token. With LOGIN_PAGE on, the login page and /activate ask for
+// a second factor too. SetUser, GetUser, DeleteUser and ListUsers manage
 // per-user MFA configuration under /admin0/mfa/users. Reach it via
 // Client.MFA.
 type MFAClient struct {

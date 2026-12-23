@@ -84647,6 +84647,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Sent by the MFA pages after the code; shows the confirm screen.",
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -84658,7 +84666,17 @@
                 }
               }
             },
-            "description": "The code form (`#code` and a submit button named `action`)."
+            "description": "The code form (`#code` and a submit button named `action`), or the confirm screen with `state`."
+          },
+          "400": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown, used or expired `state`."
           }
         },
         "summary": "Show the device activation page (only with `LOGIN_PAGE` on).",
@@ -84667,7 +84685,7 @@
         ]
       },
       "post": {
-        "description": "Without `state`, `code` is the user code and the answer is the login form (or the confirm screen if the browser has a live session). With `state` and `action=default`, `username` and `password` log in and the answer is the confirm screen. With `state` and `action=confirm` or `cancel`, the device is approved or denied.",
+        "description": "Without `state`, `code` is the user code and the answer is the login form (or the confirm screen if the browser has a live session). With `state` and `action=default`, `username` and `password` log in and the answer is the confirm screen, or a `302` to an MFA page (`/u/mfa-*`) when MFA is on for the user. With `state` and `action=confirm` or `cancel`, the device is approved or denied.",
         "requestBody": {
           "content": {
             "application/x-www-form-urlencoded": {
@@ -84711,6 +84729,9 @@
             },
             "description": "The next page, or the \"you're all set\" or \"cancelled\" page."
           },
+          "302": {
+            "description": "Redirect to an MFA page after the password, when MFA is on for the user."
+          },
           "400": {
             "content": {
               "text/html": {
@@ -84719,7 +84740,7 @@
                 }
               }
             },
-            "description": "Unknown or expired code or step, an empty field, or a failure rule; the page shows the error."
+            "description": "Unknown or expired code or step, an empty field, a failure rule, or a user with no active MFA method; the page shows the error."
           }
         },
         "summary": "Run a step of the device activation (only with `LOGIN_PAGE` on).",
@@ -117073,7 +117094,7 @@
         ]
       },
       "post": {
-        "description": "Any non-empty email and password logs in as that email. A matching authorize-error rule, or empty fields, re-renders the form with 400.",
+        "description": "Any non-empty email and password logs in as that email. A matching authorize-error rule, or empty fields, re-renders the form with 400. When MFA is on for the user, the answer is a `302` to an MFA page (`/u/mfa-*`), with no session cookie and no code yet.",
         "parameters": [
           {
             "in": "query",
@@ -117118,7 +117139,7 @@
             "description": "form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
           },
           "302": {
-            "description": "Redirect to `redirect_uri` with the result, as `/authorize` does."
+            "description": "Redirect to `redirect_uri` with the result, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when MFA is on for the user."
           },
           "400": {
             "content": {
@@ -117128,10 +117149,173 @@
                 }
               }
             },
-            "description": "Unknown or expired `state`, an empty field, or a failure rule; the form is shown again with the error."
+            "description": "Unknown or expired `state`, an empty field, a failure rule, or a user with no active MFA method; the page shows the error."
           }
         },
         "summary": "Submit the login form and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
+        "tags": [
+          "OAuth \u0026 OIDC"
+        ]
+      }
+    },
+    "/u/{page}": {
+      "get": {
+        "description": "The login page and `/activate` send the browser here after the password when MFA is on for the user.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "enum": [
+                "mfa-otp-challenge",
+                "mfa-sms-challenge",
+                "mfa-voice-challenge",
+                "mfa-email-challenge",
+                "mfa-push-challenge-push",
+                "mfa-recovery-code-challenge",
+                "mfa-recovery-code-challenge-new-code",
+                "mfa-login-options"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Login id from the redirect to this page.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The MFA page. Its buttons are named `action`."
+          },
+          "302": {
+            "description": "This login belongs on another page: another MFA page, or the login page."
+          },
+          "400": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown, used or expired `state`, or a user with no active MFA method."
+          }
+        },
+        "summary": "Show an MFA page (only with `LOGIN_PAGE` on).",
+        "tags": [
+          "OAuth \u0026 OIDC"
+        ]
+      },
+      "post": {
+        "description": "The code is `123456`, and the recovery code is `ABCDEFGHIJKLMNOP`. A right answer finishes the login.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "enum": [
+                "mfa-otp-challenge",
+                "mfa-sms-challenge",
+                "mfa-voice-challenge",
+                "mfa-email-challenge",
+                "mfa-push-challenge-push",
+                "mfa-recovery-code-challenge",
+                "mfa-recovery-code-challenge-new-code",
+                "mfa-login-options"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Login id from the redirect to this page.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "description": "The button pressed.",
+                    "enum": [
+                      "default",
+                      "pick-authenticator",
+                      "resend-code",
+                      "resend",
+                      "continue",
+                      "enter-otp-code",
+                      "back-action",
+                      "otp",
+                      "sms",
+                      "voice",
+                      "email",
+                      "push-notification",
+                      "recovery-code"
+                    ],
+                    "type": "string"
+                  },
+                  "code": {
+                    "description": "The code, on the pages with a code field.",
+                    "type": "string"
+                  },
+                  "saved": {
+                    "description": "`on` ticks the box of `mfa-recovery-code-challenge-new-code`.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The page again (resend); form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
+          },
+          "302": {
+            "description": "Redirect to `redirect_uri` with the result, to another page under `/u/`, or back to `/activate`."
+          },
+          "400": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown, used or expired `state`, a wrong or empty code, an unticked box, or a user with no active MFA method. A device login can also be refused at the last step: the user is blocked, deleted, created again or not a member of the device's organization, or the device code has expired or its activation step was replaced. The page shows the error."
+          }
+        },
+        "summary": "Answer an MFA page (only with `LOGIN_PAGE` on).",
         "tags": [
           "OAuth \u0026 OIDC"
         ]
@@ -117311,7 +117495,7 @@
       "name": "Permissions"
     },
     {
-      "description": "The mock-wide MFA-required flag. When set, password-style grants return\nan `mfa_required` error so step-up flows can be exercised.\n",
+      "description": "The mock-wide MFA-required flag. When set, password-style grants return\nan `mfa_required` error so step-up flows can be exercised. With\n`LOGIN_PAGE` on, the login page and `/activate` ask for a second factor too.\n",
       "name": "MFA"
     },
     {

@@ -43,6 +43,8 @@ With `LOGIN_PAGE=true`, the code starts pending and the poll answers `authorizat
 3. If the browser has no session, a login form shows. Any email and password works, as on the login page.
 4. A confirm screen shows the user code. Confirm or cancel.
 
+If MFA is on for the user, the login form is followed by the [MFA pages](/auth0-mock/guides/mfa/#mfa-on-the-login-page). After the second factor, the browser goes back to `/activate?state=...`, which shows the confirm screen.
+
 If the browser already has a login session, the login step is skipped and the code is confirmed for that user. The next poll returns tokens for the email you typed (or the session user), or `access_denied` after a cancel.
 
 | Step | Selector |

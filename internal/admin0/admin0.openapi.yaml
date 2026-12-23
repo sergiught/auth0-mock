@@ -38,7 +38,8 @@ tags:
   - name: MFA
     description: |
       The mock-wide MFA-required flag. When set, password-style grants return
-      an `mfa_required` error so step-up flows can be exercised.
+      an `mfa_required` error so step-up flows can be exercised. With
+      `LOGIN_PAGE` on, the login page and `/activate` ask for a second factor too.
   - name: Expectations
     description: |
       Registered canned responses ("expectations") for Management API

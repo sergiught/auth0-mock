@@ -251,6 +251,8 @@ paths:
       description: >-
         Any non-empty email and password logs in as that email. A matching
         authorize-error rule, or empty fields, re-renders the form with 400.
+        When MFA is on for the user, the answer is a `302` to an MFA page
+        (`/u/mfa-*`), with no session cookie and no code yet.
       parameters:
         - { name: state, in: query, required: true, schema: { type: string } }
       requestBody:
@@ -265,14 +267,91 @@ paths:
                 action:   { type: string, example: default }
       responses:
         "302":
-          description: Redirect to `redirect_uri` with the result, as `/authorize` does.
+          description: Redirect to `redirect_uri` with the result, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when MFA is on for the user.
         "200":
           description: "form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
           content:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown or expired `state`, an empty field, or a failure rule; the form is shown again with the error.
+          description: Unknown or expired `state`, an empty field, a failure rule, or a user with no active MFA method; the page shows the error.
+          content:
+            text/html:
+              schema: { type: string }
+  /u/{page}:
+    get:
+      tags: ["OAuth & OIDC"]
+      summary: Show an MFA page (only with `LOGIN_PAGE` on).
+      description: >-
+        The login page and `/activate` send the browser here after the password
+        when MFA is on for the user.
+      parameters:
+        - &mfaPage
+          name: page
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - mfa-otp-challenge
+              - mfa-sms-challenge
+              - mfa-voice-challenge
+              - mfa-email-challenge
+              - mfa-push-challenge-push
+              - mfa-recovery-code-challenge
+              - mfa-recovery-code-challenge-new-code
+              - mfa-login-options
+        - &mfaState { name: state, in: query, required: true, description: "Login id from the redirect to this page.", schema: { type: string } }
+      responses:
+        "200":
+          description: The MFA page. Its buttons are named `action`.
+          content:
+            text/html:
+              schema: { type: string }
+        "302":
+          description: "This login belongs on another page: another MFA page, or the login page."
+        "400":
+          description: Unknown, used or expired `state`, or a user with no active MFA method.
+          content:
+            text/html:
+              schema: { type: string }
+    post:
+      tags: ["OAuth & OIDC"]
+      summary: Answer an MFA page (only with `LOGIN_PAGE` on).
+      description: >-
+        The code is `123456`, and the recovery code is `ABCDEFGHIJKLMNOP`. A
+        right answer finishes the login.
+      parameters:
+        - *mfaPage
+        - *mfaState
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                code:  { type: string, description: "The code, on the pages with a code field." }
+                saved: { type: string, description: "`on` ticks the box of `mfa-recovery-code-challenge-new-code`." }
+                action:
+                  type: string
+                  description: "The button pressed."
+                  enum: [default, pick-authenticator, resend-code, resend, continue, enter-otp-code, back-action, otp, sms, voice, email, push-notification, recovery-code]
+      responses:
+        "302":
+          description: Redirect to `redirect_uri` with the result, to another page under `/u/`, or back to `/activate`.
+        "200":
+          description: "The page again (resend); form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: >-
+            Unknown, used or expired `state`, a wrong or empty code, an unticked
+            box, or a user with no active MFA method. A device login can also be
+            refused at the last step: the user is blocked, deleted, created again
+            or not a member of the device's organization, or the device code has
+            expired or its activation step was replaced. The page shows the error.
           content:
             text/html:
               schema: { type: string }
@@ -329,9 +408,15 @@ paths:
       summary: Show the device activation page (only with `LOGIN_PAGE` on).
       parameters:
         - { name: user_code, in: query, required: false, description: "Prefills the code field.", schema: { type: string } }
+        - { name: state, in: query, required: false, description: "Sent by the MFA pages after the code; shows the confirm screen.", schema: { type: string } }
       responses:
         "200":
-          description: The code form (`#code` and a submit button named `action`).
+          description: The code form (`#code` and a submit button named `action`), or the confirm screen with `state`.
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: Unknown, used or expired `state`.
           content:
             text/html:
               schema: { type: string }
@@ -342,7 +427,8 @@ paths:
         Without `state`, `code` is the user code and the answer is the login
         form (or the confirm screen if the browser has a live session).
         With `state` and `action=default`, `username` and `password` log in
-        and the answer is the confirm screen. With `state` and
+        and the answer is the confirm screen, or a `302` to an MFA page
+        (`/u/mfa-*`) when MFA is on for the user. With `state` and
         `action=confirm` or `cancel`, the device is approved or denied.
       requestBody:
         required: true
@@ -362,8 +448,10 @@ paths:
           content:
             text/html:
               schema: { type: string }
+        "302":
+          description: Redirect to an MFA page after the password, when MFA is on for the user.
         "400":
-          description: Unknown or expired code or step, an empty field, or a failure rule; the page shows the error.
+          description: Unknown or expired code or step, an empty field, a failure rule, or a user with no active MFA method; the page shows the error.
           content:
             text/html:
               schema: { type: string }

@@ -46,7 +46,8 @@ type Client struct {
 
 	// MFA is the typed entry point for /admin0/mfa-required — the
 	// process-wide toggle that gates the password and password-realm
-	// grants behind an MFA step-up.
+	// grants behind an MFA step-up. With LOGIN_PAGE on, the login page and
+	// /activate ask for a second factor too.
 	MFA *MFAClient
 
 	// AuthorizeErrors is the typed entry point for /admin0/authorize-errors

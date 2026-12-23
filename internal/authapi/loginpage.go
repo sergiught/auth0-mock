@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
 
 const (
@@ -70,8 +71,9 @@ const (
 	errPasswordRequired = "Password is required"
 )
 
-// post finishes the login: any non-empty credentials are accepted unless a
-// failure rule matches the typed username.
+// post checks the password: any non-empty credentials are accepted unless a
+// failure rule matches the typed username. It then finishes the login, or asks
+// for an MFA code first.
 func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	a := h.Authorize
 	if err := r.ParseForm(); err != nil {
@@ -123,17 +125,36 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 			subject, stored = u.UserID, &u
 		}
 	}
+	u := session.PendingUser{
+		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
+	}
+	if a.mfaNeeded(u) {
+		h.askForCode(w, id, client, u)
+		return
+	}
 	q, ok = a.Sessions.TakePending(id, a.now())
 	if !ok {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	// The redirect was vetted at /authorize, so a failure here is not expected.
-	u, mode, rt, _, ok := a.target(w, q)
-	if !ok {
+	a.finishLogin(w, r, q, u)
+}
+
+// askForCode keeps the login id pending and sends u, who passed the password,
+// to the MFA page of their first method.
+func (h *LoginPageHandler) askForCode(w http.ResponseWriter, id, client string, u session.PendingUser) {
+	a := h.Authorize
+	methods := a.userMethods(u)
+	if len(methods) == 0 {
+		renderLoginPage(w, http.StatusBadRequest, client, u.Login, errNoMFAMethod)
 		return
 	}
-	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), a.Token.loginGen(subject, stored), false)
+	if !a.Sessions.SetPendingUser(id, u, a.now()) {
+		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		return
+	}
+	redirectTo(w, methods[0].page, id)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from
@@ -205,7 +226,7 @@ func writeLoginPage(w http.ResponseWriter, status int, data loginPageData) {
 	_ = loginPageTmpl.Execute(w, data)
 }
 
-// pageCSS is the stylesheet shared by the login and activate pages.
+// pageCSS is the stylesheet shared by the login, MFA and activate pages.
 const pageCSS = `body{font-family:system-ui,sans-serif;background:#f4f5f7;margin:0;display:flex;justify-content:center;padding:48px 16px}
 main{background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.12);padding:32px;width:100%;max-width:360px}
 h1{margin:0 0 8px;font-size:24px}
@@ -214,4 +235,7 @@ label{display:block;margin:12px 0 4px;font-size:14px}
 input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #bbb;border-radius:4px;font-size:16px}
 button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:4px;background:#1f2933;color:#fff;font-size:16px;cursor:pointer}
 .error{color:#b00020;margin:0 0 12px}
+.alt{background:#fff;color:#1f2933;border:1px solid #bbb}
+.check input{width:auto;margin-right:8px}
+.hint{margin:20px 0 0;font-size:13px}
 `

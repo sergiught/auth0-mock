@@ -25,7 +25,8 @@ curl -X PUT http://localhost:8080/admin0/permissions/https://api.example.com/ \
   -H 'Content-Type: application/json' \
   -d '["read:users","write:users"]'
 
-# Force MFA on the next password grant
+# Force MFA on password grants until you turn it off. With LOGIN_PAGE on,
+# the login page and /activate ask for a second factor too
 curl -X PUT http://localhost:8080/admin0/mfa-required \
   -H 'Content-Type: application/json' \
   -d '{"required":true}'

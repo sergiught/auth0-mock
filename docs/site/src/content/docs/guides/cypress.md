@@ -71,7 +71,7 @@ it('fills the login form', () => {
 });
 ```
 
-Cypress returns to your app after the form is submitted, and the SDK finishes the login. The email you type becomes the token's `sub`, and any password works. With `MGMT_STORE=true`, a stored user needs their real password. An email the store does not know still logs in. See [Stored data](/auth0-mock/guides/stored-data/#logins) for the details.
+Cypress returns to your app after the form is submitted, and the SDK finishes the login. The email you type becomes the token's `sub`, and any password works. With `MGMT_STORE=true`, a stored user needs their real password. An email the store does not know still logs in. See [Stored data](/auth0-mock/guides/stored-data/#logins) for the details. When MFA is on for the user, the page [asks for a second factor](/auth0-mock/guides/mfa/#mfa-on-the-login-page) after the password.
 
 ## Set permissions per test
 
