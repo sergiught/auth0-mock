@@ -41,6 +41,7 @@ export default defineConfig({
 							items: [
 								'guides/testcontainers-and-ci',
 								'guides/parallel-tests',
+								'guides/playwright',
 								'guides/cypress',
 								'guides/go-sdk',
 								'guides/postman',

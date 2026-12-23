@@ -111,6 +111,7 @@ Full docs live at <https://sergiu.dev/auth0-mock/>.
 | [Login flows](https://sergiu.dev/auth0-mock/guides/login-flows/) | Test PKCE, login errors, the login page, silent login and organizations. |
 | [MFA challenges](https://sergiu.dev/auth0-mock/guides/mfa/) | Test MFA challenges: turn MFA on, answer it with the mfa grants, set it per user, and enroll and manage authenticators. |
 | [Device login, token exchange and other grants](https://sergiu.dev/auth0-mock/guides/other-grants/) | Test device login, token exchange, the password-realm grant and strict token handling. |
+| [Playwright](https://sergiu.dev/auth0-mock/guides/playwright/) | Test Auth0 login in Playwright: real redirects, the login page, per-test permissions and parallel tests. |
 | [Cypress](https://sergiu.dev/auth0-mock/guides/cypress/) | Test Auth0 login in Cypress: real redirects, the login page, per-test permissions. |
 | [Testcontainers and CI](https://sergiu.dev/auth0-mock/guides/testcontainers-and-ci/) | Start auth0-mock from your tests with Testcontainers in Go, Node.js, Python or Java, or as a GitHub Actions service container. |
 | [Parallel tests](https://sergiu.dev/auth0-mock/guides/parallel-tests/) | Share one running mock between many tests, each with its own private state, using namespaces. |
