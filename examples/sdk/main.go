@@ -224,7 +224,7 @@ func phase5MFA(ctx context.Context, c *auth0mock.Client) error {
 	if err := c.MFA.Set(ctx, true); err != nil {
 		return fmt.Errorf("require mfa: %w", err)
 	}
-	ok("MFA now required for password / password-realm grants")
+	ok("MFA now required for password / password-realm grants and the login page")
 	return nil
 }
 

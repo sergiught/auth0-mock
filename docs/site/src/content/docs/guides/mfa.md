@@ -205,7 +205,7 @@ A phone number can have spaces, dashes, dots and brackets, which are removed. Wh
 
 Nothing is saved until you confirm the code, or continue on the push page. Then the method is saved as active, with a recovery code if the user had none. Push saves a push and an `otp` authenticator together. `GET /admin0/mfa/users/{user}` and `GET /mfa/authenticators` show what was saved, and the next login asks for it.
 
-There is no setup page for email. To go through setup again, send the empty list again.
+There is no setup page for email. To go through setup again, send the empty list again, then log in from a browser with no session or with `prompt=login`.
 
 ### Playwright
 

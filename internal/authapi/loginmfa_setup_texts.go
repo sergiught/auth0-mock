@@ -33,7 +33,7 @@ const (
 	errPhoneDigits = "Phone number can only include digits."
 	errPhoneWrong  = "Seems that your phone number is not valid. Please check and retry."
 
-	hintPhone     = "This is a mock: nothing is sent, so any number works."
+	hintPhone     = "This is a mock: nothing is sent, so any number of 6 to 15 digits works."
 	hintSetupPush = "This is a mock: the login goes on without a device."
 )
 
