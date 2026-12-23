@@ -169,8 +169,10 @@ func TestActivateMFA_StoredUserChanged(t *testing.T) {
 				form.Set("organization", org)
 			}
 			dc, uc := startDevice(t, f.r, form)
-			id, page := activateMFA(t, activatePost(f.r, activateStep(t, f.r, uc), "alice@example.com", "Sup3r-secret!"))
+			step := activateStep(t, f.r, uc)
 			before := f.loginCount(t)
+			id, page := activateMFA(t, activatePost(f.r, step, "alice@example.com", "Sup3r-secret!"))
+			assert.Equal(t, before, f.loginCount(t), "the password alone is not a login")
 			change.apply(t, f)
 
 			requireActivateError(t, mfaPost(f.r, page, id, otpForm(mfa.AcceptedOTP)), change.want)
@@ -178,6 +180,24 @@ func TestActivateMFA_StoredUserChanged(t *testing.T) {
 			assert.Contains(t, pollDevice(f.r, dc, "app").Body.String(), "authorization_pending")
 		})
 	}
+}
+
+func TestActivateMFA_StoredUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.mfa.SetRequired(true)
+	dc, uc := startDevice(t, f.r, url.Values{"client_id": {"app"}})
+	step := activateStep(t, f.r, uc)
+	before := f.loginCount(t)
+	id, page := activateMFA(t, activatePost(f.r, step, "alice@example.com", "Sup3r-secret!"))
+
+	confirm, _ := requireConfirm(t, f.r, mfaPost(f.r, page, id, otpForm(mfa.AcceptedOTP)), uc)
+	w := postActivate(f.r, nil, url.Values{"state": {stateOf(t, confirm)}, "action": {"confirm"}})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = pollDevice(f.r, dc, "app")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "auth0|alice", jwtSub(t, decodeToken(t, w).IDToken))
+	assert.Equal(t, before+1, f.loginCount(t))
 }
 
 func TestActivateMFA_NoActiveMethod(t *testing.T) {

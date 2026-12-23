@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -405,6 +406,73 @@ func TestNamespaces_LoginPageIsolated(t *testing.T) {
 
 	rec = post("/" + start())
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNamespaces_LoginPageMFA(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })
+	const q = "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code"
+	const password = "username=jane%40example.com&password=pw&action=default"
+	const code = "code=" + mfa.AcceptedOTP + "&action=default"
+	rec := nsDo(t, h, http.MethodPut, "/admin0/mfa-required", "t1", `{"required":true}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	send := func(method, path, form string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", form, "Content-Type", "application/x-www-form-urlencoded")
+	}
+	// Resolves the relative Location of rec as a browser on page does.
+	follow := func(page string, rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+		base, err := url.Parse(page)
+		require.NoError(t, err)
+		loc, err := url.Parse(rec.Header().Get("Location"))
+		require.NoError(t, err)
+		next := base.ResolveReference(loc).String()
+		require.True(t, strings.HasPrefix(next, "/ns/t1/"), next)
+		return next
+	}
+	formState := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		m := regexp.MustCompile(`name="state" value="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+		require.NotNil(t, m, rec.Body.String())
+		return m[1]
+	}
+
+	start := "/ns/t1" + q
+	login := follow(start, send(http.MethodGet, start, ""))
+	challenge := follow(login, send(http.MethodPost, login, password))
+	require.True(t, strings.HasPrefix(challenge, "/ns/t1/u/mfa-otp-challenge?state="), challenge)
+	require.Equal(t, http.StatusOK, send(http.MethodGet, challenge, "").Code)
+	// The login belongs to t1 alone.
+	rec = send(http.MethodPost, strings.TrimPrefix(challenge, "/ns/t1"), code)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	rec = send(http.MethodPost, challenge, code)
+	require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+	assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "https://app/cb?code="), rec.Header().Get("Location"))
+
+	rec = send(http.MethodPost, "/ns/t1/oauth/device/code", "client_id=app")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var device struct {
+		UserCode string `json:"user_code"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &device))
+	const activate = "/ns/t1/activate"
+	step := formState(send(http.MethodPost, activate, "code="+url.QueryEscape(device.UserCode)+"&action=default"))
+	challenge = follow(activate, send(http.MethodPost, activate, "state="+url.QueryEscape(step)+"&"+password))
+	require.True(t, strings.HasPrefix(challenge, "/ns/t1/u/mfa-otp-challenge?state="), challenge)
+	back := follow(challenge, send(http.MethodPost, challenge, code))
+	require.True(t, strings.HasPrefix(back, activate+"?state="), back)
+	rec = send(http.MethodGet, back, "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Device Confirmation")
+
+	// MFA is on in t1 only.
+	login = send(http.MethodGet, "/ns/t2"+q, "").Header().Get("Location")
+	rec = send(http.MethodPost, "/ns/t2/"+login, password)
+	require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+	assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "https://app/cb?code="), rec.Header().Get("Location"))
 }
 
 func TestNamespaces_LoginPageIssuerMatchesAutoApprove(t *testing.T) {
