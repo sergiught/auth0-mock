@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
 
 const (
@@ -70,8 +71,9 @@ const (
 	errPasswordRequired = "Password is required"
 )
 
-// post finishes the login: any non-empty credentials are accepted unless a
-// failure rule matches the typed username.
+// post checks the password: any non-empty credentials are accepted unless a
+// failure rule matches the typed username. It then finishes the login, or asks
+// for an MFA code first.
 func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	a := h.Authorize
 	if err := r.ParseForm(); err != nil {
@@ -123,17 +125,36 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 			subject, stored = u.UserID, &u
 		}
 	}
+	u := session.PendingUser{
+		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
+	}
+	if a.mfaNeeded(u) {
+		h.askForCode(w, id, client, u)
+		return
+	}
 	q, ok = a.Sessions.TakePending(id, a.now())
 	if !ok {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	// The redirect was vetted at /authorize, so a failure here is not expected.
-	u, mode, rt, _, ok := a.target(w, q)
-	if !ok {
+	a.finishLogin(w, r, q, u)
+}
+
+// askForCode keeps the login id pending and sends u, who passed the password,
+// to the MFA page of their first method.
+func (h *LoginPageHandler) askForCode(w http.ResponseWriter, id, client string, u session.PendingUser) {
+	a := h.Authorize
+	methods := a.userMethods(u)
+	if len(methods) == 0 {
+		renderLoginPage(w, http.StatusBadRequest, client, u.Login, errNoMFAMethod)
 		return
 	}
-	a.finish(w, r, fromLoginPage(u), mode, q, rt, q.Get("state"), subject, stored != nil, a.now(), a.Token.loginGen(subject, stored), false)
+	if !a.Sessions.SetPendingUser(id, u, a.now()) {
+		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		return
+	}
+	redirectTo(w, methods[0].page, id)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from

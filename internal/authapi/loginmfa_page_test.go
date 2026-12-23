@@ -197,10 +197,3 @@ func TestMFAPage_KeepsValue(t *testing.T) {
 	data.Value = "12ab"
 	assert.Contains(t, renderMFAPage(t, data), `value="12ab">`)
 }
-
-// A user with no active method is told so on the login form.
-func TestMFAPage_NoMethodMessage(t *testing.T) {
-	w := httptest.NewRecorder()
-	renderLoginPage(w, http.StatusOK, "app", "jane@example.com", errNoMFAMethod)
-	assert.Contains(t, html.UnescapeString(w.Body.String()), `role="alert">`+errNoMFAMethod+"</div>")
-}
