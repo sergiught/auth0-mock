@@ -450,3 +450,54 @@ func TestPendingMFA_CommitDeviceStep(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingMFA_FinishEndsStepUpSession(t *testing.T) {
+	now := time.Unix(1000, 0)
+	finish := func(t *testing.T, s *Store, id string) {
+		t.Helper()
+		_, ok := s.FinishPending(id, 1, now)
+		require.True(t, ok)
+	}
+	commit := func(lastPage string, saveErr error) func(*testing.T, *Store, string) {
+		return func(t *testing.T, s *Store, id string) {
+			t.Helper()
+			_, err := s.CommitPending(id, pendingState(t, s, id, now), now, func() (string, error) {
+				return lastPage, saveErr
+			})
+			require.ErrorIs(t, err, saveErr)
+		}
+	}
+	for name, tc := range map[string]struct {
+		end    func(*testing.T, *Store, string)
+		stepUp bool
+		ends   bool
+	}{
+		"finish":                  {end: finish, stepUp: true, ends: true},
+		"commit":                  {end: commit("", nil), stepUp: true, ends: true},
+		"commit with a last page": {end: commit("x", nil), stepUp: true},
+		"commit not saved":        {end: commit("", assert.AnError), stepUp: true},
+		"finish, no step-up":      {end: finish},
+		"commit, no step-up":      {end: commit("", nil)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			sid := s.StartLogin("u1", now, 3)
+			u := mfaUser("u1")
+			if tc.stepUp {
+				u.Session = sid
+			}
+			start := func() string {
+				id := s.StartPending(url.Values{}, now.Add(time.Minute))
+				require.True(t, s.SetPendingUser(id, u, now))
+				return id
+			}
+			id, other := start(), start()
+
+			tc.end(t, s, id)
+
+			_, live := s.Login(sid)
+			assert.Equal(t, !tc.ends, live)
+			assert.Equal(t, tc.ends, pendingState(t, s, other, now).User == nil)
+		})
+	}
+}

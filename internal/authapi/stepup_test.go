@@ -756,3 +756,57 @@ func TestStepUp_SettingsOfTheTypedName(t *testing.T) {
 		stepUpTwice(t, f, loginCookieOf(t, w), pageVoice)
 	})
 }
+
+// Of two step-ups of one session submitted at once, only one finishes.
+func TestStepUp_TwoAtOnce(t *testing.T) {
+	// The second is submitted when the first reads the clock for the nth time.
+	for n := 1; ; n++ {
+		// The code store reads the clock under its lock, where no second request
+		// can be served, so it has a clock of its own.
+		clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+		ks, err := jwks.NewKeySet(jwks.Config{
+			Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
+		})
+		require.NoError(t, err)
+		r := chi.NewRouter()
+		Mount(Deps{
+			Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
+			Log: zerolog.Nop(), PKCE: pkce.NewStore(), LoginPage: true,
+		})
+		cookie := passwordSession(t, r)
+		// An ID token is minted after the finish, which reads the clock there.
+		q := stepUpQuery()
+		q.Set("response_type", "code id_token")
+		q.Set("nonce", "n1")
+		page, first := stepUpPage(t, loginPageAuthorize(r, cookie, q))
+		_, second := stepUpPage(t, loginPageAuthorize(r, cookie, q))
+
+		var other *httptest.ResponseRecorder
+		reads := 0
+		var hook func()
+		hook = func() {
+			if reads++; reads == n {
+				clk.onRead = nil
+				other = mfaPostAs(r, cookie, page, second)
+				clk.onRead = hook
+			}
+		}
+		clk.onRead = hook
+		w := mfaPostAs(r, cookie, page, first)
+		clk.onRead = nil
+		if reads < n {
+			require.Greater(t, n, 1)
+			return
+		}
+
+		loser, id := other, second
+		if !strings.Contains(w.Header().Get("Location"), "code=") {
+			w, loser, id = other, w, first
+		}
+		assert.Contains(t, w.Header().Get("Location"), "code=")
+		requireBackAtPassword(t, loser, id)
+		if t.Failed() {
+			t.Fatalf("submitted at clock reading %d", n)
+		}
+	}
+}

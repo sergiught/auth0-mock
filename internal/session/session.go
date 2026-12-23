@@ -385,6 +385,11 @@ func (s *Store) Login(id string) (Login, bool) {
 func (s *Store) EndLogin(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endLoginLocked(id)
+}
+
+// endLoginLocked is EndLogin for a caller that holds s.mu.
+func (s *Store) endLoginLocked(id string) {
 	if _, ok := s.logins[id]; !ok {
 		return
 	}

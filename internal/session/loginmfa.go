@@ -102,8 +102,8 @@ func (s *Store) SetPendingProgress(id string, attempt uint64, pr PendingProgress
 }
 
 // FinishPending is PendingState that also deletes the entry, so a login is
-// finished only once. It reports false, keeping the entry, when attempt is not
-// the current one.
+// finished only once. A step-up also ends the login session it started from. It
+// reports false, keeping the entry, when attempt is not the current one.
 func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (PendingState, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -113,16 +113,18 @@ func (s *Store) FinishPending(id string, attempt uint64, now time.Time) (Pending
 	}
 	p.pass(now)
 	s.removePendingLocked(id)
+	s.endLoginLocked(p.stepUpSession())
 	return p.state(), true
 }
 
 // CommitPending runs save for the pending login id, which the caller read as st,
 // while nothing else can change or end that login. It then records the page save
 // returned as the only one left or, without one, deletes the entry as
-// FinishPending does, and returns the login as it is after that. When save fails
-// the entry stays as it was and its error is returned. Save does not run when
-// the login is on another attempt than st (ErrNoPending), its device step is
-// gone (ErrNoDeviceStep) or its progress is not that of st (ErrProgressChanged).
+// FinishPending does, ending the session of a step-up, and returns the login as
+// it is after that. When save fails the entry stays as it was and its error is
+// returned. Save does not run when the login is on another attempt than st
+// (ErrNoPending), its device step is gone (ErrNoDeviceStep) or its progress is
+// not that of st (ErrProgressChanged).
 // The store is locked during save, which must not use it.
 func (s *Store) CommitPending(id string, st PendingState, now time.Time, save func() (lastPage string, err error)) (PendingState, error) {
 	s.mu.Lock()
@@ -147,10 +149,19 @@ func (s *Store) CommitPending(id string, st PendingState, now time.Time, save fu
 	p.pass(now)
 	if lastPage == "" {
 		s.removePendingLocked(id)
+		s.endLoginLocked(p.stepUpSession())
 	} else {
 		s.pending[id] = p
 	}
 	return p.state(), nil
+}
+
+// stepUpSession is the id of the login session p is a step-up of, or "".
+func (p pendingLogin) stepUpSession() string {
+	if p.user == nil {
+		return ""
+	}
+	return p.user.Session
 }
 
 // pass records that MFA was passed at now, unless it already was.
