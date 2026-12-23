@@ -19,6 +19,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-otp-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I get "/u/mfa-otp-challenge?state={{tx}}" using saved values
     Then I receive a 200 response
@@ -59,6 +60,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-otp-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I post to "/u/mfa-otp-challenge?state={{tx}}" with form body using saved values:
       """
@@ -104,6 +106,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-otp-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I get "/u/mfa-otp-challenge?state={{tx}}" using saved values
     Then I receive a 200 response
@@ -114,6 +117,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-login-options?state="
+    And I save the login state from the redirect as "tx"
     When I get "/u/mfa-login-options?state={{tx}}" using saved values
     Then I receive a 200 response
     And the response body contains "SMS"
@@ -123,6 +127,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-sms-challenge?state="
+    And I save the login state from the redirect as "tx"
     When I post to "/u/mfa-sms-challenge?state={{tx}}" with form body using saved values:
       """
       code=123456
@@ -159,6 +164,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-otp-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I post to "/u/mfa-otp-challenge?state={{tx}}" with form body using saved values:
       """
@@ -166,12 +172,14 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-login-options?state="
+    And I save the login state from the redirect as "tx"
     When I post to "/u/mfa-login-options?state={{tx}}" with form body using saved values:
       """
       action=push-notification
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-push-challenge-push?state="
+    And I save the login state from the redirect as "tx"
     When I get "/u/mfa-push-challenge-push?state={{tx}}" using saved values
     Then I receive a 200 response
     And the response body contains "Manually Enter Code"
@@ -210,6 +218,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-otp-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I post to "/u/mfa-otp-challenge?state={{tx}}" with form body using saved values:
       """
@@ -217,12 +226,14 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-login-options?state="
+    And I save the login state from the redirect as "tx"
     When I post to "/u/mfa-login-options?state={{tx}}" with form body using saved values:
       """
       action=recovery-code
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-recovery-code-challenge?state="
+    And I save the login state from the redirect as "tx"
     When I post to "/u/mfa-recovery-code-challenge?state={{tx}}" with form body using saved values:
       """
       code=ABCDEFGHIJKLMNOP
@@ -230,6 +241,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-recovery-code-challenge-new-code?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I get "/u/mfa-recovery-code-challenge-new-code?state={{tx}}" using saved values
     Then I receive a 200 response
@@ -270,6 +282,7 @@ Feature: MFA on the login page
       """
     Then I receive a 302 response
     And the response Location header contains "mfa-sms-challenge?state="
+    And I save the login state from the redirect as "tx"
     And the response header "Set-Cookie" does not exist
     When I get "/u/mfa-sms-challenge?state={{tx}}" using saved values
     Then I receive a 200 response
