@@ -218,13 +218,13 @@ func phase4Permissions(ctx context.Context, c *auth0mock.Client) error {
 func phase5MFA(ctx context.Context, c *auth0mock.Client) error {
 	section(5, "Toggle MFA enforcement")
 	wire("PUT", "/admin0/mfa-required")
-	explain("Forces the password and password-realm grants to demand an",
-		"MFA step-up before issuing a token. Process-global toggle; flip",
-		"it back to false to disable.")
+	explain("Forces the password and password-realm grants, and the login",
+		"page, to demand an MFA step-up before issuing a token.",
+		"Process-global toggle; flip it back to false to disable.")
 	if err := c.MFA.Set(ctx, true); err != nil {
 		return fmt.Errorf("require mfa: %w", err)
 	}
-	ok("MFA now required for password / password-realm grants")
+	ok("MFA now required for password / password-realm grants and the login page")
 	return nil
 }
 

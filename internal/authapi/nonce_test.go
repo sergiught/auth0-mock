@@ -29,11 +29,15 @@ const nonceTestVerifier = "the-quick-brown-fox-jumps-over-the-lazy-dog-43"
 // store so a test can make /authorize and /oauth/token happen at distinct
 // instants.
 type steppedClock struct {
-	mu  sync.Mutex
-	now time.Time
+	mu     sync.Mutex
+	now    time.Time
+	onRead func() // Called at every reading, when set.
 }
 
 func (c *steppedClock) Now() time.Time {
+	if c.onRead != nil {
+		c.onRead()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now

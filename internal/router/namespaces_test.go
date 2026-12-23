@@ -475,6 +475,41 @@ func TestNamespaces_LoginPageMFA(t *testing.T) {
 	assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "https://app/cb?code="), rec.Header().Get("Location"))
 }
 
+func TestNamespaces_LoginPageMFASetup(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })
+	const q = "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code"
+	const password = "username=jane%40example.com&password=pw&action=default"
+	const user = "/admin0/mfa/users/jane@example.com"
+	for _, ns := range []string{"t1", "t2"} {
+		rec := nsDo(t, h, http.MethodPut, user, ns, `{"required":true,"authenticators":[]}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+	post := func(ns, path, form string) string {
+		t.Helper()
+		rec := nsDo(t, h, http.MethodPost, path, ns, form, "Content-Type", "application/x-www-form-urlencoded")
+		require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+		return rec.Header().Get("Location")
+	}
+	// The page the password leads to in ns, as a path inside it.
+	login := func(ns string) string {
+		t.Helper()
+		loc := nsDo(t, h, http.MethodGet, q, ns, "").Header().Get("Location")
+		return "/u/" + post(ns, "/"+loc, password)
+	}
+
+	page := login("t1")
+	require.True(t, strings.HasPrefix(page, "/u/mfa-begin-enroll-options?state="), page)
+	page = "/u/" + post("t1", page, "action=otp")
+	page = "/u/" + post("t1", page, "code="+mfa.AcceptedOTP+"&action=default")
+	require.True(t, strings.HasPrefix(page, "/u/mfa-recovery-code-enrollment?state="), page)
+
+	assert.Contains(t, nsDo(t, h, http.MethodGet, user, "t1", "").Body.String(), `"type":"otp"`)
+	assert.NotContains(t, nsDo(t, h, http.MethodGet, user, "t2", "").Body.String(), `"type":"otp"`)
+	assert.True(t, strings.HasPrefix(login("t1"), "/u/mfa-otp-challenge?state="))
+	assert.True(t, strings.HasPrefix(login("t2"), "/u/mfa-begin-enroll-options?state="))
+}
+
 func TestNamespaces_LoginPageIssuerMatchesAutoApprove(t *testing.T) {
 	t.Parallel()
 	const q = "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code&scope=openid"

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"net/url"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,25 @@ func TestPendingMFA_UserAndProgress(t *testing.T) {
 	assert.Equal(t, "c", q.Get("client_id"))
 }
 
+// A choice made while another request finished the setup must not replace the
+// only page left.
+func TestPendingMFA_LastPageStays(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "sms"}, now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+
+	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "otp"}, now))
+	assert.Equal(t, PendingProgress{LastPage: "x"}, pendingState(t, s, id, now).Progress)
+	assert.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "y"}, now))
+
+	// A new password starts over.
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	assert.True(t, s.SetPendingProgress(id, 2, PendingProgress{Method: "otp"}, now))
+}
+
 func TestPendingMFA_OldAttemptCannotFinish(t *testing.T) {
 	s := NewStore()
 	now := time.Unix(1000, 0)
@@ -92,6 +112,63 @@ func TestPendingMFA_FinishOnce(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, int32(1), won.Load())
+}
+
+func TestPendingMFA_Commit(t *testing.T) {
+	now := time.Unix(1000, 0)
+	failed := errors.New("not saved")
+	sms := PendingProgress{Method: "sms", Phone: "1"}
+	for name, tc := range map[string]struct {
+		attempt  uint64
+		progress PendingProgress // As the caller read it.
+		at       time.Time
+		lastPage string
+		saveErr  error
+
+		saved, kept bool
+		wantErr     error
+	}{
+		"last page":      {attempt: 2, progress: sms, at: now, lastPage: "x", saved: true, kept: true},
+		"finished":       {attempt: 2, progress: sms, at: now, saved: true},
+		"save failed":    {attempt: 2, progress: sms, at: now, saveErr: failed, saved: true, kept: true, wantErr: failed},
+		"old attempt":    {attempt: 1, progress: sms, at: now, kept: true, wantErr: ErrNoPending},
+		"expired":        {attempt: 2, progress: sms, at: now.Add(time.Minute), kept: true, wantErr: ErrNoPending},
+		"another method": {attempt: 2, progress: PendingProgress{Method: "otp"}, at: now, kept: true, wantErr: ErrProgressChanged},
+		"another phone":  {attempt: 2, progress: PendingProgress{Method: "sms", Phone: "2"}, at: now, kept: true, wantErr: ErrProgressChanged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			id := s.StartPending(url.Values{"client_id": {"c"}}, now.Add(time.Minute))
+			require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+			require.True(t, s.SetPendingUser(id, mfaUser("u2"), now))
+			require.True(t, s.SetPendingProgress(id, 2, sms, now))
+			before := pendingState(t, s, id, now)
+
+			saved := false
+			seen := PendingState{Attempt: tc.attempt, Progress: tc.progress}
+			done, err := s.CommitPending(id, seen, tc.at, func() (string, error) {
+				saved = true
+				// Nothing else can change or end the login meanwhile.
+				assert.False(t, s.mu.TryLock())
+				return tc.lastPage, tc.saveErr
+			})
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.saved, saved)
+
+			want := before
+			if tc.wantErr == nil {
+				want.Progress = PendingProgress{LastPage: tc.lastPage}
+				assert.Equal(t, want, done)
+			} else {
+				assert.Empty(t, done)
+			}
+			st, ok := s.PendingState(id, now)
+			require.Equal(t, tc.kept, ok)
+			if tc.kept {
+				assert.Equal(t, want, st)
+			}
+		})
+	}
 }
 
 func TestPendingMFA_DeviceLogin(t *testing.T) {
@@ -191,4 +268,46 @@ func TestPendingMFA_BoundedWithDeviceLogins(t *testing.T) {
 	s.StartDeviceLogin("step", mfaUser("u1"), exp)
 	_, ok = s.Pending(first, now)
 	assert.False(t, ok)
+}
+
+func TestPendingMFA_CommitDeviceStep(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for name, end := range map[string]func(t *testing.T, s *Store, deviceCode, step string){
+		"live": nil,
+		"used up": func(t *testing.T, s *Store, _, step string) {
+			t.Helper()
+			_, ok := s.TakeDeviceStep(step, now)
+			require.True(t, ok)
+		},
+		"replaced": func(t *testing.T, s *Store, deviceCode, _ string) {
+			t.Helper()
+			_, ok := s.SetDeviceStep(deviceCode, "", time.Time{}, 0, now)
+			require.True(t, ok)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewStore()
+			dev := s.StartDevice(Device{ClientID: "app", Expires: now.Add(time.Minute)})
+			step, ok := s.SetDeviceStep(dev.DeviceCode, "", time.Time{}, 0, now)
+			require.True(t, ok)
+			id := s.StartDeviceLogin(step, mfaUser("u1"), now.Add(time.Minute))
+			if end != nil {
+				end(t, s, dev.DeviceCode, step)
+			}
+
+			saved := false
+			_, err := s.CommitPending(id, PendingState{Attempt: 1}, now, func() (string, error) {
+				saved = true
+				return "", nil
+			})
+			_, kept := s.PendingState(id, now)
+			if end == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrNoDeviceStep)
+			}
+			assert.Equal(t, end == nil, saved)
+			assert.Equal(t, end != nil, kept)
+		})
+	}
 }

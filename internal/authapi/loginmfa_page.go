@@ -94,11 +94,18 @@ func challengePage(m mfaMethod, methods []mfaMethod) mfaPageData {
 	return data
 }
 
-// newCodePage shows the recovery code to save.
-func newCodePage() mfaPageData {
+// newCodePage shows the new recovery code after one was used.
+func newCodePage() mfaPageData { return saveCodePage(actionDefault) }
+
+// setupRecoveryPage shows the recovery code that came with a setup. Its button
+// has the value it has at Auth0.
+func setupRecoveryPage() mfaPageData { return saveCodePage(actionContinue) }
+
+// saveCodePage shows the recovery code to save; action is its button's value.
+func saveCodePage(action string) mfaPageData {
 	return mfaPageData{
 		Title: titleSaveCode, Text: textSaveCode, Shown: mfa.AcceptedRecoveryCode, Check: labelSaveCode,
-		Buttons: []mfaButton{{Action: actionDefault, Label: buttonContinue}}, Hint: hintNewCode,
+		Buttons: []mfaButton{{Action: action, Label: buttonContinue}}, Hint: hintNewCode,
 	}
 }
 

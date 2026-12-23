@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -16,10 +17,13 @@ type LoginMFAHandler struct {
 	Authorize *AuthorizeHandler
 	// Activate finishes the logins that /activate started.
 	Activate *ActivateHandler
+	// Held for writing while a setup is saved, and for reading while a page
+	// looks at the login and the methods, so it never sees half a save.
+	enrolling sync.RWMutex
 }
 
 // loginMFAPages is the MFA pages that are mounted.
-var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker}
+var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker, pageSetup, pageSetupOTP, pageSetupSMS, pageSetupSMSVerify, pageSetupVoice, pageSetupVoiceVerify, pageSetupPush, pageSetupRecovery}
 
 // loginPageName is the login page as another page under /u/ links to it.
 const loginPageName = "login"
@@ -33,29 +37,25 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 				return
 			}
 		}
-		a := h.Authorize
 		id := r.URL.Query().Get("state")
-		st, ok := a.Sessions.PendingState(id, a.now())
+		st, methods, ok := h.pending(id)
 		if !ok {
 			renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 			return
 		}
-		var methods []mfaMethod
-		if st.User != nil {
-			methods = a.userMethods(*st.User)
-		}
-		switch target := pageFor(st, methods, name); target {
-		case name:
-		case "":
-			renderLoginError(w, http.StatusBadRequest, errNoMFAMethod)
-			return
-		default:
+		if target := pageFor(st, methods, name); target != name {
 			redirectTo(w, target, id)
 			return
 		}
 		switch name {
 		case pageNewCode:
-			h.newCode(w, r, id, st)
+			h.savedCode(w, r, id, st, newCodePage())
+		case pageSetupRecovery:
+			h.savedCode(w, r, id, st, setupRecoveryPage())
+		case pageSetup:
+			h.setupStart(w, r, id, st)
+		case pageSetupOTP, pageSetupSMS, pageSetupSMSVerify, pageSetupVoice, pageSetupVoiceVerify, pageSetupPush:
+			h.setupKind(w, r, id, st, name)
 		case pagePicker:
 			picker(w, r, id, methods)
 		default:
@@ -63,6 +63,19 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 			h.challenge(w, r, id, st, m, methods)
 		}
 	}
+}
+
+// pending is the pending login id with the methods of its user, both as they
+// are between two saves of a setup.
+func (h *LoginMFAHandler) pending(id string) (st session.PendingState, methods []mfaMethod, ok bool) {
+	h.enrolling.RLock()
+	defer h.enrolling.RUnlock()
+	a := h.Authorize
+	st, ok = a.Sessions.PendingState(id, a.now())
+	if ok && st.User != nil {
+		methods = a.userMethods(*st.User)
+	}
+	return st, methods, ok
 }
 
 // challenge serves the page that asks for the factor m.
@@ -118,9 +131,8 @@ func (h *LoginMFAHandler) submitCode(w http.ResponseWriter, r *http.Request, id 
 	redirectTo(w, pageNewCode, id)
 }
 
-// newCode serves the page that shows the recovery code to save.
-func (h *LoginMFAHandler) newCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
-	data := newCodePage()
+// savedCode serves a page that shows the recovery code to save.
+func (h *LoginMFAHandler) savedCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, data mfaPageData) {
 	if r.Method != http.MethodPost {
 		writeMFAPage(w, http.StatusOK, data)
 		return
@@ -155,23 +167,31 @@ func (h *LoginMFAHandler) finish(w http.ResponseWriter, r *http.Request, id stri
 	a := h.Authorize
 	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
 	if !ok {
-		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		invalidLogin(w, r)
 		return
 	}
-	if st.DeviceStep == "" {
-		a.finishLogin(w, r, st.Query, *st.User)
-		return
-	}
-	_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User)
-	if refusal != "" {
-		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
-		return
-	}
-	redirectTo(w, "../activate", next)
+	h.logIn(st)(w, r)
 }
 
-// pageFor is the page a pending login belongs on when page was asked for, or
-// "" when its user has no method to be asked for. Whether MFA is still needed
+// logIn returns what logs in the user of st, a pending login that was used up.
+func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
+	a := h.Authorize
+	return func(w http.ResponseWriter, r *http.Request) {
+		if st.DeviceStep == "" {
+			a.finishLogin(w, r, st.Query, *st.User)
+			return
+		}
+		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User)
+		if refusal != "" {
+			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
+			return
+		}
+		redirectTo(w, "../activate", next)
+	}
+}
+
+// pageFor is the page a pending login belongs on when page was asked for. A
+// user with no method to be asked for sets one up. Whether MFA is still needed
 // is not looked at: once a code was asked for, it stays asked for.
 func pageFor(st session.PendingState, methods []mfaMethod, page string) string {
 	switch {
@@ -180,7 +200,7 @@ func pageFor(st session.PendingState, methods []mfaMethod, page string) string {
 	case st.Progress.LastPage != "":
 		return st.Progress.LastPage
 	case len(methods) == 0:
-		return ""
+		return setupPageFor(st.Progress, page)
 	case page == pagePicker && len(methods) > 1:
 		return page
 	case slices.ContainsFunc(methods, func(m mfaMethod) bool { return m.page == page }):
@@ -215,6 +235,12 @@ func redirectTo(w http.ResponseWriter, location, id string) {
 	// Set by hand: http.Redirect would make the relative Location absolute.
 	w.Header().Set("Location", location+"?state="+url.QueryEscape(id))
 	w.WriteHeader(http.StatusFound)
+}
+
+// firstPage is the MFA page u is sent to after the password.
+func (h *AuthorizeHandler) firstPage(u session.PendingUser) string {
+	// Asking for the setup page leads to the first method of a user who has one.
+	return pageFor(session.PendingState{User: &u}, h.userMethods(u), pageSetup)
 }
 
 // mfaContext is what the MFA store knows a pending user by.

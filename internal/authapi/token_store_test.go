@@ -46,6 +46,7 @@ type storeFixture struct {
 	keys     *jwks.KeySet
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
+	onRead   func() // Called whenever the Auth API reads the clock, when set.
 }
 
 var (
@@ -83,9 +84,16 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	t.Helper()
 	openapi, v := sharedSpec(t)
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
+	now := func() time.Time {
+		if f.onRead != nil {
+			f.onRead()
+		}
+		return time.Now()
+	}
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: now})
 	require.NoError(t, err)
-	f := &storeFixture{keys: ks, store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
+	f.keys = ks
 	f.r = chi.NewRouter()
 	if dump != nil {
 		f.r.Use(middleware.DebugDump(log, dump))

@@ -200,26 +200,6 @@ func TestActivateMFA_StoredUser(t *testing.T) {
 	assert.Equal(t, before+1, f.loginCount(t))
 }
 
-func TestActivateMFA_NoActiveMethod(t *testing.T) {
-	r, factors, _, _ := newMFAPageRouter(t)
-	factors.SetRequired(true)
-	setMFAUser(t, factors, "jane@example.com", withAuthenticators())
-	_, uc := startDevice(t, r, url.Values{"client_id": {"app"}})
-	step := activateStep(t, r, uc)
-
-	w := activatePost(r, step, "jane@example.com", "pw")
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Contains(t, pageText(w), `role="alert">`+errNoMFAMethod+"</div>")
-	assert.Contains(t, w.Body.String(), `value="jane@example.com"`)
-	assert.Contains(t, w.Body.String(), `id="password"`)
-	assert.Equal(t, step, stateOf(t, w))
-	assert.Empty(t, w.Header().Get("Set-Cookie"))
-
-	setMFAUser(t, factors, "jane@example.com", withAuthenticators(otpAuth))
-	id, page := activateMFA(t, activatePost(r, step, "jane@example.com", "pw"))
-	requireConfirm(t, r, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), uc)
-}
-
 func TestActivateMFA_StateBelongsToOneFlow(t *testing.T) {
 	r, factors, _, _ := newMFAPageRouter(t)
 	factors.SetRequired(true)

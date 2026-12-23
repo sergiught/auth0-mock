@@ -23,8 +23,8 @@ type mfaRequiredBody struct {
 	Required bool `json:"required"`
 }
 
-// Get reports whether the password and password-realm grants
-// currently require an MFA step-up. Mirrors the Get/Set verb shape
+// Get reports whether the password and password-realm grants, and the
+// login page, currently require an MFA step-up. Mirrors the Get/Set verb shape
 // of ClaimsClient and PermissionsClient — the `Required` suffix the
 // previous IsRequired/SetRequired pair carried is redundant on this
 // receiver.

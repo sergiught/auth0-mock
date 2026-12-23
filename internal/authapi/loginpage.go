@@ -130,7 +130,7 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
 	if a.mfaNeeded(u) {
-		h.askForCode(w, id, client, u)
+		h.askForCode(w, id, u)
 		return
 	}
 	q, ok = a.Sessions.TakePending(id, a.now())
@@ -142,19 +142,14 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 }
 
 // askForCode keeps the login id pending and sends u, who passed the password,
-// to the MFA page of their first method.
-func (h *LoginPageHandler) askForCode(w http.ResponseWriter, id, client string, u session.PendingUser) {
+// to their first MFA page.
+func (h *LoginPageHandler) askForCode(w http.ResponseWriter, id string, u session.PendingUser) {
 	a := h.Authorize
-	methods := a.userMethods(u)
-	if len(methods) == 0 {
-		renderLoginPage(w, http.StatusBadRequest, client, u.Login, errNoMFAMethod)
-		return
-	}
 	if !a.Sessions.SetPendingUser(id, u, a.now()) {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	redirectTo(w, methods[0].page, id)
+	redirectTo(w, a.firstPage(u), id)
 }
 
 // fromLoginPage rewrites a path-relative redirect so it resolves from

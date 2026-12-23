@@ -275,42 +275,13 @@ func TestLoginMFA_WrongPage(t *testing.T) {
 }
 
 func TestLoginMFA_NoActiveMethod(t *testing.T) {
-	inactive := false
-	unconfirmed := smsAuth
-	unconfirmed.Active = &inactive
-	for name, cfg := range map[string]mfa.UserConfig{
-		"empty list":       withAuthenticators(),
-		"only unconfirmed": withAuthenticators(unconfirmed),
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, factors, sessions, clk := newMFAPageRouter(t)
-			factors.SetRequired(true)
-			setMFAUser(t, factors, "jane@example.com", cfg)
-			id := pageID(t, loginPageAuthorize(r, nil, nil))
-			w := postLogin(r, id, "jane@example.com", "pw")
-			assert.Equal(t, http.StatusBadRequest, w.Code)
-			assert.Contains(t, pageText(w), `role="alert">`+errNoMFAMethod+"</div>")
-			assert.Contains(t, w.Body.String(), `value="jane@example.com"`)
-			assert.Contains(t, w.Body.String(), `id="password"`)
-			assert.Empty(t, w.Header().Get("Set-Cookie"))
-			st, ok := sessions.PendingState(id, clk.Now())
-			require.True(t, ok)
-			assert.Nil(t, st.User)
-		})
-	}
-
-	t.Run("emptied after the password", func(t *testing.T) {
-		r, factors, _, _ := newMFAPageRouter(t)
-		factors.SetRequired(true)
-		id, page := passPassword(t, r, "jane@example.com")
-		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
-		for _, w := range []*httptest.ResponseRecorder{mfaGet(r, page, id), mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))} {
-			assert.Equal(t, http.StatusBadRequest, w.Code)
-			assert.Contains(t, pageText(w), `role="alert">`+errNoMFAMethod+"</div>")
-			assert.Empty(t, w.Header().Get("Set-Cookie"))
-			assert.Empty(t, w.Header().Get("Location"))
-		}
-	})
+	// A method that is taken away after the password leads to setup.
+	r, factors, _, _ := newMFAPageRouter(t)
+	factors.SetRequired(true)
+	id, page := passPassword(t, r, "jane@example.com")
+	setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+	assert.Equal(t, pageSetup, nextPage(t, mfaGet(r, page, id), id))
+	assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), id))
 }
 
 func TestLoginMFA_SettingsAreLive(t *testing.T) {
@@ -368,6 +339,37 @@ func TestLoginMFA_UsedState(t *testing.T) {
 		clk.Advance(time.Minute)
 		requireInvalid(t, r, id)
 	})
+}
+
+// The first clock reading of a submission looks the login up, and the second
+// one uses it up or records the next page.
+func TestLoginMFA_LoginEndsWhileSubmitting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		auth mfa.AuthenticatorConfig
+		code string
+	}{
+		"code":          {smsAuth, mfa.AcceptedOTP},
+		"recovery code": {recoveryAuth, mfa.AcceptedRecoveryCode},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, factors, sessions, clk := newMFAPageRouter(t)
+			factors.SetRequired(true)
+			setMFAUser(t, factors, "jane@example.com", withAuthenticators(tc.auth))
+			id, page := passPassword(t, r, "jane@example.com")
+
+			reads := 0
+			clk.onRead = func() {
+				if reads++; reads == 2 {
+					sessions.Clear()
+				}
+			}
+			w := mfaPost(r, page, id, otpForm(tc.code))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, pageText(w), errInvalidLogin)
+			assert.Empty(t, w.Header().Get("Set-Cookie"))
+			assert.Empty(t, w.Header().Get("Location"))
+		})
+	}
 }
 
 func TestLoginMFA_LoginAgainStartsOver(t *testing.T) {
