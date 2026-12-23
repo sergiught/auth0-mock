@@ -236,7 +236,6 @@ await page.getByRole('button', { name: 'Continue', exact: true }).click();
 - Without `acr_values`, `prompt=none` does not ask for MFA.
 - Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` for another user, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
 - Step-up by scope is not covered.
-- A device login has no `amr` claim.
 
 ## Step-up MFA
 
@@ -266,14 +265,14 @@ With `LOGIN_PAGE=true`:
 
 | Request | Result |
 |---|---|
-| With a live session | Straight to the MFA page, without the password. This happens on every request that has the value. |
+| With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
 | With no session, `prompt=login`, or a `login_hint` for another user | The login page, then the MFA page. |
 | `prompt=none` with a live session | `login_required`, description `Multifactor authentication required` |
 | `prompt=none` with no session | `login_required`, description `Login required` |
 
 MFA is asked for even when it is off, or when the user has `"required":false`. The pages and codes are those of [MFA on the login page](#mfa-on-the-login-page). A user with no MFA settings gets the one-time code page. A user who has MFA settings but no active method, such as an empty `authenticators` list, [sets one up](#set-up-mfa-on-the-login-page) first.
 
-With the login page off, the request is approved at once and counts as MFA passed. The exception is `prompt=none` with a live session, which gets the same error as above.
+With the login page off, a request that would log in is approved at once and counts as MFA passed. `prompt=none` gets `login_required`, as in the last two rows above.
 
 A passed step-up is a new login: `auth_time` is the moment MFA was passed.
 
