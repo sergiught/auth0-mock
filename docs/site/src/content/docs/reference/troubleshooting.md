@@ -193,7 +193,7 @@ A per-user setting beats the global switch, so also check `GET /admin0/mfa/users
 
 After the password, the browser is on a `/u/mfa-...` page and your test does not continue.
 
-MFA is on, either globally or for that user, and the login page asks for it. Releases before 0.236.0 let such a login straight through.
+MFA is on, either globally or for that user, and the login page asks for it. Releases before 0.236.0 let such a login straight through. An app that sends the multi-factor `acr_values` gets this page even with MFA off, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
 
 The code is `123456`. The recovery code page takes `ABCDEFGHIJKLMNOP` instead, and the push page has no code: click "I've responded on my device". See [MFA on the login page](/auth0-mock/guides/mfa/#mfa-on-the-login-page) for the other pages.
 
@@ -211,7 +211,7 @@ A seed file with `mfa_required: true` or an `mfa_users` entry turns MFA on again
 
 MFA is on for this user, and the user has MFA settings with no active authenticator. For example, the settings only have `"required":true`, or an enrollment with `/mfa/associate` was never confirmed.
 
-To set up a method, [go through the setup pages](/auth0-mock/guides/mfa/#set-up-mfa-on-the-login-page). To skip them, give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `{"required":false}` with `PUT /admin0/mfa/users/{user}`. See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
+To set up a method, [go through the setup pages](/auth0-mock/guides/mfa/#set-up-mfa-on-the-login-page). To skip them, give the user an active authenticator, or delete the settings with `DELETE /admin0/mfa/users/{user}` so that the user follows the global switch. To skip MFA for this user, send `{"required":false}` with `PUT /admin0/mfa/users/{user}`. That does not skip MFA for a request with the multi-factor `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). See [Per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa).
 
 ## A browser app gets a CORS error
 

@@ -115912,7 +115912,7 @@
     },
     "/authorize": {
       "get": {
-        "description": "With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`, or a different `login_hint`) stores its query and answers 302 to `u/login?state=\u003cid\u003e`. `prompt=none` and live sessions are unchanged, except that a live session that asks for MFA in `acr_values` answers 302 to `u/mfa-*`.",
+        "description": "With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`, or a different `login_hint`) stores its query and answers 302 to `u/login?state=\u003cid\u003e`. `prompt=none` and live sessions are unchanged, except when the request asks for MFA in `acr_values`: a live session then answers 302 to `u/mfa-*`, and with `prompt=none` the answer is `login_required`.",
         "parameters": [
           {
             "in": "query",
