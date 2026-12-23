@@ -542,35 +542,52 @@ func TestLoginMFASetup_LoginEndsWhileSaving(t *testing.T) {
 	}
 }
 
-// A user who picks another method while the code of the first is submitted keeps
-// that choice, and the first method is not saved.
+// A user who picks another method or phone number while the code of the first
+// is submitted keeps that choice, and nothing is saved.
 func TestLoginMFASetup_ChoiceChangesWhileSaving(t *testing.T) {
-	sms := session.PendingProgress{Method: "sms"}
-	for n := 1; ; n++ {
-		r, factors, sessions, clk := newMFAPageRouter(t)
-		factors.SetRequired(true)
-		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
-		id, _ := passPassword(t, r, "jane@example.com")
-		chooseSetup(t, r, id, "otp")
+	for name, tc := range map[string]struct {
+		from, to session.PendingProgress
+		page     string
+	}{
+		"another method": {
+			from: session.PendingProgress{Method: "otp"}, page: pageSetupOTP,
+			to: session.PendingProgress{Method: "sms"},
+		},
+		"another phone number": {
+			from: session.PendingProgress{Method: "sms", Phone: "+15550100123"}, page: pageSetupSMSVerify,
+			to: session.PendingProgress{Method: "sms", Phone: "+15550100456"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// At the first clock reading the submission has not read the login
+			// yet, so a change there comes before it.
+			for n := 2; ; n++ {
+				r, factors, sessions, clk := newMFAPageRouter(t)
+				factors.SetRequired(true)
+				setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+				id, _ := passPassword(t, r, "jane@example.com")
+				require.True(t, sessions.SetPendingProgress(id, 1, tc.from, clk.now))
 
-		reads := 0
-		clk.onRead = func() {
-			if reads++; reads == n {
-				require.True(t, sessions.SetPendingProgress(id, 1, sms, clk.now))
+				reads := 0
+				clk.onRead = func() {
+					if reads++; reads == n {
+						require.True(t, sessions.SetPendingProgress(id, 1, tc.to, clk.now))
+					}
+				}
+				w := mfaPost(r, tc.page, id, otpForm(mfa.AcceptedOTP))
+				clk.onRead = nil
+				if reads < n {
+					require.Greater(t, n, 2)
+					return
+				}
+
+				assert.Equal(t, pageSetup, nextPage(t, w, id), "changed at clock reading %d", n)
+				assert.Empty(t, authTypes(t, factors, "jane@example.com"), "changed at clock reading %d", n)
+				st, ok := sessions.PendingState(id, clk.now)
+				require.True(t, ok)
+				assert.Equal(t, tc.to, st.Progress, "changed at clock reading %d", n)
 			}
-		}
-		w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
-		clk.onRead = nil
-		if reads < n {
-			require.Greater(t, n, 1)
-			return
-		}
-
-		assert.Equal(t, pageSetup, nextPage(t, w, id), "changed at clock reading %d", n)
-		assert.Empty(t, authTypes(t, factors, "jane@example.com"), "changed at clock reading %d", n)
-		st, ok := sessions.PendingState(id, clk.now)
-		require.True(t, ok)
-		assert.Equal(t, sms, st.Progress, "changed at clock reading %d", n)
+		})
 	}
 }
 

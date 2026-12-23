@@ -186,26 +186,26 @@ func (h *LoginMFAHandler) submitPhone(w http.ResponseWriter, r *http.Request, id
 // the new recovery code or finishes the login.
 func (h *LoginMFAHandler) enroll(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
 	// The answer is written without the lock, so a slow client holds up no one.
-	h.save(id, st.Attempt, path.Base(r.URL.Path))(w, r)
+	h.save(id, st, path.Base(r.URL.Path))(w, r)
 }
 
 // errUserRefused means the user of a setup may no longer log in.
 var errUserRefused = errors.New("user may no longer log in")
 
-// save is the part of enroll that runs under the lock, for the given attempt on
-// the page name. It returns what writes the answer.
-func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.HandlerFunc {
+// save is the part of enroll that runs under the lock, for a submission on the
+// page name that was checked against st. It returns what writes the answer.
+func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) http.HandlerFunc {
 	// Two submissions must not both save, and no request may see the new
 	// methods before the last page is recorded.
 	h.enrolling.Lock()
 	defer h.enrolling.Unlock()
 
 	a := h.Authorize
-	st, ok := a.Sessions.PendingState(id, a.now())
-	if !ok || st.Attempt != attempt {
+	cur, ok := a.Sessions.PendingState(id, a.now())
+	if !ok || cur.Attempt != st.Attempt {
 		return invalidLogin
 	}
-	if target := pageFor(st, a.userMethods(*st.User), name); target != name {
+	if target := pageFor(cur, a.userMethods(*cur.User), name); target != name {
 		return sendTo(target, id)
 	}
 	org, deletedText := st.Query.Get("organization"), errWrongCredentials
@@ -217,9 +217,9 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 	store := a.Token.MFA
 	key := enrollKey(store, mfaContext(*st.User))
 	// Despite h.enrolling, a new password or a reset can end this attempt and
-	// another request can choose another method, so the methods are saved only
-	// while the login cannot change. Deleting a user waits for that too, in
-	// OnUserDelete.
+	// another request can choose another method or phone number, so the methods
+	// are saved only while the login cannot change, and only if it is still as in
+	// st. Deleting a user waits for that too, in OnUserDelete.
 	var code, text string // Why the user was refused.
 	done, err := a.Sessions.CommitPending(id, st, a.now(), func() (lastPage string, err error) {
 		if _, code, text = a.Token.userRefusal(st.User.Subject, org); code != "" {
