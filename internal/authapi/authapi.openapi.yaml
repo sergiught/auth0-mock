@@ -303,6 +303,11 @@ paths:
               - mfa-login-options
               - mfa-begin-enroll-options
               - mfa-otp-enrollment-qr
+              - mfa-sms-enrollment
+              - mfa-sms-enrollment-verify
+              - mfa-voice-enrollment
+              - mfa-voice-enrollment-verify
+              - mfa-push-enrollment-qr
               - mfa-recovery-code-enrollment
         - &mfaState { name: state, in: query, required: true, description: "Login id from the redirect to this page.", schema: { type: string } }
       responses:

@@ -23,7 +23,7 @@ type LoginMFAHandler struct {
 }
 
 // loginMFAPages is the MFA pages that are mounted.
-var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker, pageSetup, pageSetupOTP, pageSetupRecovery}
+var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker, pageSetup, pageSetupOTP, pageSetupSMS, pageSetupSMSVerify, pageSetupVoice, pageSetupVoiceVerify, pageSetupPush, pageSetupRecovery}
 
 // loginPageName is the login page as another page under /u/ links to it.
 const loginPageName = "login"
@@ -54,8 +54,8 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 			h.savedCode(w, r, id, st, setupRecoveryPage())
 		case pageSetup:
 			h.setupStart(w, r, id, st)
-		case pageSetupOTP:
-			h.setupOTP(w, r, id, st)
+		case pageSetupOTP, pageSetupSMS, pageSetupSMSVerify, pageSetupVoice, pageSetupVoiceVerify, pageSetupPush:
+			h.setupKind(w, r, id, st, name)
 		case pagePicker:
 			picker(w, r, id, methods)
 		default:

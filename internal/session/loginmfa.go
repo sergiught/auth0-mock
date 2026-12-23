@@ -68,13 +68,14 @@ func (s *Store) PendingState(id string, now time.Time) (PendingState, bool) {
 }
 
 // SetPendingProgress records how far the given attempt of the pending login id
-// got. It reports false when the id is unknown or expired at now, or attempt is
-// not the current one.
+// got. It reports false, changing nothing, when the id is unknown or expired at
+// now, attempt is not the current one, or pr has no LastPage while the login has
+// one: the last page stays the only one left.
 func (s *Store) SetPendingProgress(id string, attempt uint64, pr PendingProgress, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, ok := s.livePendingLocked(id, now)
-	if !ok || p.attempt != attempt {
+	if !ok || p.attempt != attempt || (p.progress.LastPage != "" && pr.LastPage == "") {
 		return false
 	}
 	p.progress = pr

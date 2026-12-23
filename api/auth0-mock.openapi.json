@@ -117178,6 +117178,11 @@
                 "mfa-login-options",
                 "mfa-begin-enroll-options",
                 "mfa-otp-enrollment-qr",
+                "mfa-sms-enrollment",
+                "mfa-sms-enrollment-verify",
+                "mfa-voice-enrollment",
+                "mfa-voice-enrollment-verify",
+                "mfa-push-enrollment-qr",
                 "mfa-recovery-code-enrollment"
               ],
               "type": "string"
@@ -117242,6 +117247,11 @@
                 "mfa-login-options",
                 "mfa-begin-enroll-options",
                 "mfa-otp-enrollment-qr",
+                "mfa-sms-enrollment",
+                "mfa-sms-enrollment-verify",
+                "mfa-voice-enrollment",
+                "mfa-voice-enrollment-verify",
+                "mfa-push-enrollment-qr",
                 "mfa-recovery-code-enrollment"
               ],
               "type": "string"

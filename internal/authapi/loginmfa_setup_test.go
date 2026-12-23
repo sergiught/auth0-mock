@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,10 +34,22 @@ func newSetupLogin(t *testing.T) (r chi.Router, factors *mfa.Store, id string) {
 	return r, factors, id
 }
 
-// chooseOTP picks the authenticator app on the first setup page.
-func chooseOTP(t *testing.T, r chi.Router, id string) {
+// chooseSetup picks the kind with the button value action on the first setup
+// page.
+func chooseSetup(t *testing.T, r chi.Router, id, action string) {
 	t.Helper()
-	require.Equal(t, pageSetupOTP, nextPage(t, mfaPost(r, pageSetup, id, actionForm("otp")), id))
+	page := mfaSetups[setupIndex(action)].page
+	require.Equal(t, page, nextPage(t, mfaPost(r, pageSetup, id, actionForm(action)), id))
+}
+
+// phoneForm is what a phone number page submits.
+func phoneForm(phone string) url.Values {
+	return url.Values{"phone": {phone}, "action": {actionDefault}}
+}
+
+// kindText is the text of the challenge of the kind action for name.
+func kindText(action, name string) string {
+	return strings.Replace(kindOf(action).text, "%s", name, 1)
 }
 
 // authTypes is the type of every authenticator of key, with whether it is
@@ -94,7 +107,7 @@ func TestLoginMFASetup_StartPage(t *testing.T) {
 
 func TestLoginMFASetup_OTP(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 
 	w := mfaGet(r, pageSetupOTP, id)
 	requirePage(t, w, http.StatusOK, titleSetupMethod)
@@ -135,7 +148,7 @@ func TestLoginMFASetup_Device(t *testing.T) {
 	setMFAUser(t, factors, "jane@example.com", withAuthenticators())
 	_, uc, id, page := startActivateMFA(t, r)
 	require.Equal(t, pageSetup, page)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 	requireConfirm(t, r, mfaPost(r, pageSetupRecovery, id, savedForm()), uc)
 }
@@ -156,7 +169,7 @@ func TestLoginMFASetup_DeviceStepGone(t *testing.T) {
 		t.Helper()
 		id, page := activateMFA(t, activatePost(r, step, "jane@example.com", "pw"))
 		require.Equal(t, pageSetup, page)
-		chooseOTP(t, r, id)
+		chooseSetup(t, r, id, "otp")
 		return id
 	}
 	refused := func(t *testing.T, r chi.Router, factors *mfa.Store, id string) {
@@ -188,7 +201,7 @@ func TestLoginMFASetup_NothingSavedEarly(t *testing.T) {
 	require.True(t, ok)
 
 	mfaGet(r, pageSetup, id)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 	mfaGet(r, pageSetupOTP, id)
 	mfaPost(r, pageSetupOTP, id, otpForm("999999"))
 	mfaPost(r, pageSetupOTP, id, actionForm(actionPick))
@@ -207,7 +220,7 @@ func TestLoginMFASetup_ExistingRecoveryCode(t *testing.T) {
 		setMFAUser(t, factors, "jane@example.com", withAuthenticators(unconfirmed(recovery)))
 		id, page := passPassword(t, r, "jane@example.com")
 		require.Equal(t, pageSetup, page)
-		chooseOTP(t, r, id)
+		chooseSetup(t, r, id, "otp")
 		requireLogin(t, r, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)))
 		assert.ElementsMatch(t, enrolledOTP, authTypes(t, factors, "jane@example.com"))
 	})
@@ -226,7 +239,7 @@ func TestLoginMFASetup_KeyByLogin(t *testing.T) {
 	setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators())
 	id := f.authorizePage(t, nil)
 	require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
-	chooseOTP(t, f.r, id)
+	chooseSetup(t, f.r, id, "otp")
 	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 
 	assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "alice@example.com"))
@@ -302,7 +315,7 @@ func TestLoginMFASetup_UserChanged(t *testing.T) {
 				f := setup(t)
 				id := f.authorizePage(t, change.org)
 				require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), id))
-				chooseOTP(t, f.r, id)
+				chooseSetup(t, f.r, id, "otp")
 				change.apply(t, f)
 
 				w := mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
@@ -325,7 +338,7 @@ func TestLoginMFASetup_UserChanged(t *testing.T) {
 				_, uc := startDevice(t, f.r, form)
 				id, page := activateMFA(t, activatePost(f.r, activateStep(t, f.r, uc), "alice@example.com", "Sup3r-secret!"))
 				require.Equal(t, pageSetup, page)
-				chooseOTP(t, f.r, id)
+				chooseSetup(t, f.r, id, "otp")
 				change.apply(t, f)
 
 				requireActivateError(t, mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), change.page)
@@ -337,7 +350,7 @@ func TestLoginMFASetup_UserChanged(t *testing.T) {
 
 func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 
 	const n = 20
 	results := make([]*httptest.ResponseRecorder, n)
@@ -362,7 +375,7 @@ func TestLoginMFASetup_TwoSubmissions(t *testing.T) {
 
 func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 	r, factors, id := newSetupLogin(t)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 
 	token := challengeToken(t, r, userPasswordForm("jane@example.com"))
 	require.Equal(t, http.StatusOK, associateJSON(r, token, `{"authenticator_types":["otp"]}`).Code)
@@ -375,7 +388,7 @@ func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 
 func TestLoginMFASetup_LoginAgainKeepsMethod(t *testing.T) {
 	r, _, id := newSetupLogin(t)
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 
 	assert.Equal(t, pageOTP, nextPage(t, postLogin(r, id, "jane@example.com", "pw"), id))
@@ -391,8 +404,155 @@ func TestLoginMFASetup_SecondUserTakesOver(t *testing.T) {
 
 	require.Equal(t, pageSetup, nextPage(t, postLogin(r, id, "bob@example.com", "pw"), id))
 	assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageOTP, id, otpForm(mfa.AcceptedOTP)), id))
-	chooseOTP(t, r, id)
+	chooseSetup(t, r, id, "otp")
 	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
 	code := appCode(t, mfaPost(r, pageSetupRecovery, id, savedForm()))
 	assert.Equal(t, "bob@example.com", codeSubject(t, r, code))
+}
+
+func TestCleanPhone(t *testing.T) {
+	for typed, want := range map[string]struct{ phone, errText string }{
+		"+1 (555) 010-0123": {phone: "+15550100123"},
+		" 555.010.0123 ":    {phone: "5550100123"},
+		"123456":            {phone: "123456"},
+		"+123456789012345":  {phone: "+123456789012345"},
+		"":                  {errText: errPhoneEmpty},
+		"  ":                {errText: errPhoneEmpty},
+		"+":                 {errText: errPhoneWrong},
+		"()":                {errText: errPhoneWrong},
+		"12345":             {errText: errPhoneWrong},
+		"1234567890123456":  {errText: errPhoneWrong},
+		"12a456":            {errText: errPhoneDigits},
+		"1+23456":           {errText: errPhoneDigits},
+		"++123456":          {errText: errPhoneDigits},
+		"１２３４５６":            {errText: errPhoneDigits},
+	} {
+		phone, errText := cleanPhone(typed)
+		assert.Equal(t, want.phone, phone, "%q", typed)
+		assert.Equal(t, want.errText, errText, "%q", typed)
+	}
+}
+
+func TestLoginMFASetup_Phone(t *testing.T) {
+	const number = "+15550100123"
+	for _, tc := range []struct {
+		action, channel, page, verify, challenge, text string
+	}{
+		{"sms", mfa.ChannelSMS, pageSetupSMS, pageSetupSMSVerify, pageSMS, textSetupSMS},
+		{"voice", mfa.ChannelVoice, pageSetupVoice, pageSetupVoiceVerify, pageVoice, textSetupVoice},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			r, factors, id := newSetupLogin(t)
+			chooseSetup(t, r, id, tc.action)
+
+			w := mfaGet(r, tc.page, id)
+			requirePage(t, w, http.StatusOK, titleSetupMethod)
+			assert.Contains(t, pageText(w), tc.text)
+			assert.Contains(t, pageText(w), `<label for="phone">`+labelPhone+"</label>")
+			assert.Contains(t, pageText(w), hintPhone)
+			assert.Equal(t, []string{actionDefault, actionPick}, buttonValues(w.Body.String()))
+			// No number was typed yet.
+			assert.Equal(t, tc.page, nextPage(t, mfaGet(r, tc.verify, id), id))
+			assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, tc.page, id, actionForm(actionPick)), id))
+
+			w = mfaPost(r, tc.page, id, phoneForm(`<b>"12`))
+			requirePage(t, w, http.StatusBadRequest, titleSetupMethod)
+			assert.Contains(t, pageText(w), `role="alert">`+errPhoneDigits+"</div>")
+			assert.Contains(t, w.Body.String(), `value="&lt;b&gt;&#34;12"`)
+			assert.NotContains(t, w.Body.String(), "<b>")
+
+			require.Equal(t, tc.verify, nextPage(t, mfaPost(r, tc.page, id, phoneForm("+1 (555) 010-0123")), id))
+			w = mfaGet(r, tc.verify, id)
+			requirePage(t, w, http.StatusOK, titleSetupMethod)
+			kind := kindOf(tc.action)
+			assert.Contains(t, pageText(w), kindText(tc.action, number))
+			assert.Contains(t, pageText(w), `<label for="code">`+kind.label+"</label>")
+			assert.Contains(t, pageText(w), ">"+kind.resend+"</button>")
+			assert.Contains(t, pageText(w), kind.hint)
+			assert.Equal(t, []string{actionDefault, actionResendCode, actionPick}, buttonValues(w.Body.String()))
+			assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, tc.verify, id, actionForm(actionPick)), id))
+
+			w = mfaPost(r, tc.verify, id, actionForm(actionResendCode))
+			requirePage(t, w, http.StatusOK, titleSetupMethod)
+			assert.Contains(t, pageText(w), kindText(tc.action, number))
+			assert.NotContains(t, pageText(w), `role="alert"`)
+
+			w = mfaPost(r, tc.verify, id, otpForm("999999"))
+			requirePage(t, w, http.StatusBadRequest, titleSetupMethod)
+			assert.Contains(t, pageText(w), `role="alert">`+errCodeWrong+"</div>")
+			assert.Contains(t, pageText(w), kindText(tc.action, number))
+			assert.Contains(t, w.Body.String(), `value=""`)
+			assert.Empty(t, authTypes(t, factors, "jane@example.com"))
+
+			require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, tc.verify, id, otpForm(mfa.AcceptedOTP)), id))
+			assert.Equal(t, []string{"oob active", "recovery-code active"}, authTypes(t, factors, "jane@example.com"))
+			cfg, ok := factors.GetUser("jane@example.com")
+			require.True(t, ok)
+			assert.Equal(t, tc.channel, cfg.Authenticators[0].OOBChannel)
+			assert.Equal(t, number, cfg.Authenticators[0].Name)
+			requireLogin(t, r, mfaPost(r, pageSetupRecovery, id, savedForm()))
+
+			id, page := passPassword(t, r, "jane@example.com")
+			require.Equal(t, tc.challenge, page)
+			assert.Contains(t, pageText(mfaGet(r, tc.challenge, id)), kindText(tc.action, number))
+		})
+	}
+}
+
+func TestLoginMFASetup_Push(t *testing.T) {
+	for name, form := range map[string]url.Values{
+		"continue": actionForm(actionContinue),
+		"default":  actionForm(actionDefault),
+		"unknown":  actionForm("other"),
+		"missing":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, factors, id := newSetupLogin(t)
+			chooseSetup(t, r, id, "push-notification")
+
+			w := mfaGet(r, pageSetupPush, id)
+			requirePage(t, w, http.StatusOK, titleSetupMethod)
+			assert.Contains(t, pageText(w), textSetupPush)
+			assert.Contains(t, pageText(w), hintSetupPush)
+			assert.NotContains(t, w.Body.String(), "<input")
+			assert.Equal(t, []string{actionContinue, actionPick}, buttonValues(w.Body.String()))
+			assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageSetupPush, id, actionForm(actionPick)), id))
+			assert.Empty(t, authTypes(t, factors, "jane@example.com"))
+
+			require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupPush, id, form), id))
+			assert.Equal(t, []string{"oob active", "otp active", "recovery-code active"}, authTypes(t, factors, "jane@example.com"))
+			cfg, ok := factors.GetUser("jane@example.com")
+			require.True(t, ok)
+			assert.Equal(t, mfa.ChannelPush, cfg.Authenticators[0].OOBChannel)
+
+			id, page := passPassword(t, r, "jane@example.com")
+			require.Equal(t, pagePush, page)
+			assert.Contains(t, pageText(mfaGet(r, pagePush, id)), ">"+buttonEnterOTP+"</button>")
+		})
+	}
+}
+
+func TestLoginMFASetup_ChangeMind(t *testing.T) {
+	r, factors, id := newSetupLogin(t)
+	chooseSetup(t, r, id, "sms")
+	require.Equal(t, pageSetupSMSVerify, nextPage(t, mfaPost(r, pageSetupSMS, id, phoneForm("+15550100123")), id))
+	requirePage(t, mfaGet(r, pageSetup, id), http.StatusOK, titleSetup)
+
+	chooseSetup(t, r, id, "otp")
+	assert.Equal(t, pageSetup, nextPage(t, mfaGet(r, pageSetupSMSVerify, id), id))
+	assert.Equal(t, pageSetup, nextPage(t, mfaPost(r, pageSetupSMSVerify, id, otpForm(mfa.AcceptedOTP)), id))
+	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP)), id))
+	assert.Equal(t, enrolledOTP, authTypes(t, factors, "jane@example.com"))
+}
+
+func TestLoginMFASetup_Activate(t *testing.T) {
+	r, factors, _, _ := newMFAPageRouter(t)
+	factors.SetRequired(true)
+	setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+	_, uc, id, page := startActivateMFA(t, r)
+	require.Equal(t, pageSetup, page)
+	chooseSetup(t, r, id, "sms")
+	require.Equal(t, pageSetupSMSVerify, nextPage(t, mfaPost(r, pageSetupSMS, id, phoneForm("+15550100123")), id))
+	require.Equal(t, pageSetupRecovery, nextPage(t, mfaPost(r, pageSetupSMSVerify, id, otpForm(mfa.AcceptedOTP)), id))
+	requireConfirm(t, r, mfaPost(r, pageSetupRecovery, id, savedForm()), uc)
 }

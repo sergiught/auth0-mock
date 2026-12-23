@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -18,9 +19,6 @@ func enrollKey(store *mfa.Store, ctx mfa.Context) string {
 	}
 	return ctx.Subject
 }
-
-// Texts of the phone number pages, which are not mounted yet.
-var _ = []string{labelPhone, errPhoneEmpty, errPhoneDigits, errPhoneWrong}
 
 // setupIndex is the place in mfaSetups of the kind with the button value
 // action, or -1.
@@ -65,15 +63,55 @@ func setupStartPage() mfaPageData {
 func setupMethodPage(s mfaSetup) mfaPageData {
 	data := mfaPageData{
 		Title: titleSetupMethod, Text: s.text, Hint: s.hint,
-		Buttons: []mfaButton{
-			{Action: actionDefault, Label: buttonContinue},
-			{Action: actionPick, Label: buttonPick, Alt: true},
-		},
+		Buttons: []mfaButton{{Action: actionDefault, Label: buttonContinue}},
 	}
-	if s.page == pageSetupOTP {
+	switch {
+	case s.page == pageSetupOTP:
 		data.Shown, data.Field, data.Label = associateSecret, "code", kindOf(s.action).label
+	case s.verify != "":
+		data.Field, data.Label = "phone", labelPhone
+	default:
+		data.Buttons[0].Action = actionContinue
 	}
+	data.Buttons = append(data.Buttons, mfaButton{Action: actionPick, Label: buttonPick, Alt: true})
 	return data
+}
+
+// verifyPage is the page that takes the code sent to phone during the setup s.
+// It asks for it as the challenge of that kind does.
+func verifyPage(s mfaSetup, phone string) mfaPageData {
+	data := challengePage(newMFAMethod(kindOf(s.action), phone), nil)
+	data.Title = titleSetupMethod
+	data.Buttons = append(data.Buttons, mfaButton{Action: actionPick, Label: buttonPick, Alt: true})
+	return data
+}
+
+// setupKindPage is the page name of the setup s, for a login that typed phone.
+func setupKindPage(s mfaSetup, name, phone string) mfaPageData {
+	if name == s.verify {
+		return verifyPage(s, phone)
+	}
+	return setupMethodPage(s)
+}
+
+var phoneSeparators = strings.NewReplacer(" ", "", "-", "", ".", "", "(", "", ")", "")
+
+// cleanPhone is the typed phone number without its separators, or what to tell
+// a user who typed no usable one.
+func cleanPhone(typed string) (phone, errText string) {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return "", errPhoneEmpty
+	}
+	phone = phoneSeparators.Replace(typed)
+	digits := strings.TrimPrefix(phone, "+")
+	if strings.Trim(digits, "0123456789") != "" {
+		return "", errPhoneDigits
+	}
+	if len(digits) < 6 || len(digits) > 15 {
+		return "", errPhoneWrong
+	}
+	return phone, ""
 }
 
 // setupStart serves the page that asks which kind to set up.
@@ -81,35 +119,67 @@ func (h *LoginMFAHandler) setupStart(w http.ResponseWriter, r *http.Request, id 
 	if r.Method == http.MethodPost {
 		action := r.PostFormValue("action")
 		if i := setupIndex(action); i >= 0 {
-			a := h.Authorize
-			if !a.Sessions.SetPendingProgress(id, st.Attempt, session.PendingProgress{Method: action}, a.now()) {
-				renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
-				return
-			}
-			redirectTo(w, mfaSetups[i].page, id)
+			h.choose(w, id, st.Attempt, session.PendingProgress{Method: action}, mfaSetups[i].page)
 			return
 		}
 	}
 	writeMFAPage(w, http.StatusOK, setupStartPage())
 }
 
-// setupOTP serves the page that sets up an authenticator app.
-func (h *LoginMFAHandler) setupOTP(w http.ResponseWriter, r *http.Request, id string, st session.PendingState) {
+// choose records what the user of a setup chose or typed and goes on to page.
+func (h *LoginMFAHandler) choose(w http.ResponseWriter, id string, attempt uint64, pr session.PendingProgress, page string) {
+	a := h.Authorize
+	if !a.Sessions.SetPendingProgress(id, attempt, pr, a.now()) {
+		// Another request got further with this login, which the first setup
+		// page sorts out.
+		page = pageSetup
+	}
+	redirectTo(w, page, id)
+}
+
+// setupKind serves the page name of the setup of the chosen kind.
+func (h *LoginMFAHandler) setupKind(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, name string) {
 	s := mfaSetups[setupIndex(st.Progress.Method)]
-	data := setupMethodPage(s)
+	data := setupKindPage(s, name, st.Progress.Phone)
 	switch {
 	case r.Method != http.MethodPost:
 		writeMFAPage(w, http.StatusOK, data)
 	case r.PostFormValue("action") == actionPick:
 		redirectTo(w, pageSetup, id)
+	case name == s.verify || s.page == pageSetupOTP:
+		h.submitSetupCode(w, r, id, st, kindOf(s.action), data)
+	case s.verify != "":
+		h.submitPhone(w, r, id, st, s, data)
 	default:
-		if msg := codeError(kindOf(s.action), r.PostFormValue("code")); msg != "" {
-			data.Error = msg
-			writeMFAPage(w, http.StatusBadRequest, data)
-			return
-		}
+		// No device scans anything, so any other button goes on.
 		h.enroll(w, r, id, st)
 	}
+}
+
+// submitSetupCode acts on a setup page with a code field, whose kind is k.
+func (h *LoginMFAHandler) submitSetupCode(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, k mfaKind, data mfaPageData) {
+	if r.PostFormValue("action") == actionResendCode {
+		writeMFAPage(w, http.StatusOK, data)
+		return
+	}
+	if msg := codeError(k, r.PostFormValue("code")); msg != "" {
+		data.Error = msg
+		writeMFAPage(w, http.StatusBadRequest, data)
+		return
+	}
+	h.enroll(w, r, id, st)
+}
+
+// submitPhone acts on the number typed on the first page of the setup s.
+func (h *LoginMFAHandler) submitPhone(w http.ResponseWriter, r *http.Request, id string, st session.PendingState, s mfaSetup, data mfaPageData) {
+	typed := r.PostFormValue("phone")
+	phone, msg := cleanPhone(typed)
+	if msg != "" {
+		data.Error, data.Value = msg, typed
+		writeMFAPage(w, http.StatusBadRequest, data)
+		return
+	}
+	h.choose(w, id, st.Attempt, session.PendingProgress{Method: s.action, Phone: phone}, s.verify)
 }
 
 // enroll saves what the setup of st adds to its user, as active, and goes on to
@@ -148,7 +218,7 @@ func (h *LoginMFAHandler) save(id string, attempt uint64, name string) http.Hand
 		// The settings were changed meanwhile.
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
-		data := setupMethodPage(mfaSetups[setupIndex(st.Progress.Method)])
+		data := setupKindPage(mfaSetups[setupIndex(st.Progress.Method)], name, st.Progress.Phone)
 		data.Error = err.Error()
 		return func(w http.ResponseWriter, _ *http.Request) { writeMFAPage(w, http.StatusBadRequest, data) }
 	case slices.ContainsFunc(enrolled, func(c mfa.AuthenticatorConfig) bool { return c.Type == mfa.TypeRecoveryCode }):

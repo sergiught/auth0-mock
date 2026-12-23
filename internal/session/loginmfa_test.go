@@ -53,6 +53,25 @@ func TestPendingMFA_UserAndProgress(t *testing.T) {
 	assert.Equal(t, "c", q.Get("client_id"))
 }
 
+// A choice made while another request finished the setup must not replace the
+// only page left.
+func TestPendingMFA_LastPageStays(t *testing.T) {
+	s := NewStore()
+	now := time.Unix(1000, 0)
+	id := s.StartPending(url.Values{}, now.Add(time.Minute))
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "sms"}, now))
+	require.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "x"}, now))
+
+	assert.False(t, s.SetPendingProgress(id, 1, PendingProgress{Method: "otp"}, now))
+	assert.Equal(t, PendingProgress{LastPage: "x"}, pendingState(t, s, id, now).Progress)
+	assert.True(t, s.SetPendingProgress(id, 1, PendingProgress{LastPage: "y"}, now))
+
+	// A new password starts over.
+	require.True(t, s.SetPendingUser(id, mfaUser("u1"), now))
+	assert.True(t, s.SetPendingProgress(id, 2, PendingProgress{Method: "otp"}, now))
+}
+
 func TestPendingMFA_OldAttemptCannotFinish(t *testing.T) {
 	s := NewStore()
 	now := time.Unix(1000, 0)
