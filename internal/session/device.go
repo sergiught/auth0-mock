@@ -27,6 +27,7 @@ type Device struct {
 	AuthTime                                        time.Time
 	Gen                                             uint64 // See Grant.Gen.
 	Stored                                          bool   // Subject passed a stored-user login.
+	MFA                                             bool   // The login passed MFA.
 	OrgID, OrgName                                  string // Organization the device login is into, or empty.
 }
 
@@ -180,12 +181,19 @@ func (s *Store) DeviceByUserCode(userCode string, now time.Time) (Device, bool) 
 // random step id replacing any previous one. It reports false, changing
 // nothing, unless the entry exists, is still pending and has not expired.
 func (s *Store) SetDeviceStep(deviceCode, subject string, authTime time.Time, gen uint64, now time.Time) (string, bool) {
-	return s.SetDeviceStepFor(deviceCode, subject, false, authTime, gen, now)
+	return s.SetDeviceStepFor(deviceCode, DeviceLogin{Subject: subject, AuthTime: authTime, Gen: gen}, now)
 }
 
-// SetDeviceStepFor is SetDeviceStep that also records whether a stored user
-// passed the login.
-func (s *Store) SetDeviceStepFor(deviceCode, subject string, stored bool, authTime time.Time, gen uint64, now time.Time) (string, bool) {
+// DeviceLogin is the login that a device step records.
+type DeviceLogin struct {
+	Subject     string
+	Stored, MFA bool // See Device.
+	AuthTime    time.Time
+	Gen         uint64
+}
+
+// SetDeviceStepFor is SetDeviceStep that records everything about the login.
+func (s *Store) SetDeviceStepFor(deviceCode string, l DeviceLogin, now time.Time) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.devices[deviceCode]
@@ -196,10 +204,11 @@ func (s *Store) SetDeviceStepFor(deviceCode, subject string, stored bool, authTi
 		delete(s.deviceSteps, e.step)
 	}
 	e.step = randomID()
-	e.dev.Subject = subject
-	e.dev.AuthTime = authTime
-	e.dev.Gen = gen
-	e.dev.Stored = stored
+	e.dev.Subject = l.Subject
+	e.dev.AuthTime = l.AuthTime
+	e.dev.Gen = l.Gen
+	e.dev.Stored = l.Stored
+	e.dev.MFA = l.MFA
 	s.deviceSteps[e.step] = deviceCode
 	return e.step, true
 }

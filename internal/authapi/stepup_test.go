@@ -142,17 +142,6 @@ func TestMFAClaims_NotFromMFAGrant(t *testing.T) {
 	requireNoMFAClaims(t, jwtClaims(t, decodeToken(t, w).IDToken))
 }
 
-func TestMFAClaims_NotForDevice(t *testing.T) {
-	r, factors, _, _ := newMFAPageRouter(t)
-	factors.SetRequired(true)
-	dc, uc, id, page := startActivateMFA(t, r)
-	confirm, _ := requireConfirm(t, r, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), uc)
-	w := postActivate(r, nil, url.Values{"state": {stateOf(t, confirm)}, "action": {"confirm"}})
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
-	requireNoMFAClaims(t, jwtClaims(t, decodeToken(t, pollDevice(r, dc, "app")).IDToken))
-}
-
 // stepUpQuery is what an app adds to /authorize to ask for MFA.
 func stepUpQuery() url.Values {
 	return url.Values{"acr_values": {"http://schemas.openid.net/pape/policies/2007/06/multi-factor"}}

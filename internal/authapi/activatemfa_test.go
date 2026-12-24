@@ -68,6 +68,15 @@ func requireConfirm(t *testing.T, r chi.Router, w *httptest.ResponseRecorder, us
 	return confirm, cookie
 }
 
+// confirmDevice confirms the confirm page w and returns the tokens the device
+// then gets.
+func confirmDevice(t *testing.T, r chi.Router, w *httptest.ResponseRecorder, deviceCode string) tokenResponse {
+	t.Helper()
+	w = postActivate(r, nil, url.Values{"state": {stateOf(t, w)}, "action": {"confirm"}})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	return decodeToken(t, pollDevice(r, deviceCode, "app"))
+}
+
 // requireActivateError asserts that w is the activation error page with msg and
 // logs no one in.
 func requireActivateError(t *testing.T, w *httptest.ResponseRecorder, msg string) {
@@ -82,18 +91,32 @@ func requireActivateError(t *testing.T, w *httptest.ResponseRecorder, msg string
 func TestActivateMFA_RoundTrip(t *testing.T) {
 	r, factors, _, _ := newMFAPageRouter(t)
 	factors.SetRequired(true)
-	dc, uc, id, page := startActivateMFA(t, r)
+	dc, uc := startDevice(t, r, url.Values{"client_id": {"app"}, "scope": {"openid offline_access"}})
+	id, page := activateMFA(t, activatePost(r, activateStep(t, r, uc), "jane@example.com", "pw"))
 	require.Equal(t, pageOTP, page)
 	assert.Contains(t, pollDevice(r, dc, "app").Body.String(), "authorization_pending")
 
 	confirm, _ := requireConfirm(t, r, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), uc)
 	assert.Contains(t, pollDevice(r, dc, "app").Body.String(), "authorization_pending")
 
-	w := postActivate(r, nil, url.Values{"state": {stateOf(t, confirm)}, "action": {"confirm"}})
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = pollDevice(r, dc, "app")
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, "jane@example.com", jwtSub(t, decodeToken(t, w).IDToken))
+	tok := confirmDevice(t, r, confirm, dc)
+	assert.Equal(t, "jane@example.com", jwtSub(t, tok.IDToken))
+	requireMFAClaims(t, rawClaims(t, tok.IDToken))
+
+	refreshed := decodeToken(t, refreshWith(r, tok.RefreshToken, url.Values{"client_id": {"app"}}))
+	requireNoMFAClaims(t, rawClaims(t, refreshed.IDToken))
+}
+
+// A new login on the same device code replaces what the one before recorded.
+func TestActivateMFA_LaterLoginWithoutMFA(t *testing.T) {
+	r, factors, _, _ := newMFAPageRouter(t)
+	factors.SetRequired(true)
+	dc, uc, id, page := startActivateMFA(t, r)
+	requireConfirm(t, r, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), uc)
+
+	factors.SetRequired(false)
+	confirm := activatePost(r, activateStep(t, r, uc), "jane@example.com", "pw")
+	requireNoMFAClaims(t, rawClaims(t, confirmDevice(t, r, confirm, dc).IDToken))
 }
 
 func TestActivateMFA_OtherEndings(t *testing.T) {
@@ -231,11 +254,13 @@ func TestActivateMFA_LiveSessionSkipsBoth(t *testing.T) {
 	_, uc, id, page := startActivateMFA(t, r)
 	_, cookie := requireConfirm(t, r, mfaPost(r, page, id, otpForm(mfa.AcceptedOTP)), uc)
 
-	_, uc2 := startDevice(t, r, url.Values{"client_id": {"app"}})
+	dc2, uc2 := startDevice(t, r, url.Values{"client_id": {"app"}})
 	w := postActivate(r, cookie, url.Values{"code": {uc2}, "action": {"default"}})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "Device Confirmation")
 	assert.Contains(t, w.Body.String(), uc2)
+	// As on a reused session of /authorize, the tokens do not say MFA.
+	requireNoMFAClaims(t, rawClaims(t, confirmDevice(t, r, w, dc2).IDToken))
 }
 
 func TestActivate_GetState(t *testing.T) {

@@ -198,7 +198,7 @@ func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
 			a.finishLogin(w, r, st.Query, *st.User, st.PassedAt, true)
 			return
 		}
-		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User, st.PassedAt)
+		_, next, refusal := h.Activate.passLogin(w, r, st.DeviceStep, *st.User, true, st.PassedAt)
 		if refusal != "" {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
 			return

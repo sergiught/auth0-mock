@@ -289,14 +289,13 @@ If the session ends while the MFA page is open, through a logout or another logi
 }
 ```
 
-Check that `amr` contains `mfa` before you allow the action. A login page login that passed MFA without `acr_values` has these claims too.
+Check that `amr` contains `mfa` before you allow the action. A login page login that passed MFA without `acr_values` has these claims too. From release 0.236.0, device logins that passed MFA on `/activate` have them as well.
 
 They are not in:
 
 - refreshed ID tokens
 - logins that reuse the session
 - tokens from the `/mfa` API (the `mfa-*` grants)
-- device logins
 - access tokens
 - `/userinfo`
 
