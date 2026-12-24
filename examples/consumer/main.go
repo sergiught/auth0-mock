@@ -54,10 +54,12 @@ import (
 
 	"github.com/MicahParks/jwkset"
 	"github.com/MicahParks/keyfunc/v3"
-	"github.com/auth0/go-auth0"
-	"github.com/auth0/go-auth0/authentication"
-	"github.com/auth0/go-auth0/authentication/oauth"
-	"github.com/auth0/go-auth0/management"
+	"github.com/auth0/go-auth0/v3"
+	"github.com/auth0/go-auth0/v3/authentication"
+	"github.com/auth0/go-auth0/v3/authentication/oauth"
+	"github.com/auth0/go-auth0/v3/management"
+	"github.com/auth0/go-auth0/v3/management/client"
+	"github.com/auth0/go-auth0/v3/management/option"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -127,9 +129,9 @@ func run() error {
 	// return for each (method, path) by POSTing to /admin0/expectations,
 	// and the SDK then makes its normal API calls and gets those canned
 	// responses back — without ever knowing.
-	api, err := management.New(domain,
-		management.WithStaticToken(token),
-		management.WithClient(httpClient),
+	api, err := client.New(domain,
+		option.WithToken(token),
+		option.WithHTTPClient(httpClient),
 	)
 	if err != nil {
 		return fmt.Errorf("new management client: %w", err)
@@ -220,15 +222,15 @@ func verifyToken(ctx context.Context, base, token string, hc *http.Client) error
 //	GET  /api/v2/clients/<id>     → 200, returns `stub`
 //
 // The SDK then makes those exact calls believing it's talking to Auth0,
-// and unmarshals the canned response bodies into typed management.Client
-// values. The same `stub` is reused for both responses — mirroring how
+// and unmarshals the canned response bodies into typed response values.
+// The same `stub` is reused for both responses — mirroring how
 // Auth0 echoes the resource back from a create and from a subsequent get.
-func createAndReadClient(ctx context.Context, base string, api *management.Management, hc *http.Client) (string, error) {
+func createAndReadClient(ctx context.Context, base string, api *client.Management, hc *http.Client) (string, error) {
 	const clientID = "demo-client-id"
-	stub := &management.Client{
+	stub := &management.CreateClientResponseContent{
 		ClientID: auth0.String(clientID),
 		Name:     auth0.String("Demo App"),
-		AppType:  auth0.String("non_interactive"),
+		AppType:  management.ClientAppTypeEnumNonInteractive.Ptr(),
 	}
 	if err := registerExpectations(base, hc,
 		expectation{Method: http.MethodPost, Path: "/api/v2/clients", Response: stubResponse{Status: http.StatusCreated, Body: stub}},
@@ -237,21 +239,21 @@ func createAndReadClient(ctx context.Context, base string, api *management.Manag
 		return "", err
 	}
 
-	// Client.Create marshals a request body, POSTs it, and unmarshals the
+	// Clients.Create marshals a request body, POSTs it, and unmarshals the
 	// stubbed 201 response back into `created` — after this call,
 	// created.GetClientID() is the id the mock handed back.
-	created := &management.Client{
-		Name:    auth0.String("Demo App"),
-		AppType: auth0.String("non_interactive"),
-	}
-	if err := api.Client.Create(ctx, created); err != nil {
-		return "", fmt.Errorf("Client.Create: %w", err)
+	created, err := api.Clients.Create(ctx, &management.CreateClientRequestContent{
+		Name:    "Demo App",
+		AppType: management.ClientAppTypeEnumNonInteractive.Ptr(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("Clients.Create: %w", err)
 	}
 
-	// Client.Read confirms the id round-trips cleanly through the mock.
-	got, err := api.Client.Read(ctx, created.GetClientID())
+	// Clients.Get confirms the id round-trips cleanly through the mock.
+	got, err := api.Clients.Get(ctx, created.GetClientID(), nil)
 	if err != nil {
-		return "", fmt.Errorf("Client.Read: %w", err)
+		return "", fmt.Errorf("Clients.Get: %w", err)
 	}
 	return got.GetClientID(), nil
 }
@@ -259,12 +261,11 @@ func createAndReadClient(ctx context.Context, base string, api *management.Manag
 // createAndReadUser is the mirror of createAndReadClient for /api/v2/users.
 // The shape is identical: stub two (method, path) pairs, then run the SDK
 // calls.
-func createAndReadUser(ctx context.Context, base string, api *management.Management, hc *http.Client) (string, error) {
+func createAndReadUser(ctx context.Context, base string, api *client.Management, hc *http.Client) (string, error) {
 	const userID = "auth0|demo"
-	stub := &management.User{
-		ID:         auth0.String(userID),
-		Email:      auth0.String("demo@example.com"),
-		Connection: auth0.String("Username-Password-Authentication"),
+	stub := &management.CreateUserResponseContent{
+		UserID: auth0.String(userID),
+		Email:  auth0.String("demo@example.com"),
 	}
 	if err := registerExpectations(base, hc,
 		expectation{Method: http.MethodPost, Path: "/api/v2/users", Response: stubResponse{Status: http.StatusCreated, Body: stub}},
@@ -273,20 +274,20 @@ func createAndReadUser(ctx context.Context, base string, api *management.Managem
 		return "", err
 	}
 
-	created := &management.User{
-		Connection: auth0.String("Username-Password-Authentication"),
+	created, err := api.Users.Create(ctx, &management.CreateUserRequestContent{
+		Connection: "Username-Password-Authentication",
 		Email:      auth0.String("demo@example.com"),
 		Password:   auth0.String("Sup3rSecret!"),
-	}
-	if err := api.User.Create(ctx, created); err != nil {
-		return "", fmt.Errorf("User.Create: %w", err)
+	})
+	if err != nil {
+		return "", fmt.Errorf("Users.Create: %w", err)
 	}
 
-	got, err := api.User.Read(ctx, created.GetID())
+	got, err := api.Users.Get(ctx, created.GetUserID(), nil)
 	if err != nil {
-		return "", fmt.Errorf("User.Read: %w", err)
+		return "", fmt.Errorf("Users.Get: %w", err)
 	}
-	return got.GetID(), nil
+	return got.GetUserID(), nil
 }
 
 // ─────────────────────────────────────────────────────────────────────────

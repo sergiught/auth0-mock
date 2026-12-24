@@ -45,10 +45,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/auth0/go-auth0"
-	"github.com/auth0/go-auth0/authentication"
-	"github.com/auth0/go-auth0/authentication/oauth"
-	"github.com/auth0/go-auth0/management"
+	"github.com/auth0/go-auth0/v3/authentication"
+	"github.com/auth0/go-auth0/v3/authentication/oauth"
+	"github.com/auth0/go-auth0/v3/management/client"
+	"github.com/auth0/go-auth0/v3/management/option"
 
 	"github.com/sergiught/auth0-mock/pkg/auth0mock"
 )
@@ -345,7 +345,7 @@ func phase8DriveWithGoAuth0(ctx context.Context, mockURL string, hc *http.Client
 	section(8, "Drive the stubs through the real go-auth0 SDK")
 	explain("Until now every wire call was made by the auth0-mock SDK.",
 		"This phase boots a real go-auth0 client pointed at the mock's",
-		"HTTPS listener, mints a token, then calls api.User.Read — the",
+		"HTTPS listener, mints a token, then calls api.Users.Get — the",
 		"same code path a production caller would take. The mock answers",
 		"from the stub we registered in phase 2.")
 
@@ -400,22 +400,22 @@ func phase8DriveWithGoAuth0(ctx context.Context, mockURL string, hc *http.Client
 	}
 	ok("iat matches the clock state set in phase 6 — clock reaches the minter")
 
-	api, err := management.New(domain,
-		management.WithStaticToken(tokens.AccessToken),
-		management.WithClient(hc),
+	api, err := client.New(domain,
+		option.WithToken(tokens.AccessToken),
+		option.WithHTTPClient(hc),
 	)
 	if err != nil {
 		return "", fmt.Errorf("new go-auth0 management client: %w", err)
 	}
 
 	wire("GET", "/api/v2/users/auth0|alice")
-	fmt.Println("  Calling api.User.Read('auth0|alice') via go-auth0 ...")
-	user, err := api.User.Read(ctx, "auth0|alice")
+	fmt.Println("  Calling api.Users.Get('auth0|alice') via go-auth0 ...")
+	user, err := api.Users.Get(ctx, "auth0|alice", nil)
 	if err != nil {
-		return "", fmt.Errorf("api.User.Read: %w", err)
+		return "", fmt.Errorf("api.Users.Get: %w", err)
 	}
 	fmt.Printf("  ↳ got back user: id=%s email=%s\n",
-		auth0.StringValue(user.ID), auth0.StringValue(user.Email))
+		user.GetUserID(), user.GetEmail())
 	ok("go-auth0 SDK received exactly what the auth0mock SDK stubbed")
 	return tokens.AccessToken, nil
 }

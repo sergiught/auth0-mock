@@ -44,7 +44,7 @@ Three phases, all driven by the unmodified go-auth0 SDK:
 |---|------------------------------------------------|--------------------------------------------------------------------------------------|
 | 1 | Mint an access token via `client_credentials`  | `authentication.New` → `OAuth.LoginWithClientCredentials`                            |
 | 2 | Verify the token against the mock's JWKS       | `MicahParks/keyfunc` + `golang-jwt/jwt` (the libraries a downstream service would use) |
-| 3 | Round-trip a client app and a user             | `Client.Create` / `Client.Read`, `User.Create` / `User.Read`                         |
+| 3 | Round-trip a client app and a user             | `Clients.Create` / `Clients.Get`, `Users.Create` / `Users.Get`                       |
 
 ## Run it
 
@@ -115,12 +115,13 @@ registerExpectation(base, hc, expectation{
 
 // 2. Make the SDK call. It hits the mock, gets the stub back, and
 //    unmarshals it into a typed value — none the wiser.
-got, _ := api.Client.Read(ctx, "demo-client-id")
+got, _ := api.Clients.Get(ctx, "demo-client-id", nil)
 ```
 
 The `stub` can be any JSON-serialisable value. In this example it's a
-real `*management.Client` / `*management.User` so the Go types do the
-schema work for you.
+real `*management.CreateClientResponseContent` /
+`*management.CreateUserResponseContent` so the Go types do the schema
+work for you.
 
 ## Why a separate Go module
 
