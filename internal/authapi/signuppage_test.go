@@ -236,6 +236,7 @@ func TestSignupPage_Errors(t *testing.T) {
 		{"with a name", "Jane <jane@example.com>", "s3cret-pw", "Email is not valid."},
 		{"two addresses", "a@x.io, b@x.io", "s3cret-pw", "Email is not valid."},
 		{"both missing", "", "", "Please enter an email address"},
+		{"bad email and no password", "jane", "", "Email is not valid."},
 		{"empty password", "jane@example.com", "", "Password is required"},
 	}
 	for _, tc := range tests {
@@ -267,11 +268,17 @@ func TestSignupPage_FailureRule(t *testing.T) {
 			assertSignupRefused(t, postSignup(r, startSignup(t, r, nil), blocked, "s3cret-pw"), tc.want)
 		})
 	}
+	t.Run("empty password", func(t *testing.T) {
+		r, _, _, errs := newLoginPageRouter(t, true)
+		errs.Add(authorizeerr.Rule{
+			Match: map[string]string{"username": blocked}, Error: "access_denied", ErrorDescription: "No new accounts",
+		})
+		assertSignupRefused(t, postSignup(r, startSignup(t, r, nil), blocked, ""), "Password is required")
+	})
 	t.Run("on screen_hint", func(t *testing.T) {
 		r, _, _, errs := newLoginPageRouter(t, true)
 		id := startSignup(t, r, nil)
 		login := pageID(t, loginPageAuthorize(r, nil, codeQuery(nil)))
-		// Added after /authorize, which the rule would otherwise match only with a username.
 		errs.Add(authorizeerr.Rule{
 			Match: map[string]string{"screen_hint": "signup", "username": blocked}, Error: "access_denied",
 		})
@@ -347,6 +354,12 @@ func TestSignupPage_MFA(t *testing.T) {
 	assert.Empty(t, w.Result().Cookies())
 
 	redirectCode(t, mfaPost(r, pageOTP, id, otpForm("123456")))
+}
+
+func TestSignupPage_StepUp(t *testing.T) {
+	r, _, _, _ := newMFAPageRouter(t)
+	id := startSignup(t, r, url.Values{"acr_values": {acrMultiFactor}})
+	assert.Equal(t, pageOTP, nextPage(t, postSignup(r, id, "jane@example.com", "s3cret-pw"), id))
 }
 
 func TestSignupPage_Organization(t *testing.T) {
