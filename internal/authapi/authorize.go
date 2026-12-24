@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
@@ -113,7 +114,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Looked up once: a session ending between two lookups would let a request
 	// that skipped the password go on as someone else.
-	sid, login, live := h.liveLogin(r)
+	sid, login, live := h.loginFor(r, q)
 	// Decided once too: the clock can move between two readings.
 	old := live && tooOld(q, login.AuthTime, h.now())
 	silent := slices.Contains(strings.Fields(q.Get("prompt")), "none")
@@ -190,16 +191,40 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 	return hint != "" && hint != login.Subject
 }
 
+// externalConnection is mgmtstore's ExternalConnection on the store, if any.
+func (h *AuthorizeHandler) externalConnection(name string) (strategy string, ok bool) {
+	var store *mgmtstore.Store
+	if h.Token != nil {
+		store = h.Token.Mgmt
+	}
+	return store.ExternalConnection(name)
+}
+
+// loginFor is liveLogin for the request q. With the login page on, a social or
+// enterprise connection takes only its own sessions: any other is not live.
+func (h *AuthorizeHandler) loginFor(r *http.Request, q url.Values) (string, session.Login, bool) {
+	id, login, live := h.liveLogin(r)
+	name := q.Get("connection")
+	if _, external := h.externalConnection(name); h.LoginPage && external && login.Connection != name {
+		live = false
+	}
+	return id, login, live
+}
+
 // showLoginPage keeps q as a pending login and sends the browser to the login
-// page, or to the sign-up page when q has screen_hint=signup.
+// page, to the sign-up page when q has screen_hint=signup, or to the stand-in
+// page when q names a social or enterprise connection.
 func (h *AuthorizeHandler) showLoginPage(w http.ResponseWriter, q url.Values) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
-	page := loginPagePath
-	if q.Get("screen_hint") == "signup" {
+	page, more := loginPagePath, ""
+	connection := q.Get("connection")
+	if _, ok := h.externalConnection(connection); ok {
+		page, more = socialPagePath, "&connection="+url.QueryEscape(connection)
+	} else if q.Get("screen_hint") == "signup" {
 		page = signupPagePath
 	}
 	// Set by hand: http.Redirect would make the relative Location absolute.
-	w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
+	w.Header().Set("Location", page+"?state="+url.QueryEscape(id)+more)
 	w.WriteHeader(http.StatusFound)
 }
 

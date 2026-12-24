@@ -88,6 +88,17 @@ func (h *SignupPageHandler) post(w http.ResponseWriter, r *http.Request) {
 
 // refusal is the text that refuses the form before any user is created, or "".
 func (h *SignupPageHandler) refusal(q url.Values, email, password string) string {
+	if msg := emailRefusal(email); msg != "" {
+		return msg
+	}
+	if password == "" {
+		return errPasswordRequired
+	}
+	return h.Login.ruleError(q, email, errSignupFailed)
+}
+
+// emailRefusal is the text that refuses email as an address, or "".
+func emailRefusal(email string) string {
 	if email == "" {
 		return errSignupEmailEmpty
 	}
@@ -95,10 +106,7 @@ func (h *SignupPageHandler) refusal(q url.Values, email, password string) string
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
 		return errSignupEmailBad
 	}
-	if password == "" {
-		return errPasswordRequired
-	}
-	return h.Login.ruleError(q, email, errSignupFailed)
+	return ""
 }
 
 // signupErrText is the text that shows why the store refused to create a user.

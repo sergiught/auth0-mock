@@ -162,7 +162,7 @@ func TestSignupPage_Escapes(t *testing.T) {
 	assert.NotContains(t, getLoginPage(r, id).Body.String(), "<script>alert")
 
 	for name, render := range map[string]func(http.ResponseWriter, int, string, string, string, string){
-		"signup": renderSignupPage, "login": renderLoginPage,
+		"signup": renderSignupPage, "login": (&LoginPageHandler{Authorize: &AuthorizeHandler{}}).renderLoginPage,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := httptest.NewRecorder()
