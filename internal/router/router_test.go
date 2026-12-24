@@ -412,6 +412,13 @@ func TestRouter_PasswordTicket(t *testing.T) {
 		})
 	}
 
+	// The body is optional in the spec, so the handler is the one to refuse it.
+	t.Run("empty body", func(t *testing.T) {
+		w := newRouter(t, true, true)("POST", "/api/v2/tickets/password-change", "", "")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "'user_id', or 'connection_id' and 'email', is required.")
+	})
+
 	for name, on := range map[string]struct{ loginPage, store bool }{
 		"no login page": {false, true},
 		"no store":      {true, false},

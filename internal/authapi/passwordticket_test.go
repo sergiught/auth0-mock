@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +31,9 @@ func newTicketFixture(t *testing.T) *ticketFixture {
 	}}
 }
 
-func (f *ticketFixture) ask(contentType, body string) *httptest.ResponseRecorder {
+func (f *ticketFixture) ask(body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, ticketPath, strings.NewReader(body))
-	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	f.h.ServeHTTP(w, req)
 	return w
@@ -43,7 +42,7 @@ func (f *ticketFixture) ask(contentType, body string) *httptest.ResponseRecorder
 // link asks for a ticket with body and returns the path of its link.
 func (f *ticketFixture) link(t *testing.T, body string) string {
 	t.Helper()
-	return ticketLink(t, f.ask("application/json", body))
+	return ticketLink(t, f.ask(body))
 }
 
 // ticketLink checks a ticket answer against the spec and returns the path of its link.
@@ -98,16 +97,6 @@ func TestPasswordTicket(t *testing.T) {
 		assert.Equal(t, http.StatusOK, f.grant("password", "alice@example.com", "n3w-pw", "").Code)
 		user := f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
 		assert.NotContains(t, user.Body.String(), `"email_verified":true`)
-	})
-
-	t.Run("form body", func(t *testing.T) {
-		f := newTicketFixture(t)
-		form := url.Values{"user_id": {"auth0|alice"}, "mark_email_as_verified": {"true"}, "ttl_sec": {"60"}}
-		link := ticketLink(t, f.ask("application/x-www-form-urlencoded", form.Encode()))
-		f.clk.Advance(59 * time.Second)
-		assertChanged(t, postReset(f.r, link, "n3w-pw", "n3w-pw"))
-		user := f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
-		assert.Contains(t, user.Body.String(), `"email_verified":true`)
 	})
 
 	for name, tc := range map[string]struct {
@@ -172,7 +161,7 @@ func TestPasswordTicket_Errors(t *testing.T) {
 		"not JSON":                  {`{`, 400, "Payload validation error: the body cannot be read.", "invalid_body"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := f.ask("application/json", tc.body)
+			w := f.ask(tc.body)
 			assert.Equal(t, tc.status, w.Code)
 			var out struct{ Message, ErrorCode string }
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))

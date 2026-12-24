@@ -2,9 +2,10 @@ package authapi
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -50,8 +51,9 @@ var (
 
 // ServeHTTP makes the link.
 func (h *PasswordTicketHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	req, ok := readPasswordTicket(r)
-	if !ok {
+	var req passwordTicketRequest
+	// The body is optional in the spec; none reads as a request with no fields.
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		writeTicketRefusal(w, errTicketUnreadable)
 		return
 	}
@@ -115,22 +117,6 @@ func (h *PasswordTicketHandler) user(req passwordTicketRequest) (mgmtstore.Login
 		return user, errTicketNoEmail
 	}
 	return user, nil
-}
-
-// readPasswordTicket reads the body in either of the two types the spec takes.
-func readPasswordTicket(r *http.Request) (req passwordTicketRequest, ok bool) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
-		return req, json.NewDecoder(r.Body).Decode(&req) == nil
-	}
-	if err := r.ParseForm(); err != nil {
-		return req, false
-	}
-	f := r.PostForm
-	req = passwordTicketRequest{UserID: f.Get("user_id"), ConnectionID: f.Get("connection_id"), Email: f.Get("email")}
-	// An absent value leaves the zero one; the spec check refused a malformed one.
-	req.TTLSec, _ = strconv.ParseFloat(f.Get("ttl_sec"), 64)
-	req.VerifyEmail, _ = strconv.ParseBool(f.Get("mark_email_as_verified"))
-	return req, true
 }
 
 func writeTicketRefusal(w http.ResponseWriter, e *ticketRefusal) {
