@@ -218,7 +218,8 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 	// Despite h.enrolling, a new password or a reset can end this attempt and
 	// another request can choose another method or phone number, so the methods
 	// are saved only while the login cannot change, and only if it is still as in
-	// st. Deleting a user waits for that too, in OnUserDelete.
+	// st. Deleting a user waits for that too, in OnUserDelete. The MFA settings
+	// can change, so they are looked at again for a method.
 	var code, text string // Why the user was refused.
 	done, err := a.Sessions.CommitPending(id, st, a.now(), func() (lastPage string, err error) {
 		if _, code, text = a.Token.userRefusal(st.User.Subject, org); code != "" {
@@ -228,7 +229,12 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 			code, text = "access_denied", deletedText
 			return "", errUserRefused
 		}
-		return enrollActive(store, enrollKey(store, a.mfaContext(*st.User)), st.Progress)
+		// Without a method there are settings, so the lookup has their key.
+		key, cfg, configured := store.Lookup(a.mfaContext(*st.User))
+		if len(mfaMethods(cfg, configured)) != 0 {
+			return "", mfa.ErrAlreadyEnrolled
+		}
+		return enrollActive(store, key, st.Progress)
 	})
 	switch {
 	case errors.Is(err, session.ErrProgressChanged):

@@ -825,37 +825,67 @@ func TestLoginMFA_RenamedMeanwhile(t *testing.T) {
 	}
 }
 
-// A setup saves the method for the names the user has at the save.
+// A setup saves the method for the names the user has at the save, and only if
+// their settings then give no method.
 func TestLoginMFASetup_RenamedWhileSaving(t *testing.T) {
 	required := true
-	underSubject := false
-	// The user is renamed when the submission reads the clock for the nth time.
-	for n := 1; ; n++ {
-		f := newStoreFixture(t)
-		f.create(aliceWithUsername)
-		setMFAUser(t, f.mfa, "alice", mfa.UserConfig{Required: &required})
-		id := f.authorizePage(t, nil)
-		require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice", "Sup3r-secret!"), id))
-		chooseSetup(t, f.r, id, "otp")
+	for name, tc := range map[string]struct {
+		settings *mfa.UserConfig // Of the new username, when it has any.
+		page     string
+		saved    bool
+	}{
+		"settings without a method": {settings: &mfa.UserConfig{Required: &required}, page: pageSetupRecovery, saved: true},
+		"only a recovery code": {
+			settings: &mfa.UserConfig{Required: &required, Authenticators: []mfa.AuthenticatorConfig{recoveryAuth}},
+			page:     pageRecovery,
+		},
+		"no settings": {page: pageOTP},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The user is renamed when the submission reads the clock for the nth time.
+			for n := 1; ; n++ {
+				f := newStoreFixture(t)
+				f.create(aliceWithUsername)
+				setMFAUser(t, f.mfa, "alice", mfa.UserConfig{Required: &required})
+				if tc.settings != nil {
+					setMFAUser(t, f.mfa, "alicia", *tc.settings)
+				}
+				id := f.authorizePage(t, nil)
+				require.Equal(t, pageSetup, nextPage(t, f.pagePost(id, "alice", "Sup3r-secret!"), id))
+				chooseSetup(t, f.r, id, "otp")
+				before := f.mfa.Users()
 
-		reads := 0
-		f.onRead = func() {
-			if reads++; reads == n {
-				renameAlice(t, f)
+				reads, unsaved := 0, 0
+				f.onRead = func() {
+					if len(authTypes(t, f.mfa, "alice")) == 0 {
+						unsaved++
+					}
+					if reads++; reads == n {
+						renameAlice(t, f)
+					}
+				}
+				w := mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+				f.onRead = nil
+				if reads < n {
+					// This submission was not renamed: it saved, after its last
+					// reading, so the cases above include a rename just before.
+					require.Equal(t, enrolledOTP, authTypes(t, f.mfa, "alice"))
+					require.Equal(t, n-1, unsaved)
+					require.Greater(t, n, 2)
+					return
+				}
+
+				assert.Equal(t, tc.page, nextPage(t, w, id), "renamed at clock reading %d", n)
+				if !tc.saved {
+					assert.Equal(t, before, f.mfa.Users(), "renamed at clock reading %d", n)
+					continue
+				}
+				assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "alicia"), "renamed at clock reading %d", n)
+				after := f.mfa.Users()
+				delete(after, "alicia")
+				delete(before, "alicia")
+				assert.Equal(t, before, after, "renamed at clock reading %d", n)
 			}
-		}
-		mfaPost(f.r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
-		f.onRead = nil
-		if reads < n {
-			require.True(t, underSubject, "no rename led to a save under the subject")
-			return
-		}
-
-		assert.Empty(t, authTypes(t, f.mfa, "alice"), "renamed at clock reading %d", n)
-		// An early rename sends the browser to another page, saving nothing.
-		if _, ok := f.mfa.GetUser("auth0|alice"); ok {
-			assert.Equal(t, enrolledOTP, authTypes(t, f.mfa, "auth0|alice"), "renamed at clock reading %d", n)
-			underSubject = true
-		}
+		})
 	}
 }
