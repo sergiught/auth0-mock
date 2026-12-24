@@ -11,8 +11,8 @@ github.com/benbjohnson/clock v1.1.0/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZx
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 h1:5RVFMOWjMyRy8cARdy79nAmgYw3hK/4HUq48LQ6Wwqo=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1/go.mod h1:ZXNYxsqcloTdSy/rNShjYzMhyjf0LaoftYK0p+A3h40=
-github.com/dlclark/regexp2/v2 v2.16.1 h1:jyhnfv1e//R3oKu5I35hx2k3BdCHfz/KpW6+B/a5WrY=
-github.com/dlclark/regexp2/v2 v2.16.1/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
+github.com/dlclark/regexp2/v2 v2.16.2 h1:P1XnX0qIUaqkMW/qq+FQG38AYC6jrqsYmHmRrlZq36A=
+github.com/dlclark/regexp2/v2 v2.16.2/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/dustin/go-humanize v1.0.0/go.mod h1:HtrtbFcZ19U5GC7JDqmcUSB87Iq5E25KnS6fMYU6eOk=
 github.com/getkin/kin-openapi v0.154.0 h1:hO4Dp5xrMktSYxqHuXNcG0DDiRvYD/yjDa7v4vtxviE=
 github.com/getkin/kin-openapi v0.154.0/go.mod h1:gsgcqzr7KS9yu2SGRe3RAN/GILJGckDIpqZ8LZsCOzY=
