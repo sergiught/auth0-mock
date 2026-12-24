@@ -166,6 +166,12 @@ func (p pendingLogin) stepUpSession() string {
 	return p.user.Session
 }
 
+// backToPassword drops the user of p and all it passed, on a new attempt.
+func (p *pendingLogin) backToPassword() {
+	p.user, p.progress, p.passedAt = nil, PendingProgress{}, time.Time{}
+	p.attempt++
+}
+
 // pass records that MFA was passed at now, unless it already was.
 func (p *pendingLogin) pass(now time.Time) {
 	if p.passedAt.IsZero() {

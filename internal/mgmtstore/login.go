@@ -171,6 +171,28 @@ func (s *Store) RecordLogin(userID string, gen uint64, ip string) {
 	}
 }
 
+// SetPassword stores password for userID, giving one to a user without, sets
+// updated_at to the clock and, with verifyEmail, email_verified to true. It
+// reports false, changing nothing, unless the user is stored at generation gen.
+func (s *Store) SetPassword(userID string, gen uint64, password string, verifyEmail bool) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.colls["/users"]
+	if c == nil || c.objs[userID] == nil || s.gens[userID] != gen {
+		return false
+	}
+	s.secrets[userID] = password
+	o := c.objs[userID]
+	if verifyEmail {
+		o["email_verified"] = true
+	}
+	o["updated_at"] = s.stamp()
+	return true
+}
+
 // EffectivePermissions returns the permission names userID holds, directly and
 // through roles, on audience (any when empty). A non-empty orgID adds the
 // organization's roles of the user; the caller checks membership. A nil store
