@@ -226,9 +226,7 @@ func writeSchema(first *openapi3.SchemaRef, bodies openapi3.SchemaRefs) *openapi
 // against that schema when it gives one), otherwise it is an error. The
 // original object is stored by the caller, untouched.
 func (t target) checkObject(obj Object) error {
-	if t.route.Collection == "/users" {
-		obj = withListedProviders(obj)
-	}
+	obj = withListedProviders(t.route.Collection, obj)
 	if err := t.checkRequest(obj); err != nil {
 		return err
 	}
@@ -241,12 +239,13 @@ func (t target) checkObject(obj Object) error {
 	return checkPresent(project(obj, read, t.proj), read)
 }
 
-// withListedProviders returns a copy of user obj to validate, with auth0 for
-// each identity provider that is an external strategy: the user schema lists
-// only some of them. Anything else is left for the schema to check.
-func withListedProviders(obj Object) Object {
+// withListedProviders returns obj as it is to be validated: a user gets a copy
+// with auth0 for each identity provider that is an external strategy, as the
+// user schema lists only some of them. Anything else is left for the schema to
+// check.
+func withListedProviders(collection string, obj Object) Object {
 	ids, ok := obj["identities"].([]any)
-	if !ok {
+	if !ok || collection != "/users" {
 		return obj
 	}
 	listed := slices.Clone(ids)

@@ -376,7 +376,8 @@ func (s *Store) decodeWrite(r *http.Request, op spec.Operation, body []byte, rou
 // The state is projected first, as GET would, so values the response
 // legitimately redacts or drops (a secret's value) are not held against it.
 func (s *Store) checkWrite(route Route, coll, id string, obj Object, req, read *openapi3.SchemaRef) error {
-	return checkPresent(project(s.prospective(route, coll, id, obj, writeSchemas{req, read}), read, req), read)
+	state := withListedProviders(route.Collection, s.prospective(route, coll, id, obj, writeSchemas{req, read}))
+	return checkPresent(project(state, read, req), read)
 }
 
 // parentOf names the parent item a route's path points at, or the zero

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -359,5 +360,52 @@ func TestCheckObject_Providers(t *testing.T) {
 		require.NoError(t, tg.checkObject(obj))
 		assert.Equal(t, "slack", identity["provider"])
 		assert.Equal(t, []any{identity}, obj["identities"])
+	})
+}
+
+func TestExternalUser_Patch(t *testing.T) {
+	// Not h.do: it holds the response to a schema that lacks some providers.
+	patch := func(t *testing.T, h *harness, id, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		path := "/api/v2/users/" + url.PathEscape(id)
+		op, err := h.v.Resolve("PATCH", path)
+		require.NoError(t, err)
+		w := httptest.NewRecorder()
+		h.s.Serve(w, httptest.NewRequest("PATCH", path, strings.NewReader(body)), op, []byte(body))
+		return w
+	}
+
+	t.Run("every strategy", func(t *testing.T) {
+		h := newHarness(t)
+		for strategy := range externalStrategies {
+			u, err := h.s.ExternalUser(strategy, strategy, "ann@example.com")
+			require.NoError(t, err, strategy)
+			before, ok := h.s.get("/users", u.UserID)
+			require.True(t, ok)
+
+			w := patch(t, h, u.UserID, `{"blocked":true}`)
+			require.Equal(t, http.StatusOK, w.Code, "%s: %s", strategy, w.Body.String())
+			after, ok := h.s.get("/users", u.UserID)
+			require.True(t, ok)
+			assert.Equal(t, true, after["blocked"])
+			assert.Equal(t, before["identities"], after["identities"])
+			var answer Object
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &answer))
+			assert.Equal(t, before["identities"], answer["identities"])
+		}
+	})
+
+	t.Run("still refused", func(t *testing.T) {
+		h := newHarness(t)
+		u, err := h.s.ExternalUser("slack", "slack", "ann@example.com")
+		require.NoError(t, err)
+		w := patch(t, h, u.UserID, `{"blocked":"yes"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "blocked")
+
+		mkUser(t, h.s, `{"user_id":"x|1","connection":"c","identities":[{"connection":"c","provider":"nope","user_id":"1","isSocial":true}]}`, nil)
+		w = patch(t, h, "x|1", `{"blocked":true}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "identities")
 	})
 }
