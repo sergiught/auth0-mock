@@ -190,6 +190,53 @@ A refused sign-up shows the form again with status `400`. The email stays filled
 | The email is taken (`MGMT_STORE`) | `The user already exists.` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
 
+### Reset a password
+
+From release 0.236.0, with `LOGIN_PAGE=true`, the login page has a "Forgot password?" link. No email is sent: the mock shows the reset link on the page. The pages come in this order:
+
+1. `u/reset-password/request?state=<id>` asks for an email address.
+2. "Check Your Email", with the link "Open the reset link."
+3. `u/reset-verify?ticket=<id>`, where the link leads, asks for the new password twice.
+4. "Password Changed!", with a "Back to <client_id>" link to the login page.
+
+The form fields to drive:
+
+| Field | Selector |
+|---|---|
+| Email, on the first page | `#username` (`name=username`) |
+| New password | `#password-reset` (`name=password-reset`) |
+| Re-enter new password | `#re-enter-password` (`name=re-enter-password`) |
+| Submit, on both forms | `button[name=action]` (`value=default`) |
+
+Playwright, for a fresh browser context:
+
+```js
+await page.goto('https://my-app.test/login'); // redirects to the mock's login page
+await page.click('text=Forgot password?');
+await page.fill('#username', 'jane@example.com');
+await page.click('button[name=action]');
+await page.click('text=Open the reset link.');
+await page.fill('#password-reset', 'N3w-secret!');
+await page.fill('#re-enter-password', 'N3w-secret!');
+await page.click('button[name=action]');
+await page.click('text=Back to my-app'); // your client_id
+```
+
+With `MGMT_STORE=true`, a reset for a stored user changes that user's password, see [Password reset in Stored data](/auth0-mock/guides/stored-data/#password-reset). For any other email address, and without `MGMT_STORE`, the pages work and nothing is remembered.
+
+A link works once, and a newer link for the same user cancels the older one. It lasts 5 days on the mock's [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps).
+
+A refused step shows a page with status `400`:
+
+| Case | The page shows |
+|---|---|
+| Empty email | `Please enter an email address` |
+| Empty new password | `Enter a new password.` |
+| Empty second password | `New password confirmation is missing` |
+| The two passwords differ | `Passwords don't match` |
+| The link was used, cancelled or is unknown | `Invalid Link` |
+| The link has expired | `Link Expired` |
+
 ### Namespaces
 
 Browsers can't send the namespace header on a page navigation, so use the path prefix: point your app at `/ns/<id>/` (for example `http://localhost:8080/ns/test-42/`). The login page then stays inside that namespace. See [Parallel tests](/auth0-mock/guides/parallel-tests/). Playwright is the exception: it can add the header to every request. See [Run tests in parallel](/auth0-mock/guides/playwright/#run-tests-in-parallel).

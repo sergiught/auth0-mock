@@ -151,6 +151,50 @@ A stored password never appears in a token, a log, the journal or the page.
 
 With `LOGIN_PAGE=true`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-up) creates a user too, on `Username-Password-Authentication`, with `email_verified` false, and logs it in. If that connection already has the email, the page shows "The user already exists." A new user is not a member of any organization. So a sign-up with a stored `organization` creates the user, then returns `access_denied` to your app (see [Integrity](#integrity)).
 
+### Password reset
+
+With `LOGIN_PAGE=true`, the [password reset pages](/auth0-mock/guides/login-flows/#reset-a-password) change a stored user's password, from release 0.236.0. The user is found by email or username on `Username-Password-Authentication`. A user without a password gets one.
+
+- The next login needs the new password.
+- The user's login sessions end. Refresh tokens and access tokens keep working.
+- A blocked user stays blocked.
+- Deleting the user cancels their reset link.
+
+A test can also ask the Management API for a link. This needs both `LOGIN_PAGE=true` and `MGMT_STORE=true`. `$TOKEN` is any Management API token from the mock:
+
+```bash
+curl -s -X POST http://localhost:8080/api/v2/tickets/password-change \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"user_id":"auth0|alice","mark_email_as_verified":true}'
+```
+
+The answer is `201`:
+
+```json
+{"ticket":"https://localhost:8443/u/reset-verify?ticket=<id>"}
+```
+
+The link starts with `ISSUER_URL`, by default `https://localhost:8443/`. If your browser reaches the mock at another address, set `ISSUER_URL` to that address. Opening the link shows the "Change Your Password" page.
+
+- Send `user_id`, or `connection_id` with `email` for a stored database connection. Send a JSON body; a form body is refused.
+- `ttl_sec` sets how long the link works; the default is 5 days (432000 seconds).
+- `mark_email_as_verified` sets the user's `email_verified` to true when the link is used.
+- `result_url` is accepted and ignored.
+- A stub for this path still wins, with or without `override`.
+
+| Case | Answer |
+|---|---|
+| No stored user matches | `404` `User not found.` |
+| The stored user's `user_id` does not start with `auth0\|` | `400` `The user's main connection does not support this operation.` |
+| `connection_id` is not a stored connection | `400` `The connection with id <id> does not exist.` |
+| The connection is not a database connection | `400` `The user's main connection does not support this operation.` |
+| The user has no email address | `400` `The user does not have an email address.` |
+| `user_id` together with `connection_id` or `email` | `400` `Payload validation error: 'user_id' cannot be combined with 'connection_id' or 'email'.` |
+| Neither `user_id` nor both `connection_id` and `email` | `400` `Payload validation error: 'user_id', or 'connection_id' and 'email', is required.` |
+
+Without both settings the mock makes no link: the path answers from your stubs, or `404`.
+
 ### Organizations
 
 See the last bullet of [Integrity](#integrity) for a login into a stored organization.
