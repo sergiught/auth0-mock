@@ -55,7 +55,60 @@ export default defineConfig({
 				},
 				{ label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
 			],
-			plugins: [starlightLinksValidator(), starlightLlmsTxt()],
+			plugins: [
+				starlightLinksValidator(),
+				starlightLlmsTxt({
+					details:
+						'Read "AI coding agents" first: it covers one full round, from starting the mock to cleaning up. Then read only the topic you need. The abridged and complete sets are over 350 KB each.',
+					// Notes and tips hold facts an agent needs, and collapsing whitespace
+					// puts headings, lists and tables on one line, so keep both.
+					minify: { note: false, tip: false, whitespace: false },
+					// Left out of the abridged set only.
+					exclude: ['index', 'guides/postman', 'reference/architecture', 'reference/upgrading', 'reference/verifying-releases'],
+					customSets: [
+						{
+							label: 'AI coding agents',
+							paths: ['getting-started/ai-agents'],
+							description: 'start the mock, get tokens, stub calls, find out why a call failed, clean up',
+						},
+						{
+							label: 'Install and configure',
+							paths: ['getting-started/installation', 'getting-started/first-request', 'guides/https-tls', 'reference/configuration'],
+							description: 'ways to run it, HTTPS, every setting',
+						},
+						{
+							label: 'Stubs and stored data',
+							paths: ['guides/stubbing', 'guides/stored-data', 'guides/seed-file', 'guides/common-recipes', 'guides/event-streams'],
+							description: 'answers for Management API calls, errors and retries, data that is remembered, event streams',
+						},
+						{
+							label: 'Tokens and login',
+							paths: ['guides/tokens-and-claims', 'guides/login-flows', 'guides/mfa', 'guides/other-grants', 'guides/browser-apps', 'guides/nextjs'],
+							description: 'claims, permissions, expiry, the login page, MFA, device login, token exchange',
+						},
+						{
+							label: 'Test setup',
+							paths: ['guides/testcontainers-and-ci', 'guides/parallel-tests', 'guides/playwright', 'guides/cypress', 'guides/go-sdk'],
+							description: 'Testcontainers, CI, parallel tests, Playwright, Cypress, the Go client',
+						},
+						{
+							label: 'Quickstarts',
+							paths: ['quickstarts/**'],
+							description: 'a first test in Node.js, Python, Go or plain HTTP',
+						},
+						{
+							label: 'Troubleshooting',
+							paths: ['reference/troubleshooting', 'reference/upgrading', 'guides/web-ui'],
+							description: 'errors by their message, what changed between releases, watching requests in the web UI',
+						},
+						{
+							label: "What's mocked",
+							paths: ['reference/whats-mocked'],
+							description: 'which Auth0 endpoints and features work, and what is left out',
+						},
+					],
+				}),
+			],
 			head: [
 				{
 					tag: 'meta',
