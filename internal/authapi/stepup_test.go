@@ -1,6 +1,7 @@
 package authapi
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
+	"github.com/sergiught/auth0-mock/internal/session"
 )
 
 func requireMFAClaims(t *testing.T, claims map[string]any) {
@@ -935,4 +938,84 @@ func TestStepUp_SessionEndsWhileRefusing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A login that passed an MFA page was checked before its old session ended, so
+// finishing it does not refuse it again: that would leave the user with none.
+func TestStepUp_FinishDoesNotRefuseTwice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		blocked           bool
+		wantCode, wantMsg string
+	}{
+		"not a member": {wantCode: "access_denied", wantMsg: notMemberText},
+		"blocked":      {blocked: true, wantCode: "unauthorized", wantMsg: "user is blocked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(storedAlice)
+			f.seedAcme(t)
+			if tc.blocked {
+				f.post(t, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`)
+				f.block(t, "auth0|alice", true)
+			}
+			h := &AuthorizeHandler{PKCE: f.pkce, Sessions: f.sessions, Token: &TokenHandler{Keys: f.keys, Mgmt: f.store, UserGeneration: f.store.UserGeneration}}
+			q := url.Values{
+				"client_id": {"app"}, "redirect_uri": {"https://app/cb"},
+				"response_type": {"code"}, "state": {"s1"}, "organization": {"acme"},
+			}
+			u := session.PendingUser{Subject: "auth0|alice", Login: "alice@example.com", Stored: true, Gen: f.gen("auth0|alice")}
+			finish := func(passedMFA bool) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				h.finishLogin(w, httptest.NewRequest("POST", "/u/"+pageOTP, nil), q, u, time.Now(), passedMFA)
+				return w
+			}
+
+			appCode(t, finish(true))
+			requireErrorRedirect(t, finish(false), tc.wantCode, tc.wantMsg)
+		})
+	}
+}
+
+// randHook calls before ahead of the next read of random bytes.
+type randHook struct{ before func() }
+
+func (h *randHook) Read(p []byte) (int, error) {
+	if before := h.before; before != nil {
+		h.before = nil
+		before()
+	}
+	return rand.Read(p)
+}
+
+// Membership ends while a step-up saves its new method, after the old session
+// was given up: the login still ends with a code and a session. The user has a
+// recovery code already, so saving is the last step.
+func TestStepUp_MembershipEndsWhileSaving(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	f.seedAcme(t)
+	f.post(t, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`)
+	_, cookie := f.pageLogin(t)
+	recovery := recoveryAuth
+	recovery.Active = new(bool) // Not confirmed, so there is still a method to set up.
+	setMFAUser(t, f.mfa, "alice@example.com", withAuthenticators(recovery))
+	extra := stepUpQuery()
+	extra.Set("organization", "acme")
+	page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, extra))
+	require.Equal(t, http.StatusFound, formPostAs(f.r, cookie, page, id, actionForm("otp")).Code)
+
+	// The first random bytes of the submission name the saved method.
+	hook := &randHook{}
+	uuid.SetRand(hook)
+	defer uuid.SetRand(nil)
+	left := 0
+	hook.before = func() {
+		left = f.serve(http.MethodDelete, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`).Code
+	}
+	w := mfaPostAs(f.r, cookie, "u/"+pageSetupOTP, id)
+	require.Equal(t, http.StatusNoContent, left)
+
+	cookie = loginCookieOf(t, w)
+	appCode(t, w)
+	appCode(t, loginPageAuthorize(f.r, cookie, url.Values{"prompt": {"none"}}))
 }

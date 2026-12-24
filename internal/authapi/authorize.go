@@ -184,11 +184,16 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 
 // finish issues the response for subject, resolved at generation gen, starts
 // a session unless the live one is reused, and delivers. Auto-approve and the
-// login page both end here so they cannot drift.
+// login page both end here so they cannot drift. Set mfa when the login asked
+// for or passed MFA and its refusal was already checked.
 func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject, name string, stored bool, authTime time.Time, gen uint64, reuse, mfa bool) {
-	if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
-		deliver(w, u, mode, errorParams(code, text, state))
-		return
+	// A login with mfa was checked already, and the session it stepped up from
+	// is gone: a refusal now would leave the user without one.
+	if !mfa {
+		if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
+			deliver(w, u, mode, errorParams(code, text, state))
+			return
+		}
 	}
 	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, stored, authTime, gen, mfa)
 	if !ok {
