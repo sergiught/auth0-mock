@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/journal"
@@ -23,7 +22,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/router"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 	"github.com/sergiught/auth0-mock/pkg/auth0mock"
 )
 
@@ -31,13 +30,9 @@ import (
 func newNamespaceServer(t *testing.T) (*httptest.Server, *auth0mock.Client) {
 	t.Helper()
 	const issuer = "https://mock/"
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
+	openapiSpec, validator := testkit.Management(t)
 	clk := clock.NewControlled()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: issuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: issuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now})
 	h, err := router.New(router.Deps{
 		Log: zerolog.Nop(), Store: matches.NewStore(), Claims: claims.NewStore(), ClaimMappings: claims.NewMappingStore(),
 		Permissions: permissions.NewStore(), PKCE: pkce.NewStore(pkce.WithNow(clk.Now)), MFA: mfa.NewStore(mfa.WithNow(clk.Now)),

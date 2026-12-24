@@ -12,17 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func TestStoredLoginOutcomes(t *testing.T) {
 	const conn = "Username-Password-Authentication"
-	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(openapi)
-	require.NoError(t, err)
+	openapi, v := testkit.Management(t)
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) })
 
 	create := func(body string) {

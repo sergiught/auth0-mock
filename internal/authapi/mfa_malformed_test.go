@@ -16,6 +16,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // malformedEnv is one router the MFA endpoints run in (store on, store off,
@@ -41,8 +42,7 @@ func malformedEnvs(t *testing.T) map[string]malformedEnv {
 			ms, r = f.mfa, f.r
 		} else {
 			ms = mfa.NewStore(mfa.WithNow(func() time.Time { return now }))
-			ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-			require.NoError(t, err)
+			ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 			r = chi.NewRouter()
 			Mount(Deps{
 				Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
@@ -57,8 +57,7 @@ func malformedEnvs(t *testing.T) map[string]malformedEnv {
 	}
 
 	// MFA not configured: every endpoint must refuse politely.
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/", Log: zerolog.Nop()})
 	envs["mfa-off"] = malformedEnv{r: r, valid: "some-token", used: "used-token"}

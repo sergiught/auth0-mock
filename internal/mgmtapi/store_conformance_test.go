@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,12 +15,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // conformanceFixtures holds create bodies for collections whose minimal body
@@ -51,26 +50,6 @@ var patchFixtures = map[string]string{
 	"/connections/{id}":                 `{"display_name":"a"}`,
 	"/token-exchange-profiles/{id}":     `{"name":"abc"}`,
 	"/experimentation/experiments/{id}": `{"description":"abc"}`,
-}
-
-var sharedSpec struct {
-	once sync.Once
-	s    *spec.Spec
-	v    *spec.Validator
-	err  error
-}
-
-func loadSpec(t *testing.T) (*spec.Spec, *spec.Validator) {
-	t.Helper()
-	sharedSpec.once.Do(func() {
-		sharedSpec.s, sharedSpec.err = spec.Load(api.ManagementOpenAPIJSON)
-		if sharedSpec.err != nil {
-			return
-		}
-		sharedSpec.v, sharedSpec.err = spec.NewValidator(sharedSpec.s)
-	})
-	require.NoError(t, sharedSpec.err)
-	return sharedSpec.s, sharedSpec.v
 }
 
 type conformance struct {
@@ -340,10 +319,9 @@ func (c *conformance) settings(path, base string) {
 // TestStoreConformance drives every handled collection and settings path end
 // to end and checks every 2xx response against the spec.
 func TestStoreConformance(t *testing.T) {
-	s, v := loadSpec(t)
+	s, v := testkit.Management(t)
 	engine := mgmtstore.NewEngine(s, v)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
 	token := mintBearer(t, ks)
 
 	ops := map[string]spec.Operation{}

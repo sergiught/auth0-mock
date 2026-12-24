@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func requireMFAClaims(t *testing.T, claims map[string]any) {
@@ -387,8 +388,7 @@ func TestStepUp_LoginPageOfAStepUp(t *testing.T) {
 }
 
 func TestStepUp_FailureRuleWins(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	errs := authorizeerr.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{
@@ -808,10 +808,9 @@ func TestStepUp_TwoAtOnce(t *testing.T) {
 		// The code store reads the clock under its lock, where no second request
 		// can be served, so it has a clock of its own.
 		clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-		ks, err := jwks.NewKeySet(jwks.Config{
+		ks := testkit.KeySet(t, jwks.Config{
 			Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
 		})
-		require.NoError(t, err)
 		r := chi.NewRouter()
 		Mount(Deps{
 			Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
@@ -1067,8 +1066,7 @@ func TestStepUp_MembershipEndsWhileSaving(t *testing.T) {
 func TestStepUp_WithoutACodeStore(t *testing.T) {
 	for name, loginPage := range map[string]bool{"login page": true, "approved at once": false} {
 		t.Run(name, func(t *testing.T) {
-			ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-			require.NoError(t, err)
+			ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 			r := chi.NewRouter()
 			Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), LoginPage: loginPage})
 			extra := stepUpQuery()

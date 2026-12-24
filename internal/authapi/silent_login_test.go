@@ -16,15 +16,15 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func newSilentRouter(t *testing.T, sessions *session.Store) (chi.Router, *jwks.KeySet, *steppedClock, *authorizeerr.Store) {
 	t.Helper()
 	clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
 	})
-	require.NoError(t, err)
 	errs := authorizeerr.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{

@@ -10,8 +10,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/sergiught/auth0-mock/api"
 )
 
 const minSpec = `{
@@ -300,10 +298,7 @@ func TestValidator_ValidateQueryMatcher(t *testing.T) {
 }
 
 func TestValidator_ValidateEventStreamPayload(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := NewValidator(s)
-	require.NoError(t, err)
+	v := fullValidator(t)
 	op, err := v.Resolve("GET", "/api/v2/events")
 	require.NoError(t, err)
 
@@ -351,10 +346,7 @@ func TestValidator_ValidateEventStreamPayload(t *testing.T) {
 }
 
 func TestValidateRegistrationSkipping(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := NewValidator(s)
-	require.NoError(t, err)
+	v := fullValidator(t)
 	op, err := v.Resolve("POST", "/api/v2/users")
 	require.NoError(t, err)
 
@@ -424,10 +416,7 @@ func TestValidator_ValidateResponse_ErrorEnvelope(t *testing.T) {
 // pointer, which a skip pointer deeper inside does not cover. The skip
 // must apply inside each branch instead.
 func TestValidateRegistrationDeferring(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := NewValidator(s)
-	require.NoError(t, err)
+	v := fullValidator(t)
 
 	emailOp, err := v.Resolve("GET", "/api/v2/email-templates/{templateName}")
 	require.NoError(t, err)
@@ -472,10 +461,7 @@ func TestValidateRegistrationDeferring(t *testing.T) {
 }
 
 func TestValidateRegistrationSkipping_Union(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := NewValidator(s)
-	require.NoError(t, err)
+	v := fullValidator(t)
 
 	usersOp, err := v.Resolve("GET", "/api/v2/users")
 	require.NoError(t, err)

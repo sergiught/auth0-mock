@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const tinySpec = `{
@@ -54,8 +54,7 @@ func newDeps(t *testing.T) (*spec.Spec, *spec.Validator, *matches.Store, *jwks.K
 	v, err := spec.NewValidator(s)
 	require.NoError(t, err)
 	store := matches.NewStore()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	return s, v, store, ks, r
 }
@@ -215,12 +214,8 @@ func TestMount_SubscribeEvents_UsesEventsHandlerInsteadOfGeneric(t *testing.T) {
 	})
 
 	r := chi.NewRouter()
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	s, v := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	require.NoError(t, Mount(MountOpts{
 		Router:        r,
 		Spec:          s,
@@ -245,12 +240,8 @@ func TestMount_SubscribeEvents_Without_Bearer_Is_401(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	r := chi.NewRouter()
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	s, v := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	require.NoError(t, Mount(MountOpts{
 		Router: r, Spec: s, Validator: v, Store: matches.NewStore(),
 		Keys: ks, Log: zerolog.Nop(), EventsHandler: eventsH,
@@ -271,12 +262,8 @@ func TestMount_SubscribeEvents_ErrorStubWinsOverStream(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	r := chi.NewRouter()
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	s, v := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	store := matches.NewStore()
 	require.NoError(t, Mount(MountOpts{
 		Router: r, Spec: s, Validator: v, Store: store,
@@ -314,9 +301,8 @@ func TestMount_PasswordTicket(t *testing.T) {
 	const path = "/api/v2/tickets/password-change"
 	// The spec gives connection_id a default, which validation writes into the body.
 	const body = `{ "user_id":"auth0|a" }`
-	openapi, v := loadSpec(t)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	openapi, v := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 
 	var seen []string
 	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

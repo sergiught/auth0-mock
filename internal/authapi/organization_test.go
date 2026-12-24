@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const acmeOrgID = "org_822b33ad87c148a0"
@@ -64,10 +65,9 @@ func newOrgRouter(t *testing.T) (chi.Router, *jwks.KeySet, *claims.Store) {
 
 func newOrgRouterStrict(t *testing.T, strict bool) (chi.Router, *jwks.KeySet, *claims.Store) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	store := claims.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{
@@ -177,10 +177,9 @@ func TestAuthorize_GlobalClaimOverridesOrg(t *testing.T) {
 }
 
 func TestAuthorize_ClaimMappingOverridesOrg(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	mappings := claims.NewMappingStore()
 	mappings.Set(map[string]string{"tenant": "org_id"})
 	r := chi.NewRouter()

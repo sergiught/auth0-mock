@@ -16,14 +16,14 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const grantPasswordRealm = "http://auth0.com/oauth/grant-type/password-realm"
 
 func newOfflineRouter(t *testing.T, strict bool) (chi.Router, *pkce.Store, *mfa.Store) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	store := pkce.NewStore()
 	ms := mfa.NewStore()
 	r := chi.NewRouter()
@@ -176,8 +176,7 @@ func loginForRefresh(t *testing.T, strict bool) (chi.Router, string) {
 // TestMount_StrictWithoutSessionsCanRefresh checks that strict mode mounted
 // without a session store still issues refresh tokens that work.
 func TestMount_StrictWithoutSessionsCanRefresh(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",

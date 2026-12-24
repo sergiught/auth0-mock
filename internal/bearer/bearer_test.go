@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func newKS(t *testing.T) *jwks.KeySet {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	return ks
 }
 
@@ -110,12 +110,11 @@ func TestMiddleware_RequireAudience_Mismatch401(t *testing.T) {
 func TestMiddleware_RejectsAfterClockAdvance(t *testing.T) {
 	t.Parallel()
 	var now time.Time
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer:         "https://mock/",
 		AccessTokenTTL: time.Hour,
 		Now:            func() time.Time { return now },
 	})
-	require.NoError(t, err)
 
 	mintAt := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	now = mintAt
@@ -177,8 +176,7 @@ func TestMiddleware_NonBearerOrEmptyToken_MissingBearer(t *testing.T) {
 }
 
 func TestMiddlewareAutoIssuer(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "auto", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "auto", AccessTokenTTL: time.Hour})
 	tok, err := ks.Mint(jwks.MintOpts{Subject: "u", TTL: time.Hour, Issuer: "http://h:1/"})
 	require.NoError(t, err)
 	h := Middleware(ks, "")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

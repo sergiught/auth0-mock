@@ -14,6 +14,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const scopedSpec = `{
@@ -38,8 +39,7 @@ func scopedRouter(t *testing.T, requireScopes bool) (chi.Router, *jwks.KeySet) {
 	require.NoError(t, err)
 	v, err := spec.NewValidator(s)
 	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	require.NoError(t, Mount(MountOpts{
 		Router: r, Spec: s, Validator: v, Store: matches.NewStore(), Keys: ks,

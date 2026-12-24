@@ -15,6 +15,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func TestMaxAge_LoginPageOff(t *testing.T) {
@@ -220,10 +221,9 @@ func newMaxAgeStore(t *testing.T, loginPage bool) (*storeFixture, *steppedClock)
 	t.Helper()
 	f := newStoreFixture(t)
 	clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
 	})
-	require.NoError(t, err)
 	f.r = chi.NewRouter()
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",

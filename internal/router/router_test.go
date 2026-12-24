@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
@@ -23,7 +22,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/router"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
@@ -33,14 +32,10 @@ import (
 // mounting them over a nil store that panics on first request.
 func TestNew_DefaultsClaimMappings(t *testing.T) {
 	t.Parallel()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{
+	openapiSpec, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 
 	h, err := router.New(router.Deps{
 		Log:             zerolog.Nop(),
@@ -67,14 +62,10 @@ func TestNew_DefaultsClaimMappings(t *testing.T) {
 // entry in the journal.
 func TestNew_JournalRecordsRecoveredPanic(t *testing.T) {
 	t.Parallel()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{
+	openapiSpec, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	j := journal.New(10)
 
 	h, err := router.New(router.Deps{
@@ -109,14 +100,10 @@ func TestNew_JournalRecordsRecoveredPanic(t *testing.T) {
 // it with its journal and a valid bearer token.
 func newCORSRouter(t *testing.T, origins []string) (http.Handler, *journal.Journal, string) {
 	t.Helper()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{
+	openapiSpec, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	j := journal.New(10)
 
 	h, err := router.New(router.Deps{
@@ -237,16 +224,12 @@ func TestRouter_CORSEventsStillStream(t *testing.T) {
 // is a router construction error naming the entry.
 func TestRouter_CORSInvalidOriginFailsStartup(t *testing.T) {
 	t.Parallel()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{
+	openapiSpec, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 
-	_, err = router.New(router.Deps{
+	_, err := router.New(router.Deps{
 		Log:                zerolog.Nop(),
 		Store:              matches.NewStore(),
 		Claims:             claims.NewStore(),
@@ -269,14 +252,10 @@ func newTrafficRouter(t *testing.T, namespaceMax int, log *traffic.Log) http.Han
 
 func newTrafficRouterLimit(t *testing.T, namespaceMax int, log *traffic.Log, maxBody int64) http.Handler {
 	t.Helper()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{
+	openapiSpec, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 
 	h, err := router.New(router.Deps{
 		Log:             zerolog.Nop(),
@@ -345,12 +324,8 @@ func TestNew_TrafficOffInstallsNoMiddleware(t *testing.T) {
 }
 
 func TestRouter_PasswordTicket(t *testing.T) {
-	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapi)
-	require.NoError(t, err)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	openapi, validator := testkit.Management(t)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 
 	newRouter := func(t *testing.T, loginPage, store bool) func(method, path, contentType, body string) *httptest.ResponseRecorder {
 		t.Helper()

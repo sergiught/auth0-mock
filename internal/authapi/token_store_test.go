@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/jwks"
@@ -27,7 +25,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const (
@@ -53,28 +51,6 @@ type storeFixture struct {
 	storeTime time.Time
 }
 
-var (
-	specOnce      sync.Once
-	sharedSpecDoc *spec.Spec
-	sharedSpecVal *spec.Validator
-	sharedSpecErr error
-)
-
-// sharedSpec parses the Management API spec and builds its validator once per
-// test binary; both are read-only after construction, and parsing costs
-// hundreds of milliseconds.
-func sharedSpec(t *testing.T) (*spec.Spec, *spec.Validator) {
-	t.Helper()
-	specOnce.Do(func() {
-		sharedSpecDoc, sharedSpecErr = spec.Load(api.ManagementOpenAPIJSON)
-		if sharedSpecErr == nil {
-			sharedSpecVal, sharedSpecErr = spec.NewValidator(sharedSpecDoc)
-		}
-	})
-	require.NoError(t, sharedSpecErr)
-	return sharedSpecDoc, sharedSpecVal
-}
-
 func newStoreFixture(t *testing.T) *storeFixture { return newStoreFixtureStrict(t, false) }
 
 func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
@@ -86,7 +62,7 @@ func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 // dump is set, the debug request dump in front of every route.
 func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump io.Writer) *storeFixture {
 	t.Helper()
-	openapi, v := sharedSpec(t)
+	openapi, v := testkit.Management(t)
 	f := &storeFixture{storeTime: time.Unix(0, 0), mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore(), errs: authorizeerr.NewStore()}
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return f.storeTime }).WithLogger(log)
 	f.store = store
@@ -96,8 +72,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 		}
 		return time.Now()
 	}
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: now})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: now})
 	f.keys = ks
 	f.r = chi.NewRouter()
 	if dump != nil {
@@ -479,8 +454,7 @@ func TestPermissionsNeedRBACSwitch(t *testing.T) {
 	f.seedRoleUser(t)
 	// Rebuild the router without a permissions store.
 	r := chi.NewRouter()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), Mgmt: f.store, Sessions: f.sessions})
 	form := url.Values{"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"}, "password": {"x"}, "audience": {permAudA}}
 	assert.NotContains(t, jwtClaims(t, decodeToken(t, postTokenForm(r, form)).AccessToken), "permissions")

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const bye = "https%3A%2F%2Fapp%2Fbye"
@@ -57,8 +58,7 @@ func TestOIDCLogout_ClientIDAloneIsEnough(t *testing.T) {
 }
 
 func TestOIDCLogout_StateMergesIntoExistingQuery(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop()})
 
@@ -133,8 +133,7 @@ func TestOIDCLogout_PostForm(t *testing.T) {
 
 func newPermissiveLogoutRouter(t *testing.T) http.Handler {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop()})
 	return r

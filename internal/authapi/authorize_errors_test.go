@@ -16,14 +16,14 @@ import (
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/pkce"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func newAuthRouterWithErrors(t *testing.T, allowed ...string) (chi.Router, *authorizeerr.Store, *pkce.Store) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	errs := authorizeerr.NewStore()
 	p := pkce.NewStore()
 	r := chi.NewRouter()

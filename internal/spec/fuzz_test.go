@@ -1,24 +1,13 @@
 package spec
 
-import (
-	"testing"
-
-	"github.com/sergiught/auth0-mock/api"
-)
+import "testing"
 
 // FuzzResolve feeds arbitrary method/path pairs through the OpenAPI router.
 // Paths come straight off untrusted HTTP requests, so Resolve must return a
 // clean (Operation, error) for any input and never panic inside the matcher.
 // The single contract checked here: a nil error implies a resolved template.
 func FuzzResolve(f *testing.F) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	if err != nil {
-		f.Fatalf("load spec: %v", err)
-	}
-	v, err := NewValidator(s)
-	if err != nil {
-		f.Fatalf("new validator: %v", err)
-	}
+	v := fullValidator(f)
 
 	f.Add("GET", "/api/v2/users")
 	f.Add("POST", "/api/v2/clients")

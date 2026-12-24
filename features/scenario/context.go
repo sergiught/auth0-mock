@@ -25,7 +25,6 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/tidwall/gjson"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/journal"
@@ -38,7 +37,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/router"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/server"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
@@ -285,20 +284,13 @@ func (c *Context) boot(o bootOptions) error {
 	if err != nil {
 		t.Fatalf("jwks: %v", err)
 	}
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	if err != nil {
-		t.Fatalf("spec: %v", err)
-	}
+	openapiSpec, validator := testkit.Management(t)
 	store := matches.NewStore()
 	claimsStore := claims.NewStore()
 	claimMappings := claims.NewMappingStore()
 	permsStore := permissions.NewStore()
 	pkceStore := pkce.NewStore(pkce.WithNow(clk.Now))
 	mfaStore := mfa.NewStore(mfa.WithNow(clk.Now))
-	validator, err := spec.NewValidator(openapiSpec)
-	if err != nil {
-		t.Fatalf("spec validator: %v", err)
-	}
 	var mgmtEngine *mgmtstore.Engine
 	var mgmtStore *mgmtstore.Store
 	if o.mgmtStore {

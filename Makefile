@@ -6,10 +6,11 @@ BINARY_NAME = auth0-mock
 COVERAGE_DIR = $(CURDIR)/coverage
 
 # Packages measured for coverage: everything except the godog acceptance-test
-# harness (features/scenario), which is test scaffolding, not production code.
+# harness (features/scenario) and the shared test helpers (internal/testkit),
+# which are test scaffolding, not production code.
 # Kept in sync with the `ignore` list in codecov.yml so local `make coverage`
 # totals match the Codecov report.
-COVERPKG = $(shell go list ./... | grep -v '/features/scenario' | paste -sd,)
+COVERPKG = $(shell go list ./... | grep -vE '/(features/scenario|internal/testkit)$$' | paste -sd,)
 
 # Build metadata baked into the binary via -ldflags="-X ..." so that
 # `auth0-mock -version` reports something useful from local builds too
