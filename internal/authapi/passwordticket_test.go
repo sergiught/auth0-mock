@@ -52,7 +52,7 @@ func ticketLink(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	_, v := sharedSpec(t)
+	_, v := testkit.Management(t)
 	op, err := v.Resolve(http.MethodPost, ticketPath)
 	require.NoError(t, err)
 	require.Equal(t, spec.PasswordTicketOperationID, op.Op.OperationID)

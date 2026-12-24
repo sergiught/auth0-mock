@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mfa"
@@ -18,26 +17,13 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
-var (
-	validatorOnce sync.Once
-	validator     *spec.Validator
-	validatorErr  error
-)
-
-// newValidator builds the (slow) spec validator once per test binary.
 func newValidator(t *testing.T) *spec.Validator {
 	t.Helper()
-	validatorOnce.Do(func() {
-		var s *spec.Spec
-		s, validatorErr = spec.Load(api.ManagementOpenAPIJSON)
-		if validatorErr == nil {
-			validator, validatorErr = spec.NewValidator(s)
-		}
-	})
-	require.NoError(t, validatorErr)
-	return validator
+	_, v := testkit.Management(t)
+	return v
 }
 
 const full = `
@@ -374,12 +360,8 @@ var (
 // newMgmtStore returns an empty store backed by an engine built once per test binary.
 func newMgmtStore(t *testing.T) *mgmtstore.Store {
 	t.Helper()
-	v := newValidator(t)
-	engineOnce.Do(func() {
-		s, err := spec.Load(api.ManagementOpenAPIJSON)
-		require.NoError(t, err)
-		engine = mgmtstore.NewEngine(s, v)
-	})
+	s, v := testkit.Management(t)
+	engineOnce.Do(func() { engine = mgmtstore.NewEngine(s, v) })
 	return engine.NewStore(time.Now)
 }
 

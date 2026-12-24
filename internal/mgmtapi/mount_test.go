@@ -301,7 +301,7 @@ func TestMount_PasswordTicket(t *testing.T) {
 	const path = "/api/v2/tickets/password-change"
 	// The spec gives connection_id a default, which validation writes into the body.
 	const body = `{ "user_id":"auth0|a" }`
-	openapi, v := loadSpec(t)
+	openapi, v := testkit.Management(t)
 	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 
 	var seen []string

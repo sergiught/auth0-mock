@@ -18,7 +18,7 @@ func requestErr(t *testing.T, v *Validator, method, path, body string) error {
 	return v.ValidateRequest(req, Operation{})
 }
 
-func fullValidator(t *testing.T) *Validator {
+func fullValidator(t testing.TB) *Validator {
 	t.Helper()
 	s := sharedDoc(t)
 	v, err := NewValidator(s)
