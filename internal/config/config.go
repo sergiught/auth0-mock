@@ -129,7 +129,8 @@ type Specification struct {
 	// login form at /u/login instead of approving the login on the spot.
 	// Submitting the form logs in as the typed email. Off (default) keeps
 	// the instant auto-approve. When MFA is on for the user, the form and
-	// /activate also ask for a second factor after the password.
+	// /activate also ask for a second factor after the password. With
+	// screen_hint=signup it is a sign-up form at /u/signup.
 	LoginPage bool `env:"LOGIN_PAGE"`
 
 	// MgmtStore makes the Management API remember what is written to it:
