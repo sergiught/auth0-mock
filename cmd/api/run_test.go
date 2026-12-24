@@ -72,9 +72,15 @@ func TestUsage_ListsEverySetting(t *testing.T) {
 		if !assert.True(t, ok, "%s is missing from the help", p.Key) {
 			continue
 		}
-		if p.DefaultValue != "" {
-			assert.Contains(t, text, "(default "+p.DefaultValue+")", p.Key)
+		stated := ""
+		if m := regexp.MustCompile(`\(default ([^)]+)\)`).FindStringSubmatch(text); m != nil {
+			stated = m[1]
 		}
+		want := p.DefaultValue
+		if want == "" && stated != "" {
+			want = "false" // Without envDefault, only a switch has a default to state.
+		}
+		assert.Equal(t, want, stated, "default of %s", p.Key)
 		delete(listed, p.Key)
 	}
 	assert.Empty(t, listed, "the help lists settings that config does not read")
