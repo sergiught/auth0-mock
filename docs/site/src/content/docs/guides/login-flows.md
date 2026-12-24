@@ -277,7 +277,7 @@ curl -s http://localhost:8080/userinfo -H "Authorization: Bearer ${TOKEN}" | jq 
 
 #### Who logs in
 
-The `sub` is the connection's strategy, a `|` and 21 digits. For the connection `google-oauth2` with nothing stored, it starts with `google-oauth2|`. The digits come from the connection name and the email, ignoring case and surrounding space. So the same email on the same connection is always the same user, on every run. The tokens and `/userinfo` carry the email you typed, `email_verified: true`, and a `name`, `nickname` and `picture` made from the email. A stored user that you created yourself keeps its own `user_id` and profile.
+The `sub` is the connection's strategy, a `|` and 21 digits. For the connection `google-oauth2` with nothing stored, it starts with `google-oauth2|`. The digits come from the connection name and the email, ignoring case and surrounding space. So the same email on the same connection is always the same user, on every run. The tokens and `/userinfo` carry the email you typed, `email_verified: true`, and a `name`, `nickname` and `picture` made from the email. With `MGMT_STORE=true` they carry the stored user's profile instead, so a user you created yourself keeps its own `user_id` and profile.
 
 [MFA](/auth0-mock/guides/mfa/#mfa-on-the-login-page) and [organizations](#organizations) apply as on the login page. With `MGMT_STORE=true`, the login also creates or finds a stored user, see [Social logins in Stored data](/auth0-mock/guides/stored-data/#social-logins).
 
@@ -309,10 +309,10 @@ A refused email shows the form again with status `400`:
 |---|---|
 | Empty email | `Please enter an email address` |
 | Not an email address | `Email is not valid.` |
-| A [failure rule](#fail-a-login) on `username` matches the email | The rule's `error_description`, or `Something went wrong, please try again later` |
+| A [failure rule](#fail-a-login) on `username` or `connection` matches | The rule's `error_description`, or `Something went wrong, please try again later` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
 
-To test a provider failure, add a [login error](#test-login-errors) rule on `connection`. `/authorize` then returns the error to your app and no page is shown:
+To test a provider failure, add a [login error](#test-login-errors) rule on `connection`. When your app sends that `connection`, `/authorize` returns the error to your app and no page is shown. A login that starts with a button on the login page sends no `connection` to `/authorize`, so the stand-in page shows the rule's `error_description` after Continue, with status `400`:
 
 ```bash
 curl -s -X POST http://localhost:8080/admin0/authorize-errors \
