@@ -394,9 +394,18 @@ func TestSignupPage_Organization(t *testing.T) {
 	assert.Len(t, f.users(t), 1)
 }
 
+// fullStoreErr stands in for the store's own error, which is not exported.
+// Filling a store takes over a minute with the race detector on.
+type fullStoreErr struct{}
+
+func (fullStoreErr) Error() string        { return "full" }
+func (fullStoreErr) Is(target error) bool { return target != mgmtstore.ErrUserExists }
+
 func TestSignupErrText(t *testing.T) {
 	for _, err := range []error{mgmtstore.ErrUserExists, fmt.Errorf("signup: %w", mgmtstore.ErrUserExists)} {
 		assert.Equal(t, "The user already exists.", signupErrText(err))
 	}
+	require.True(t, mgmtstore.IsLimit(fullStoreErr{}))
+	assert.Equal(t, "Too many users in the mock store", signupErrText(fullStoreErr{}))
 	assert.Equal(t, "Something went wrong, please try again later", signupErrText(errors.New("boom")))
 }
