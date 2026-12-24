@@ -652,6 +652,26 @@ func TestStepUp_AuthTimeIsWhenMFAWasPassed(t *testing.T) {
 		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
 	})
 
+	t.Run("step-up", func(t *testing.T) {
+		r, factors, _, clk := newMFAPageRouter(t)
+		setMFAUser(t, factors, "jane@example.com", withAuthenticators(recoveryAuth))
+		cookie := passwordSession(t, r)
+		challenge, id := stepUpPage(t, loginPageAuthorize(r, cookie, stepUpQuery()))
+		clk.Advance(time.Minute)
+		page := nextPage(t, formPostAs(r, cookie, challenge, id, otpForm(mfa.AcceptedRecoveryCode)), id)
+
+		passed := clk.Now()
+		clk.Advance(3 * time.Minute)
+		w := formPostAs(r, cookie, "u/"+page, id, savedForm())
+		claims := exchangedIDClaims(t, r, appCode(t, w))
+		requireMFAClaims(t, claims)
+		assert.InDelta(t, passed.Unix(), claims["auth_time"], 0)
+
+		// The new session keeps that time.
+		code := appCode(t, loginPageAuthorize(r, loginCookieOf(t, w), nil))
+		assert.InDelta(t, passed.Unix(), exchangedIDClaims(t, r, code)["auth_time"], 0)
+	})
+
 	t.Run("device", func(t *testing.T) {
 		r, factors, _, clk := newMFAPageRouter(t)
 		factors.SetRequired(true)
