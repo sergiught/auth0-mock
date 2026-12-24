@@ -39,6 +39,18 @@ Read this when something behaves differently after you pull a newer image. Only 
 - **What you see:** with `LOGIN_PAGE=true`, the user gets an MFA page, even when MFA is off. With the login page off, the login is approved at once and counts as MFA passed. With `prompt=none` the answer is `login_required`.
 - **What to do:** send `acr_values` only on the step-up request, not in your app's default parameters. See [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). ([#180](https://github.com/sergiught/auth0-mock/pull/180))
 
+### The login page has a "Forgot password?" link
+
+- **Who:** you run with `LOGIN_PAGE=true` and your test finds the password field by the text "password". Or you run with `MGMT_STORE=true` too and your app calls `POST /api/v2/tickets/password-change` without a stub.
+- **What you see:** a loose text selector for "password" matches two elements. The ticket endpoint answers `201` with a working link for a stored user; it answered `404` before.
+- **What to do:** use the field's own selector, `#password`. To keep an answer of your own on the ticket endpoint, register a stub: a stub still wins. See [Reset a password](/auth0-mock/guides/login-flows/#reset-a-password). ([#185](https://github.com/sergiught/auth0-mock/pull/185))
+
+### A social `connection` opens a stand-in page
+
+- **Who:** you run with `LOGIN_PAGE=true` and your app sends a social or company `connection`, such as `google-oauth2`. Or you run with `MGMT_STORE=true` too, have social or company connections stored, and your test clicks a button by the name `Continue`.
+- **What you see:** `/u/social` instead of the password form, so a test that fills `#username` times out. The user's `sub` is `<strategy>|<21 digits>`, not the typed email. On the login page, a loose `Continue` selector matches more than one button. A session from another login is not reused for a request with a social or company `connection`, and `prompt=none` answers `login_required`.
+- **What to do:** fill `#email` and click `Continue`, or leave `connection` out to log in with a password. Match the button exactly: `getByRole('button', { name: 'Continue', exact: true })`. If a silent login fails, log in through that connection first, or leave `connection` out of the silent request to keep the user of the session you have. See [Social login](/auth0-mock/guides/login-flows/#social-login). ([#186](https://github.com/sergiught/auth0-mock/pull/186))
+
 ## From release 0.235.0
 
 ### Management API calls need the right scope
