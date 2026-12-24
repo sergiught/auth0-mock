@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
+	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
@@ -419,6 +420,103 @@ func TestSocialPage_MFA(t *testing.T) {
 	w = loginPageAuthorize(r, loginCookieOf(t, w), codeQuery(url.Values{"connection": {google}}))
 	_, idToken = loginExchange(t, r, redirectCode(t, w))
 	assert.Equal(t, sub, idToken["sub"])
+}
+
+// requireBackAtSocial asserts that w sends the browser to the stand-in page of
+// the login id, without logging anyone in.
+func requireBackAtSocial(t *testing.T, w *httptest.ResponseRecorder, id string) {
+	t.Helper()
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	assert.Equal(t, "social?state="+url.QueryEscape(id)+"&connection="+google, w.Header().Get("Location"))
+	assert.Empty(t, w.Header().Get("Set-Cookie"))
+}
+
+// socialStepUp logs jane@example.com in through google and starts a step-up of
+// that session with a request for the same connection.
+func socialStepUp(t *testing.T, r chi.Router) (cookie *http.Cookie, page, id string) {
+	t.Helper()
+	cookie = loginCookieOf(t, postSocial(r, startSocial(t, r, google, nil), google, "jane@example.com"))
+	q := codeQuery(stepUpQuery())
+	q.Set("connection", google)
+	page, id = stepUpPage(t, loginPageAuthorize(r, cookie, q))
+	return cookie, page, id
+}
+
+// requireSocialLogin logs in on the stand-in page of the login id, passes MFA
+// and asserts that the app gets the social user.
+func requireSocialLogin(t *testing.T, r chi.Router, id string) {
+	t.Helper()
+	page := nextPage(t, postSocial(r, id, google, "jane@example.com"), id)
+	w := mfaPost(r, page, id, otpForm(mfa.AcceptedOTP))
+	_, idToken := loginExchange(t, r, redirectCode(t, w))
+	assert.Equal(t, mgmtstore.ExternalSubject(google, google, "jane@example.com"), idToken["sub"])
+}
+
+// A pending login of a social request that has no user is back at the stand-in
+// page, never at the password.
+func TestSocialPage_StepUp(t *testing.T) {
+	t.Run("logged out", func(t *testing.T) {
+		r, _, _, _ := newMFAPageRouter(t)
+		cookie, page, id := socialStepUp(t, r)
+		logout(t, r, cookie)
+
+		requireBackAtSocial(t, getAs(r, cookie, "/"+page+"?state="+url.QueryEscape(id)), id)
+		requireBackAtSocial(t, mfaPostAs(r, cookie, page, id), id)
+		requireSocialLogin(t, r, id)
+	})
+
+	t.Run("stored user deleted", func(t *testing.T) {
+		f := newStoreFixture(t)
+		cookie, page, id := socialStepUp(t, f.r)
+		sub := mgmtstore.ExternalSubject(google, google, "jane@example.com")
+		w := f.serve(http.MethodDelete, "/api/v2/users/"+url.PathEscape(sub), "")
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+		requireBackAtSocial(t, getAs(f.r, cookie, "/"+page+"?state="+url.QueryEscape(id)), id)
+		requireSocialLogin(t, f.r, id)
+	})
+
+	t.Run("MFA page before the login", func(t *testing.T) {
+		r, factors, _, _ := newMFAPageRouter(t)
+		factors.SetRequired(true)
+		id := startSocial(t, r, google, nil)
+
+		requireBackAtSocial(t, mfaGet(r, pageOTP, id), id)
+		requireSocialLogin(t, r, id)
+	})
+
+	t.Run("session ends while submitting", func(t *testing.T) {
+		// The session ends when the submission reads the clock for the nth time.
+		for n := 1; ; n++ {
+			r, _, sessions, clk := newMFAPageRouter(t)
+			cookie, page, id := socialStepUp(t, r)
+			reads := 0
+			clk.onRead = func() {
+				if reads++; reads == n {
+					sessions.EndLogin(cookie.Value)
+				}
+			}
+			w := mfaPostAs(r, cookie, page, id)
+			clk.onRead = nil
+			if strings.HasPrefix(w.Header().Get("Location"), "https://app/cb?code=") {
+				require.Greater(t, n, 1)
+				return
+			}
+			require.GreaterOrEqual(t, reads, n)
+			requireBackAtSocial(t, w, id)
+		}
+	})
+
+	t.Run("session from a button", func(t *testing.T) {
+		r, _, _, _ := newMFAPageRouter(t)
+		login := pageID(t, loginPageAuthorize(r, nil, codeQuery(nil)))
+		cookie := loginCookieOf(t, postSocial(r, login, google, "jane@example.com"))
+		page, id := stepUpPage(t, loginPageAuthorize(r, cookie, codeQuery(stepUpQuery())))
+		logout(t, r, cookie)
+
+		requireBackAtPassword(t, getAs(r, cookie, "/"+page+"?state="+url.QueryEscape(id)), id)
+		requireBackAtPassword(t, mfaPostAs(r, cookie, page, id), id)
+	})
 }
 
 func TestSocialPage_Organization(t *testing.T) {

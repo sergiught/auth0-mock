@@ -12,7 +12,7 @@ import (
 )
 
 // socialPagePath is relative, like loginPagePath.
-const socialPagePath = "u/social"
+const socialPagePath = "u/" + socialPageName
 
 // SocialPageHandler serves /u/social, which stands in for the page of a social
 // or enterprise provider. It works on the same pending login as the login page.

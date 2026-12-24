@@ -216,16 +216,23 @@ func (h *AuthorizeHandler) loginFor(r *http.Request, q url.Values) (string, sess
 // page when q names a social or enterprise connection.
 func (h *AuthorizeHandler) showLoginPage(w http.ResponseWriter, q url.Values) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
-	page, more := loginPagePath, ""
-	connection := q.Get("connection")
-	if _, ok := h.externalConnection(connection); ok {
-		page, more = socialPagePath, "&connection="+url.QueryEscape(connection)
-	} else if q.Get("screen_hint") == "signup" {
+	page := loginPagePath
+	if q.Get("screen_hint") == "signup" {
 		page = signupPagePath
 	}
-	// Set by hand: http.Redirect would make the relative Location absolute.
-	w.Header().Set("Location", page+"?state="+url.QueryEscape(id)+more)
-	w.WriteHeader(http.StatusFound)
+	writeRedirect(w, h.startLocation(page, socialPagePath, id, q))
+}
+
+// startLocation is where the pending login id of the query q starts: the
+// stand-in page at social when q names a social or enterprise connection, else
+// page.
+func (h *AuthorizeHandler) startLocation(page, social, id string, q url.Values) string {
+	state := "?state=" + url.QueryEscape(id)
+	connection := q.Get("connection")
+	if _, ok := h.externalConnection(connection); ok {
+		return social + state + "&connection=" + url.QueryEscape(connection)
+	}
+	return page + state
 }
 
 // tooOld reports whether a login at authTime is older than the request's

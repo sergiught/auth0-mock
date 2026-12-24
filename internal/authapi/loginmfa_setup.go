@@ -3,6 +3,7 @@ package authapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -292,13 +293,20 @@ func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text 
 }
 
 // changedLogin answers for the login id that changed during the request: one
-// whose session ended is back at the password.
+// whose session ended is back where it started.
 func (h *LoginMFAHandler) changedLogin(id string) http.HandlerFunc {
 	a := h.Authorize
 	if st, ok := a.Sessions.PendingState(id, a.now()); ok && st.User == nil {
-		return sendTo(loginPageName, id)
+		return h.startAgain(id, st.Query)
 	}
 	return invalidLogin
+}
+
+// startAgain answers for the pending login id of the query q that has no user:
+// it goes back to the password, or to the stand-in page.
+func (h *LoginMFAHandler) startAgain(id string, q url.Values) http.HandlerFunc {
+	location := h.Authorize.startLocation(loginPageName, socialPageName, id, q)
+	return func(w http.ResponseWriter, _ *http.Request) { writeRedirect(w, location) }
 }
 
 // invalidLogin answers for a login that is unknown, used or expired.
