@@ -164,7 +164,7 @@ No refresh token in the response at all? In strict mode one is issued only when 
 
 ## /u/login or /activate returns 404
 
-`/u/login`, `/u/signup`, `/u/reset-password/request`, `/u/reset-verify` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
+`/u/login`, `/u/signup`, `/u/social`, `/u/reset-password/request`, `/u/reset-verify` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest

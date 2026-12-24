@@ -113,7 +113,7 @@ Links between objects are stored too. Each path below lists, adds or removes lin
 
 ## Logins
 
-With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked. The exception is a deleted user: its name is refused until a user with that name is stored again (see [Integrity](#integrity)).
+With the store on, a login that names a stored user uses that user. A login that names nobody stored behaves as it does with the store off: any password works, `sub` is the name you typed, and nothing is checked. The exception is a deleted user: its name is refused until a user with that name is stored again (see [Integrity](#integrity)). A [social login](#social-logins) differs too: it creates the user.
 
 ### Finding the user
 
@@ -123,6 +123,7 @@ The login name matches a stored user's `email` or `username`, ignoring case and 
 |---|---|
 | `password-realm` grant | the `realm` |
 | `password` grant, the login page, the sign-up page and the device `/activate` step | `Username-Password-Authentication` |
+| [Social login](/auth0-mock/guides/login-flows/#social-login) page | the `connection` |
 
 A user created through the API or the seed file needs that `connection` (the Management API sets it for you).
 
@@ -133,7 +134,7 @@ A user created through the API or the seed file needs that `connection` (the Man
 - **Profile.** The ID token and `/userinfo` take `email`, `email_verified`, `name`, `nickname`, `picture` and `updated_at` from the stored user. A [claims overlay and claim mappings](/auth0-mock/guides/login-flows/) still apply on top, on the access token and `/userinfo` (not the ID token).
 - **Counters.** Each successful login adds one to `logins_count` and sets `last_login` to the mock's clock and `last_ip` to the caller's address.
 - **`permissions`.** The claim replaces the list you set with [`/admin0/permissions`](/auth0-mock/reference/whats-mocked/) for that audience. It holds the user's direct permissions plus the permissions of the user's roles for that audience. When the login names a stored organization, it also holds the permissions of the user's roles in that organization. An empty list leaves the claim out. Roles themselves never go in a token.
-- **Where it applies.** Only the login page, the sign-up page, `/activate` and the password grants log in a stored user. An `/authorize` request that skips the page (`login_hint` or the default subject) never resolves one, and a `login_hint` or typed name that merely equals a `user_id` is not a stored login.
+- **Where it applies.** Only the login page, the sign-up page, the [social login](#social-logins) page, `/activate` and the password grants log in a stored user. An `/authorize` request that skips the page (`login_hint` or the default subject) never resolves one, and a `login_hint` or typed name that merely equals a `user_id` is not a stored login.
 - **Refresh.** A refreshed token is built the same way, so it follows later changes to the user's roles. Deleting the user or blocking them ends refreshing, and also silent re-login (`prompt=none` or a live login session on `/authorize` and `/activate`), the code exchange and the device-code poll.
 
 ### Refusals
@@ -194,6 +195,18 @@ The link starts with `ISSUER_URL`, by default `https://localhost:8443/`. If your
 | Neither `user_id` nor both `connection_id` and `email` | `400` `Payload validation error: 'user_id', or 'connection_id' and 'email', is required.` |
 
 Without both settings the mock makes no link: the path answers from your stubs, or `404`.
+
+### Social logins
+
+With `LOGIN_PAGE=true`, a login on the [social login](/auth0-mock/guides/login-flows/#social-login) page uses a stored user on that connection, found by email, ignoring case and surrounding space. So a user you created on that connection yourself keeps its `user_id` and profile. A `password` on it is not asked for.
+
+- **First login.** When there is no such user, the login creates one, with `email_verified` true and `<strategy>|<21 digits>` as `user_id`. The entry in `identities` has `isSocial` true for a social strategy, such as `google-oauth2`, and false for a company one, such as `samlp`.
+- **Blocked user.** Your app gets `error=unauthorized` with `user is blocked`.
+- **Deleted user.** The next social login creates the user again. A deleted database user stays refused.
+- **Same email on a database connection.** That is a separate user.
+- **Organizations.** A new user is not a member of any. So a first login with a stored `organization` creates the user, then returns `access_denied` to your app (see [Integrity](#integrity)).
+
+The login page also gets a button for each stored social or company connection, see [Social login](/auth0-mock/guides/login-flows/#social-login).
 
 ### Organizations
 

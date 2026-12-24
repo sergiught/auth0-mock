@@ -127,7 +127,7 @@ test('logs in through the login page', async ({ page }) => {
   await page.getByRole('link', { name: 'Log in' }).click();
   await page.getByLabel('Email address').fill('jane@example.com');
   await page.getByLabel('Password').fill('x');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, jane@example.com!' })).toBeVisible();
 });
 ```
