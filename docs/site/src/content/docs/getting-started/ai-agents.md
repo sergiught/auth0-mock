@@ -41,7 +41,7 @@ When you are done, stop the container you started: `docker stop "$MOCK"`.
 ## Get a token
 
 ```bash
-# For the Management API: the audience must end in /api/v2/
+# For the Management API: an audience that ends in /api/v2/ gets every scope
 MGMT=$(curl -s http://localhost:8080/oauth/token \
   -d 'grant_type=client_credentials&client_id=demo&client_secret=x' \
   -d 'audience=http://localhost:8080/api/v2/' | jq -r .access_token)
@@ -90,8 +90,8 @@ Read the `message` and `errorCode` in the answer first:
 |---|---|---|
 | `no_match` | 404 | No stub fits this call. Register one, or compare the call with the stubs in `GET /admin0/expectations`. |
 | `missing_bearer` | 401 | Send `Authorization: Bearer <token>`. |
-| `insufficient_scope` | 403 | Get the token for an audience that ends in `/api/v2/`. |
-| `invalid_match` | 400 | Auth0 cannot give the answer you tried to stub. The message names the field or status that is wrong. |
+| `insufficient_scope` | 403 | Request one of the scopes named in the message, for example `scope=read:users`. Only a `client_credentials` token for an audience that ends in `/api/v2/` gets every scope without asking, and only while no permissions are registered for that audience. |
+| `invalid_match` | 400 or 500 | The stubbed answer does not match Auth0's API. The message says what is wrong. You get 400 when you register the stub, or 500 on the call itself when a placeholder in the stub filled in a wrong value. |
 
 Then ask the mock what it received:
 
@@ -114,6 +114,8 @@ curl -X POST http://localhost:8080/admin0/reset
 ```
 
 This clears stubs, claims, permissions, stored data and the clock. Every test that shares the mock is affected, so tests that run at the same time each need their own namespace: see [Parallel tests](/auth0-mock/guides/parallel-tests/).
+
+If the mock runs with a [seed file](/auth0-mock/guides/seed-file/), the reset then loads it again. Use `/admin0/reset?keep_seed=false` to clear that too.
 
 ## Look up an endpoint
 
