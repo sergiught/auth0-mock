@@ -40,13 +40,6 @@
       "constraintsFiltering": "strict"
     },
     {
-      "description": "Group all Go minor + patch updates into one PR",
-      "matchManagers": ["gomod"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "go-deps (non-major)",
-      "automerge": false
-    },
-    {
       "description": "Update indirect Go dependencies too. Renovate skips them by default, but Scorecard counts their advisories.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["indirect"],
@@ -60,30 +53,28 @@
       "enabled": false
     },
     {
-      "description": "Group all GitHub Actions updates into one PR",
+      "description": "Pin GitHub Actions to commit digests",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "github-actions",
-      "pinDigests": true,
-      "automerge": false
+      "pinDigests": true
     },
     {
-      "description": "Docker base image updates run on their own cadence",
-      "matchManagers": ["dockerfile"],
+      "description": "One PR for the non-major updates of what ships: the root module and the Docker images. The root Dockerfiles are listed by name so that no example file joins them.",
+      "matchFileNames": ["go.mod", "Dockerfile", "Dockerfile.release"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "docker base images"
+      "groupName": "shipped dependencies"
     },
     {
-      "description": "Group docs-site npm updates into one PR. Starlight and its plugins share transitive dependencies and must move together.",
-      "matchManagers": ["npm"],
+      "description": "One PR for the non-major updates of CI, the docs site and the examples, so a broken example never holds back the shipped binary. The top-level ignorePaths is the config:recommended list without **/examples/**, so that Renovate scans them.",
+      "matchFileNames": [".github/**", "docs/site/**", "examples/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "tooling and examples"
+    },
+    {
+      "description": "Docs-site majors move together. Starlight and its plugins share transitive dependencies.",
       "matchFileNames": ["docs/site/**"],
+      "matchUpdateTypes": ["major"],
       "groupName": "docs site npm"
-    },
-    {
-      "description": "Group all minor + patch updates under examples/ into one PR. The top-level ignorePaths is the config:recommended list without **/examples/**, so that Renovate scans them.",
-      "matchFileNames": ["examples/**"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "groupName": "examples"
     },
     {
       "description": "Skip this repo's own module in examples/sdk. Its go.mod replaces it with the local code, so a bump changes nothing.",
