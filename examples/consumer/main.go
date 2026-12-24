@@ -44,6 +44,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -73,17 +74,12 @@ func run() error {
 	// The go-auth0 SDK only speaks HTTPS, so target the mock's TLS listener
 	// (:8443 by default), not the HTTP one.
 	//
-	// TLS trust comes in two flavours:
-	//   -cert <path>   →  load that PEM into a RootCAs pool and do real
-	//                     certificate verification. Use this when the mock
-	//                     is launched with TLS_CACHE_DIR=<dir> (the cert
-	//                     lives at <dir>/tls.crt). `make demo` wires this
-	//                     up automatically.
-	//   no -cert       →  fall back to InsecureSkipVerify, the lazy path
-	//                     for ad-hoc runs against any local mock. Fine for
-	//                     a demo, never for production.
+	// The mock's certificate is self-signed, so -cert <path> is required:
+	// that PEM is loaded into a RootCAs pool and verified for real. Launch
+	// the mock with TLS_CACHE_DIR=<dir> and the cert lives at <dir>/tls.crt.
+	// `make demo` wires this up automatically.
 	mockURL := flag.String("mock", "https://localhost:8443", "auth0-mock base URL (HTTPS)")
-	certFile := flag.String("cert", "", "PEM file containing the mock's TLS cert; if empty, skip verification")
+	certFile := flag.String("cert", "", "PEM file containing the mock's TLS cert (required)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -358,33 +354,27 @@ func registerExpectation(base string, hc *http.Client, exp expectation) error {
 
 // newHTTPClient builds an HTTP client suitable for talking to the mock.
 //
-// If certFile is non-empty, the file is loaded as a PEM-encoded
-// certificate and added to the client's RootCAs pool — the normal
-// "trust this CA / leaf" pattern, with full hostname and chain
-// verification. This is what `make demo` uses: the mock writes its
-// auto-generated cert to TLS_CACHE_DIR, and the example points at the
-// same file.
-//
-// If certFile is empty the client falls back to InsecureSkipVerify so
-// the example still works against any local mock without setup. Never
-// use this mode against anything you actually care about.
+// certFile is loaded as a PEM-encoded certificate and added to the
+// client's RootCAs pool — the normal "trust this CA / leaf" pattern,
+// with full hostname and chain verification. It is required. `make demo`
+// does this: the mock writes its auto-generated cert to TLS_CACHE_DIR,
+// and the example points at the same file.
 func newHTTPClient(certFile string) (*http.Client, error) {
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13}
-
 	if certFile == "" {
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // explicit opt-out, see godoc above
-	} else {
-		pem, err := os.ReadFile(certFile)
-		if err != nil {
-			return nil, fmt.Errorf("read cert file %s: %w", certFile, err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("no PEM certificates found in %s", certFile)
-		}
-		tlsCfg.RootCAs = pool
+		return nil, errors.New("-cert is required: pass the mock's TLS certificate. " +
+			"Start the mock with TLS_CACHE_DIR=<dir> and use -cert=<dir>/tls.crt, " +
+			"or run `make demo` from the repo root, which does it all for you")
+	}
+	pem, err := os.ReadFile(certFile)
+	if err != nil {
+		return nil, fmt.Errorf("read cert file %s: %w", certFile, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("no PEM certificates found in %s", certFile)
 	}
 
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}
 	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsCfg}}, nil
 }
 

@@ -69,9 +69,8 @@ TLS_CACHE_DIR=/tmp/auth0-mock-tls go run ./cmd/api
 cd examples/consumer && go run . -cert=/tmp/auth0-mock-tls/tls.crt
 ```
 
-If you skip `-cert`, the example falls back to `InsecureSkipVerify`,
-which still works against any local mock but doesn't verify the cert.
-Fine for a quick demo, never for anything real.
+`-cert` is required. The example always verifies the mock's certificate
+and stops with an error if you leave it out.
 
 ## What you'll see
 
@@ -132,18 +131,13 @@ itself stays SDK-agnostic.
 ## TLS
 
 The go-auth0 SDK only speaks HTTPS, so the example always targets the
-mock's TLS listener. There are two ways to handle the mock's self-signed
-cert:
+mock's TLS listener. The mock's certificate is self-signed, so you pass
+it with `-cert`. The example loads it into `RootCAs` and does a full
+chain check.
 
-| Mode                    | Trigger             | Trust model                                     |
-|-------------------------|---------------------|-------------------------------------------------|
-| **Real TLS validation** | `-cert <path>`      | PEM is loaded into `RootCAs`, full chain check  |
-| **Skip verification**   | no `-cert` flag     | `InsecureSkipVerify: true` — debug-only escape  |
-
-The recommended setup is to run the mock with `TLS_CACHE_DIR=<dir>` so
-it persists its auto-generated cert at `<dir>/tls.crt`, then point the
-example at the same file with `-cert=<dir>/tls.crt`. `make demo` does
-this for you.
+Run the mock with `TLS_CACHE_DIR=<dir>` so it writes its auto-generated
+cert to `<dir>/tls.crt`, then point the example at the same file with
+`-cert=<dir>/tls.crt`. `make demo` does this for you.
 
 For real deployments (CI, shared dev clusters), prefer trusting the
 cert via the OS trust store; see the
@@ -154,6 +148,5 @@ cert via the OS trust store; see the
 ```
 -mock string   auth0-mock base URL (HTTPS)
                (default "https://localhost:8443")
--cert string   PEM file containing the mock's TLS cert; if empty,
-               skip verification
+-cert string   PEM file containing the mock's TLS cert (required)
 ```

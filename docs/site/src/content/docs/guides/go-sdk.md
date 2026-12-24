@@ -71,8 +71,7 @@ A runnable end-to-end walk-through lives at [`examples/sdk/`](https://github.com
 ```bash
 make demo-sdk                                      # full setup: mock + TLS cert + run + teardown
 # or, against an already-running mock:
-cd examples/sdk && go run . -cert=/path/to/tls.crt # full chain verification
-cd examples/sdk && go run .                        # InsecureSkipVerify fallback (demo only)
+cd examples/sdk && go run . -cert=/path/to/tls.crt # -cert is required
 ```
 
 Full godoc: [pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock](https://pkg.go.dev/github.com/sergiught/auth0-mock/pkg/auth0mock).
@@ -98,8 +97,11 @@ make demo                # builds the mock, runs the example end-to-end over HTT
 Under the hood, `make demo` boots the binary with a persisted self-signed cert, waits for `/healthz`, runs `examples/consumer` against it, and tears the mock down on exit. To run by hand instead:
 
 ```bash
-go run ./cmd/api &
-go run ./examples/consumer
+# shell 1: start the mock and keep its certificate
+TLS_CACHE_DIR=/tmp/auth0-mock-tls go run ./cmd/api
+
+# shell 2: run the example with that certificate
+cd examples/consumer && go run . -cert=/tmp/auth0-mock-tls/tls.crt
 ```
 
 ## Use a Go test that boots the mock in-process
