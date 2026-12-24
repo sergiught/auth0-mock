@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const implicitBase = "client_id=demo&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&"
@@ -159,10 +160,9 @@ func TestAuthorize_UnknownResponseTypeBeatsBadChallenge(t *testing.T) {
 func newNoAudienceRouter(t *testing.T) (chi.Router, *jwks.KeySet, *steppedClock, *session.Store) {
 	t.Helper()
 	clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
 	})
-	require.NoError(t, err)
 	sessions := session.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{

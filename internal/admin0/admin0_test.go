@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/matches"
@@ -23,7 +22,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/session"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func newRouter(d Deps) chi.Router {
@@ -580,10 +579,7 @@ func TestPermissions_ListAndDeleteAll(t *testing.T) {
 }
 
 func TestReset_SeedTemplate(t *testing.T) {
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
+	_, v := testkit.Management(t)
 	path := filepath.Join(t.TempDir(), "seed.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("expectations:\n  - method: GET\n    path: /api/v2/users\n    response: {status: 429}\n"), 0o600))
 	own := newDeps()
@@ -621,10 +617,7 @@ func TestExport_NoSeedManager(t *testing.T) {
 }
 
 func TestResetClearsMgmt(t *testing.T) {
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
+	s, v := testkit.Management(t)
 	d := newDeps()
 	d.Mgmt = mgmtstore.NewEngine(s, v).NewStore(time.Now)
 
@@ -650,10 +643,7 @@ func TestResetClearsMgmt(t *testing.T) {
 }
 
 func TestExportIncludesManagement(t *testing.T) {
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
+	s, v := testkit.Management(t)
 	d := newDeps()
 	d.Mgmt = mgmtstore.NewEngine(s, v).NewStore(time.Now)
 	require.NoError(t, d.Mgmt.Load(map[string]json.RawMessage{"roles": json.RawMessage(`[{"name":"admin"}]`)}))
@@ -747,10 +737,7 @@ func TestExport_FormatsAndFlags(t *testing.T) {
 }
 
 func TestReset_WithSeedManager(t *testing.T) {
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
+	_, v := testkit.Management(t)
 	path := filepath.Join(t.TempDir(), "seed.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("expectations:\n  - method: GET\n    path: /api/v2/users\n    response: {status: 429}\n"), 0o600))
 

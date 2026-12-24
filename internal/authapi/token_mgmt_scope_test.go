@@ -15,14 +15,14 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/permissions"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 var testMgmtScopes = []string{"create:users", "read:users"}
 
 func newMgmtScopeRouter(t *testing.T, issuer string, perms *permissions.Store) (chi.Router, *jwks.KeySet) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: issuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: issuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks, Issuer: issuer, DefaultAudience: "https://mock/api/v2/",

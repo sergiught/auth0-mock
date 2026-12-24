@@ -17,10 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/admin0"
 	"github.com/sergiught/auth0-mock/internal/events"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // captureHub records every Publish call and Reset invocation.
@@ -81,10 +80,7 @@ func (h *captureHub) record(before string) int {
 
 func newEventsRouter(t *testing.T, pub admin0.EventsPublisher) chi.Router {
 	t.Helper()
-	s, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	v, err := spec.NewValidator(s)
-	require.NoError(t, err)
+	_, v := testkit.Management(t)
 	r := chi.NewRouter()
 	admin0.Mount(r, admin0.Deps{Validator: v, Events: pub})
 	return r

@@ -23,6 +23,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // storeOffGolden holds the responses of TestStoreOff_MatchesBase as recorded
@@ -89,8 +90,7 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		strict := mode.strict
 		now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 		clock := func() time.Time { return now }
-		ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clock})
-		require.NoError(t, err)
+		ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clock})
 		r := chi.NewRouter()
 		ms := mfa.NewStore(mfa.WithNow(clock))
 		Mount(Deps{

@@ -100,10 +100,16 @@ func TestPasswordReset(t *testing.T) {
 
 	t.Run("bounded", func(t *testing.T) {
 		s := NewStore()
+		// Filled directly: starting a link scans the others, so MaxEntries
+		// starts take seconds under -race.
 		ids := make([]string, 0, MaxEntries+1)
-		for i := range MaxEntries + 1 {
-			ids = append(ids, s.StartPasswordReset(link(strconv.Itoa(i), "a@x.com")))
+		for i := range MaxEntries {
+			id := strconv.Itoa(i)
+			s.resets[id] = link(id, "a@x.com")
+			s.resetOrder = append(s.resetOrder, id)
+			ids = append(ids, id)
 		}
+		ids = append(ids, s.StartPasswordReset(link("last", "a@x.com")))
 		assert.Equal(t, ResetUnknown, resetStatus(s, ids[0], now))
 		assert.Equal(t, ResetFound, resetStatus(s, ids[1], now))
 		assert.Equal(t, ResetFound, resetStatus(s, ids[MaxEntries], now))

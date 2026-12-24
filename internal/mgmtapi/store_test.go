@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 type storeEnv struct {
@@ -34,8 +35,7 @@ func newStoreEnv(t *testing.T, withStore bool) *storeEnv {
 func newStoreEnvLog(t *testing.T, withStore bool, log zerolog.Logger) *storeEnv {
 	t.Helper()
 	s, v := loadSpec(t)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
 	stubs := matches.NewStore()
 	j := journal.New(50)
 	r := chi.NewRouter()
@@ -208,8 +208,7 @@ func TestStoreOversizedUserWriteHidesPassword(t *testing.T) {
 func TestStoreAuthRejectedUserWriteHidesPassword(t *testing.T) {
 	var logs strings.Builder
 	s, v := loadSpec(t)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	j := journal.New(50)
 	r := chi.NewRouter()
 	r.Use(j.Middleware)

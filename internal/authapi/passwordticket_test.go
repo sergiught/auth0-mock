@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const ticketPath = "/api/v2/tickets/password-change"
@@ -120,8 +121,7 @@ func TestPasswordTicket(t *testing.T) {
 
 	t.Run("issuer without a final slash", func(t *testing.T) {
 		f := newTicketFixture(t)
-		keys, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: f.clk.Now})
-		require.NoError(t, err)
+		keys := testkit.KeySet(t, jwks.Config{Issuer: "https://mock", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: f.clk.Now})
 		f.h.Keys = keys
 		assert.Equal(t, http.StatusOK, getPage(f.r, f.link(t, `{"user_id":"auth0|alice"}`)).Code)
 	})

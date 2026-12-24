@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // TestAuthorize_PermissiveDefaultRedirectsToCallback exercises the
@@ -145,8 +146,7 @@ func TestLogout_NoAllowListIsPermissive(t *testing.T) {
 	// matches /authorize and lets SDK tests calling
 	// `/v2/logout?returnTo=https://app/…` work out of the box).
 	// Closing the open redirect is opt-in via LOGOUT_ALLOWED_URLS.
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks,
@@ -203,8 +203,7 @@ func TestAuthorize_RejectsRedirectURINotOnAllowList(t *testing.T) {
 	// absolute redirect_uri not on the list. Without this guard,
 	// /authorize is an open-redirect that leaks the `code` /
 	// `access_token` it appends to the URL to attacker-controlled hosts.
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks,
@@ -222,8 +221,7 @@ func TestAuthorize_RejectsRedirectURINotOnAllowList(t *testing.T) {
 }
 
 func TestAuthorize_AllowsRedirectURIOnAllowList(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks,

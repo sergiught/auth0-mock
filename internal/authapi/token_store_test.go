@@ -28,6 +28,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const (
@@ -96,8 +97,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 		}
 		return time.Now()
 	}
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: now})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: now})
 	f.keys = ks
 	f.r = chi.NewRouter()
 	if dump != nil {
@@ -479,8 +479,7 @@ func TestPermissionsNeedRBACSwitch(t *testing.T) {
 	f.seedRoleUser(t)
 	// Rebuild the router without a permissions store.
 	r := chi.NewRouter()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), Mgmt: f.store, Sessions: f.sessions})
 	form := url.Values{"grant_type": {"password"}, "client_id": {"demo"}, "username": {"alice@example.com"}, "password": {"x"}, "audience": {permAudA}}
 	assert.NotContains(t, jwtClaims(t, decodeToken(t, postTokenForm(r, form)).AccessToken), "permissions")

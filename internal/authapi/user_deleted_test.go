@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // genFixture mounts the Auth API with real stores and a UserGeneration hook
@@ -37,8 +38,7 @@ type genFixture struct {
 
 func newGenFixture(t *testing.T, strict bool, tweak ...func(*Deps)) *genFixture {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	f := &genFixture{sessions: session.NewStore(), pkce: pkce.NewStore(), mfa: mfa.NewStore()}
 	f.r = chi.NewRouter()
 	d := Deps{

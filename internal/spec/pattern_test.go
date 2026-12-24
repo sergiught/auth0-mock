@@ -9,8 +9,6 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/sergiught/auth0-mock/api"
 )
 
 func requestErr(t *testing.T, v *Validator, method, path, body string) error {
@@ -22,8 +20,7 @@ func requestErr(t *testing.T, v *Validator, method, path, body string) error {
 
 func fullValidator(t *testing.T) *Validator {
 	t.Helper()
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
+	s := sharedDoc(t)
 	v, err := NewValidator(s)
 	require.NoError(t, err)
 	return v
@@ -57,8 +54,7 @@ func TestValidateRequest_CompilablePattern(t *testing.T) {
 // with the regexp2 compiler, the way request validation does.
 func schemaValue(t *testing.T, name, prop string, value any) error {
 	t.Helper()
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
+	s := sharedDoc(t)
 	parent := s.Doc.Components.Schemas[name]
 	require.NotNil(t, parent, name)
 	field := parent.Value.Properties[prop]
@@ -76,8 +72,7 @@ func TestPattern_BrandingThemeURL(t *testing.T) {
 }
 
 func TestPattern_ConnectionNamePrefixTemplate(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
+	s := sharedDoc(t)
 	sch := s.Doc.Components.Schemas["ConnectionNamePrefixTemplate"]
 	require.NotNil(t, sch)
 	opt := openapi3.SetSchemaRegexCompiler(CompilePattern)
@@ -96,8 +91,7 @@ func TestPattern_TimeoutRejects(t *testing.T) {
 }
 
 func TestPattern_KeepsGoRegexpSemantics(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
+	s := sharedDoc(t)
 	opt := openapi3.SetSchemaRegexCompiler(CompilePattern)
 
 	name := s.Doc.Components.Schemas["ConnectionName"]

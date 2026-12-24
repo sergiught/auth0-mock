@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func postDeviceCode(r chi.Router, form url.Values) *httptest.ResponseRecorder {
@@ -141,8 +142,7 @@ func TestMount_DeviceStoreShared(t *testing.T) {
 }
 
 func TestDeviceCode_IssuerWithoutTrailingSlash(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "http://host:8080", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "http://host:8080", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks, Issuer: "http://host:8080", DefaultAudience: "https://mock/api/v2/",

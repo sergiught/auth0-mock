@@ -4,14 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-
-	"github.com/sergiught/auth0-mock/api"
 )
 
 func TestOperations_YieldsAllMethodPathPairs(t *testing.T) {
-	s, err := Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
+	s := sharedDoc(t)
 
 	count := 0
 	for op := range s.Operations() {

@@ -22,14 +22,14 @@ import (
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func newAuthRouter(t *testing.T) (chi.Router, *jwks.KeySet) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks,
@@ -178,10 +178,9 @@ func TestToken_AuthorizationCode_IncludesIDToken(t *testing.T) {
 // /admin0/permissions. Adopters who lean on this for tests would notice
 // instantly if it regressed — there's no other test that catches it.
 func TestToken_CustomClaims_OverrideReserved(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 
 	claimsStore := claims.NewStore()
 	claimsStore.Set(map[string]any{
@@ -230,10 +229,9 @@ func TestToken_CustomClaims_OverrideReserved(t *testing.T) {
 // claims store, so precedence between the two is testable).
 func newAuthRouterWithMappings(t *testing.T) (chi.Router, *jwks.KeySet, *claims.MappingStore, *claims.Store) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	mappings := claims.NewMappingStore()
 	claimsStore := claims.NewStore()
 	r := chi.NewRouter()
@@ -409,10 +407,9 @@ func TestToken_ClaimMappings_DuplicateJSONKey_LastWins(t *testing.T) {
 // would compile and pass every other test while silently disabling
 // projection for step-up tokens.
 func TestToken_ClaimMappings_MFAGrant_ProjectsParams(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	mappings := claims.NewMappingStore()
 	mappings.Set(map[string]string{"resource": "https://example.com/resource"})
 	mfaStore := mfa.NewStore()
@@ -454,10 +451,9 @@ func TestToken_ClaimMappings_MFAGrant_ProjectsParams(t *testing.T) {
 // mfa-* grants have a Consume target.
 func newAuthRouterWithMFA(t *testing.T) (chi.Router, *jwks.KeySet, *mfa.Store) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	mfaStore := mfa.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{
@@ -857,10 +853,9 @@ func TestParseTokenRequest_BasicAuth_Secrets(t *testing.T) {
 }
 
 func TestTokenAutoIssuer(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "auto", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks, Issuer: "auto", DefaultAudience: "https://mock/api/v2/",
@@ -880,10 +875,9 @@ func TestTokenAutoIssuer(t *testing.T) {
 }
 
 func TestUserinfoAutoIssuerOpaqueToken(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "auto", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks, Issuer: "auto", Sessions: session.NewStore(),
@@ -934,10 +928,9 @@ func postClientCredentials(t *testing.T, r chi.Router, ks *jwks.KeySet, extra ur
 
 func newClientCredentialsRouter(t *testing.T, perms *permissions.Store) (chi.Router, *jwks.KeySet) {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	r := chi.NewRouter()
 	Mount(Deps{
 		Router: r, Keys: ks,
@@ -988,10 +981,9 @@ func TestToken_ClientCredentials_NoPermissionsNoScope(t *testing.T) {
 // code "c1" issued to client "demo" for https://app/cb.
 func strictCodeHandler(t *testing.T, strict bool, entry pkce.Entry, opts ...pkce.Option) *TokenHandler {
 	t.Helper()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour,
 	})
-	require.NoError(t, err)
 	store := pkce.NewStore(opts...)
 	store.Put("c1", entry)
 	return &TokenHandler{

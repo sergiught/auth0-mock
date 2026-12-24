@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -11,8 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// sharedBundle is bundle's output, built once for the tests that only read it.
+var sharedBundle = sync.OnceValues(func() (*openapi3.T, error) { return bundle("http://localhost:8080") })
+
 func TestBundleMergesEveryFragment(t *testing.T) {
-	doc, err := bundle("http://localhost:8080")
+	doc, err := sharedBundle()
 	require.NoError(t, err)
 
 	// Mgmt API base path survives and paths are prefixed with /api/v2 so that
@@ -50,7 +54,7 @@ paths:
 }
 
 func TestBundleStripsUpstreamProse(t *testing.T) {
-	doc, err := bundle("http://localhost:8080")
+	doc, err := sharedBundle()
 	require.NoError(t, err)
 
 	// An upstream Auth0 operation: prose stripped, structure kept.
@@ -139,7 +143,7 @@ func TestRunStripReportsBadInput(t *testing.T) {
 }
 
 func TestBundleRewritesInfoForAuth0Mock(t *testing.T) {
-	doc, err := bundle("http://localhost:8080")
+	doc, err := sharedBundle()
 	require.NoError(t, err)
 	require.NotNil(t, doc.Info)
 
@@ -168,7 +172,7 @@ func TestBundleRewritesInfoForAuth0Mock(t *testing.T) {
 }
 
 func TestBundleMergesFragmentTagsIntoBase(t *testing.T) {
-	doc, err := bundle("http://localhost:8080")
+	doc, err := sharedBundle()
 	require.NoError(t, err)
 	names := map[string]string{}
 	for _, t := range doc.Tags {
@@ -192,7 +196,7 @@ func TestBundleMergesFragmentTagsIntoBase(t *testing.T) {
 }
 
 func TestBundleAppliesTagGroupsForSidebar(t *testing.T) {
-	doc, err := bundle("http://localhost:8080")
+	doc, err := sharedBundle()
 	require.NoError(t, err)
 	require.NotNil(t, doc.Extensions)
 	raw, ok := doc.Extensions["x-tagGroups"]

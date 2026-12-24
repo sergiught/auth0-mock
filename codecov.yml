@@ -5,10 +5,12 @@
 # (in-process boot + step bindings) — test scaffolding, not production
 # code — so its coverage isn't a meaningful signal and it sits at 0% in
 # the unit flag, deflating the number. Exclude it so coverage reflects
-# the code under test rather than the tests themselves. Production
-# entrypoints (cmd/*) are intentionally NOT excluded.
+# the code under test rather than the tests themselves. `internal/testkit`
+# holds helpers shared by the unit tests and is excluded for the same
+# reason. Production entrypoints (cmd/*) are intentionally NOT excluded.
 ignore:
   - "features/scenario"
+  - "internal/testkit"
 
 # Wait for both uploads before posting statuses. Without this, Codecov
 # reports as soon as the first flag lands and briefly fails the PR on

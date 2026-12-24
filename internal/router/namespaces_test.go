@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sergiught/auth0-mock/api"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/journal"
@@ -37,7 +36,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/router"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/session"
-	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 const nsIssuer = "https://mock/"
@@ -49,15 +48,11 @@ func newNamespaceRouter(t *testing.T, limit int, seedFile string) http.Handler {
 
 func newNamespaceRouterWith(t *testing.T, limit int, seedFile string, tweak func(*router.Deps)) http.Handler {
 	t.Helper()
-	openapiSpec, err := spec.Load(api.ManagementOpenAPIJSON)
-	require.NoError(t, err)
-	validator, err := spec.NewValidator(openapiSpec)
-	require.NoError(t, err)
+	openapiSpec, validator := testkit.Management(t)
 	clk := clock.NewControlled()
-	ks, err := jwks.NewKeySet(jwks.Config{
+	ks := testkit.KeySet(t, jwks.Config{
 		Issuer: nsIssuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
 	})
-	require.NoError(t, err)
 	store := matches.NewStore()
 	claimsStore := claims.NewStore()
 	mappings := claims.NewMappingStore()
@@ -65,6 +60,7 @@ func newNamespaceRouterWith(t *testing.T, limit int, seedFile string, tweak func
 	mfaStore := mfa.NewStore(mfa.WithNow(clk.Now))
 	var mgr *seed.Manager
 	if seedFile != "" {
+		var err error
 		mgr, err = seed.NewManager(seedFile, validator, seed.Stores{
 			Matches: store, Claims: claimsStore, ClaimMappings: mappings, Permissions: perms, MFA: mfaStore,
 		}, zerolog.Nop())

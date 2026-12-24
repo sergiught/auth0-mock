@@ -16,6 +16,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func getUserinfo(t *testing.T, r chi.Router, tok string) map[string]any {
@@ -93,8 +94,7 @@ func TestUserinfo_UnknownSubjectUnchanged(t *testing.T) {
 }
 
 func TestUserinfo_MFAGrantReturnsProfile(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	mfaStore := mfa.NewStore()
 	r := chi.NewRouter()
 	Mount(Deps{
@@ -144,8 +144,7 @@ func TestUserinfo_ClientCredentialsTokenGetsNoProfile(t *testing.T) {
 }
 
 func TestUserinfo_NilSessionsReturnsOnlyTokenClaims(t *testing.T) {
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 	r := chi.NewRouter()
 	Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/", Log: zerolog.Nop()})
 	w := postTokenForm(r, url.Values{

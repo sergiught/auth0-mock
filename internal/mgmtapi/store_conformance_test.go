@@ -22,6 +22,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 // conformanceFixtures holds create bodies for collections whose minimal body
@@ -342,8 +343,7 @@ func (c *conformance) settings(path, base string) {
 func TestStoreConformance(t *testing.T) {
 	s, v := loadSpec(t)
 	engine := mgmtstore.NewEngine(s, v)
-	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
-	require.NoError(t, err)
+	ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: 3600e9})
 	token := mintBearer(t, ks)
 
 	ops := map[string]spec.Operation{}

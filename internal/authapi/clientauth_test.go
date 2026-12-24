@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
+	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
 func TestStoredClientSecretAtTokenEndpoint(t *testing.T) {
@@ -69,8 +70,7 @@ func TestStoredClientSecretAtTokenEndpoint(t *testing.T) {
 	}
 
 	t.Run("store off", func(t *testing.T) {
-		ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
-		require.NoError(t, err)
+		ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
 		r := chi.NewRouter()
 		Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/", Log: zerolog.Nop()})
 		rec := post(r, "", cc("client_id", "c1", "client_secret", "nope"))
