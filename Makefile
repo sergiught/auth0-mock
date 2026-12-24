@@ -118,12 +118,12 @@ $(GO_LICENSES):
 .PHONY: build
 build: ## Build the auth0-mock binary into bin/
 	@echo "==> Building $(BINARY_NAME) $(VERSION) within $(BINARIES_DIR)"
-	@go build -v -ldflags="$(LDFLAGS)" -o "$(BINARIES_DIR)/$(BINARY_NAME)" "$(CURDIR)/cmd/api/main.go"
+	@go build -v -ldflags="$(LDFLAGS)" -o "$(BINARIES_DIR)/$(BINARY_NAME)" "$(CURDIR)/cmd/api"
 
 .PHONY: build-with-cover
 build-with-cover: ## Build a coverage-instrumented binary that emits covdata to GOCOVERDIR at runtime
 	@echo "==> Building $(BINARY_NAME) $(VERSION) (coverage-instrumented) within $(BINARIES_DIR)"
-	@go build -cover -coverpkg=./... -ldflags="$(LDFLAGS)" -o "$(BINARIES_DIR)/$(BINARY_NAME)" "$(CURDIR)/cmd/api/main.go"
+	@go build -cover -coverpkg=./... -ldflags="$(LDFLAGS)" -o "$(BINARIES_DIR)/$(BINARY_NAME)" "$(CURDIR)/cmd/api"
 
 #-----------------------------------------------------------------------------------------------------------------------
 # Test (https://pkg.go.dev/testing — unit + godog acceptance + coverage)

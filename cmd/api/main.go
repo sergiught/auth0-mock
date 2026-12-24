@@ -196,17 +196,21 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 // parseFlags parses the command line. The result exit is true when run should return
-// err straight away: a flag error, or -version, which prints the version to
-// stdout and succeeds.
+// err straight away: a flag error, an argument that is not a flag, or -h or
+// -version, which print to stdout and succeed.
 func parseFlags(args []string, stdout io.Writer) (exit bool, err error) {
 	flags := flag.NewFlagSet("auth0-mock", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // The caller reports the error.
 	showVersion := flags.Bool("version", false, "print version and exit")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			// The flag package already printed usage; asking for help succeeds.
-			return true, nil
+			_, err := io.WriteString(stdout, usage)
+			return true, err
 		}
-		return true, err
+		return true, fmt.Errorf("%w (run auth0-mock -h for help)", err)
+	}
+	if flags.NArg() > 0 {
+		return true, fmt.Errorf("unknown argument %q (run auth0-mock -h for help)", flags.Arg(0))
 	}
 	if *showVersion {
 		_, err := fmt.Fprintln(stdout, version.String())

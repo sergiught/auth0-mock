@@ -8,13 +8,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/config"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/version"
 )
@@ -46,9 +49,41 @@ func TestRun_Version(t *testing.T) {
 }
 
 func TestRun_Help(t *testing.T) {
-	err := run(runCtx(t), []string{"-h"}, &bytes.Buffer{})
+	var out bytes.Buffer
+
+	err := run(runCtx(t), []string{"-h"}, &out)
 
 	require.NoError(t, err)
+	assert.Equal(t, usage, out.String())
+}
+
+// The help is written by hand, so check that it lists exactly the settings
+// config reads, each with its default.
+func TestUsage_ListsEverySetting(t *testing.T) {
+	params, err := env.GetFieldParams(&config.Specification{})
+	require.NoError(t, err)
+
+	listed := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^  ([A-Z_]+) +([^/ ].*)$`).FindAllStringSubmatch(usage, -1) {
+		listed[m[1]] = m[2]
+	}
+	for _, p := range params {
+		text, ok := listed[p.Key]
+		if !assert.True(t, ok, "%s is missing from the help", p.Key) {
+			continue
+		}
+		stated := ""
+		if m := regexp.MustCompile(`\(default ([^)]+)\)`).FindStringSubmatch(text); m != nil {
+			stated = m[1]
+		}
+		want := p.DefaultValue
+		if want == "" && stated != "" {
+			want = "false" // Without envDefault, only a switch has a default to state.
+		}
+		assert.Equal(t, want, stated, "default of %s", p.Key)
+		delete(listed, p.Key)
+	}
+	assert.Empty(t, listed, "the help lists settings that config does not read")
 }
 
 func TestRun_UnknownFlag(t *testing.T) {
@@ -56,7 +91,17 @@ func TestRun_UnknownFlag(t *testing.T) {
 
 	err := run(runCtx(t), []string{"-nope"}, &out)
 
-	assert.EqualError(t, err, "flag provided but not defined: -nope")
+	assert.EqualError(t, err, "flag provided but not defined: -nope (run auth0-mock -h for help)")
+	assert.Empty(t, out.String())
+}
+
+func TestRun_UnknownArgument(t *testing.T) {
+	listenOnLoopback(t)
+	var out bytes.Buffer
+
+	err := run(runCtx(t), []string{"serve"}, &out)
+
+	assert.EqualError(t, err, `unknown argument "serve" (run auth0-mock -h for help)`)
 	assert.Empty(t, out.String())
 }
 
