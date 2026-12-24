@@ -1108,7 +1108,7 @@ func (h *TokenHandler) respondDeviceCode(w http.ResponseWriter, r *http.Request,
 	case session.PollApproved:
 		h.issueLoginTokens(w, r, req, loginTokens{
 			Subject: d.Subject, Stored: d.Stored, Audience: d.Audience, Scope: d.Scope, AuthTime: d.AuthTime, Gen: d.Gen,
-			Org: organization{ID: d.OrgID, Name: d.OrgName},
+			Org: organization{ID: d.OrgID, Name: d.OrgName}, MFA: d.MFA,
 		})
 	case session.PollExpired:
 		httperr.WriteAuth(w, http.StatusForbidden, "expired_token", "The device code has expired.")

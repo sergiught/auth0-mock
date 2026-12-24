@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
 import { buildRequest, nsPath, sendRequest } from '/ui/lib/request.js';
 import { randomString, challengeS256 } from '/ui/lib/pkce.js';
-import { acceptCallback, loginStepError } from '/ui/lib/playground.js';
+import { acceptCallback, loginStepError, popupPathStep } from '/ui/lib/playground.js';
 import { ClientFields, AudienceField, ScopeChips } from './fields.js';
 import { ResultPanel } from './result-panel.js';
 import { StepTracker } from './step-tracker.js';
@@ -23,9 +23,7 @@ function popupError(popup) {
 // The popup is same-origin, so its path says how far the flow got: the login form, then the callback.
 function popupStep(popup) {
   try {
-    const path = popup.location.pathname;
-    if (path.endsWith('/u/login')) return 1;
-    if (path.endsWith('/ui/callback.html')) return 2;
+    return popupPathStep(popup.location.pathname);
   } catch {
     // not readable (mid-navigation): keep the last step
   }

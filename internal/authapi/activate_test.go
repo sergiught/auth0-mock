@@ -119,7 +119,9 @@ func TestActivate_FullRoundTrip(t *testing.T) {
 		IDToken string `json:"id_token"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tok))
-	assert.Equal(t, "jane@example.com", rawClaims(t, tok.IDToken)["sub"])
+	claims := rawClaims(t, tok.IDToken)
+	assert.Equal(t, "jane@example.com", claims["sub"])
+	requireNoMFAClaims(t, claims)
 }
 
 func TestActivate_LiveSessionSkipsLogin(t *testing.T) {

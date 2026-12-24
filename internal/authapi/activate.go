@@ -81,7 +81,9 @@ func (h *ActivateHandler) code(w http.ResponseWriter, r *http.Request) {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "code", Code: typed, Error: text})
 			return
 		}
-		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, login.Subject, login.Stored, login.AuthTime, login.Gen, now)
+		step, ok := h.Devices.SetDeviceStepFor(dev.DeviceCode, session.DeviceLogin{
+			Subject: login.Subject, Stored: login.Stored, AuthTime: login.AuthTime, Gen: login.Gen,
+		}, now)
 		if !ok {
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 			return
@@ -156,7 +158,7 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		h.askForCode(w, state, u)
 		return
 	}
-	dev, next, refusal := h.passLogin(w, r, state, u, a.now())
+	dev, next, refusal := h.passLogin(w, r, state, u, false, a.now())
 	if refusal != "" {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
 		return
@@ -173,10 +175,10 @@ func (h *ActivateHandler) askForCode(w http.ResponseWriter, step string, u sessi
 }
 
 // passLogin ends the login step of an activation for u, who authenticated at
-// authTime: it takes step, refuses a user who may no longer log in, starts the
-// browser session and returns the device with its confirm step. On refusal it
-// returns the text to show.
-func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step string, u session.PendingUser, authTime time.Time) (dev session.Device, next, refusal string) {
+// authTime, with or without MFA: it takes step, refuses a user who may no
+// longer log in, starts the browser session and returns the device with its
+// confirm step. On refusal it returns the text to show.
+func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step string, u session.PendingUser, mfa bool, authTime time.Time) (dev session.Device, next, refusal string) {
 	a := h.Authorize
 	now := a.now()
 	dev, ok := h.Devices.TakeDeviceStep(step, now)
@@ -191,7 +193,9 @@ func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step
 	}
 	a.Token.recordStoredLogin(r, u.Subject, u.Stored, u.Gen)
 	a.startSession(w, r, session.Login{Subject: u.Subject, Name: u.Login, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen})
-	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, u.Subject, u.Stored, authTime, u.Gen, now)
+	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, session.DeviceLogin{
+		Subject: u.Subject, Stored: u.Stored, MFA: mfa, AuthTime: authTime, Gen: u.Gen,
+	}, now)
 	if !ok {
 		return dev, "", errInvalidCode
 	}
