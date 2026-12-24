@@ -7,6 +7,8 @@ sidebar:
 
 Environment variables (see [`.env.example`](https://github.com/sergiught/auth0-mock/blob/main/.env.example) for the full template).
 
+From release 0.236.0, `auth0-mock -h` prints a short version of this list. The only other flag is `-version`.
+
 ## Listeners and TLS
 
 | Variable | Default | Notes |

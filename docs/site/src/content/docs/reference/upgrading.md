@@ -15,6 +15,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 - **What you see:** the mock does not start. The error says `ISSUER_URL must be "auto" or a full http:// or https:// address without "?" or "#"` and shows your value. Before, such a value was accepted.
 - **What to do:** set a full address, such as `http://localhost:8080/`, or `auto`. The `iss` claim is this string exactly, so use the one your API expects. See [Issuer and tokens](/auth0-mock/reference/configuration/#issuer-and-tokens). ([#179](https://github.com/sergiught/auth0-mock/pull/179))
 
+### Unknown arguments stop the mock
+
+- **Who:** you start the mock with a word after its name, for example `command: serve` in a compose file.
+- **What you see:** the mock does not start. The error says `unknown argument "serve" (run auth0-mock -h for help)`. Before, the word was ignored.
+- **What to do:** remove the word. All settings are [environment variables](/auth0-mock/reference/configuration/). ([#202](https://github.com/sergiught/auth0-mock/pull/202))
+
 ### The login page asks for a second factor
 
 - **Who:** you run with `LOGIN_PAGE=true` and MFA is on, for everyone or for the user.
