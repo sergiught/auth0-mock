@@ -3,6 +3,8 @@ package mgmtstore
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -242,7 +244,7 @@ func TestExternalUser(t *testing.T) {
 	})
 }
 
-// The user schema knows fewer providers than there are strategies.
+// The user schema lists fewer providers than there are strategies.
 func TestExternalUser_EveryStrategy(t *testing.T) {
 	s := newTestStore(t)
 	for strategy := range externalStrategies {
@@ -278,4 +280,84 @@ func TestExternalUser_Concurrent(t *testing.T) {
 		}
 		assert.Len(t, s.list("/users"), 1)
 	}
+}
+
+func TestExternalUser_ExportLoads(t *testing.T) {
+	reload := func(t *testing.T, h *harness, connection, strategy, id string, s2 *Store) {
+		t.Helper()
+		want, ok := h.s.get("/users", id)
+		require.True(t, ok)
+		got, ok := s2.get("/users", id)
+		require.True(t, ok)
+		delete(want, "connection") // An export leaves it to the identity.
+		assert.Equal(t, want, got)
+		u, err := s2.ExternalUser(connection, strategy, "ann@example.com")
+		require.NoError(t, err)
+		assert.Equal(t, id, u.UserID)
+		ids, _ := got["identities"].([]any)
+		require.Len(t, ids, 1)
+		assert.Equal(t, strategy, ids[0].(map[string]any)["provider"])
+	}
+
+	t.Run("social login, every strategy", func(t *testing.T) {
+		h := newHarness(t)
+		ids := map[string]string{}
+		for strategy := range externalStrategies {
+			u, err := h.s.ExternalUser(strategy, strategy, "ann@example.com")
+			require.NoError(t, err, strategy)
+			ids[strategy] = u.UserID
+		}
+		s2 := h.reloadExport()
+		for strategy, id := range ids {
+			reload(t, h, strategy, strategy, id, s2)
+		}
+	})
+
+	t.Run("POST /users", func(t *testing.T) {
+		h := newHarness(t)
+		mkConnection(t, h.s, "team", "slack")
+		// Not h.do: it holds the response to a schema that lacks slack.
+		op, err := h.v.Resolve("POST", "/api/v2/users")
+		require.NoError(t, err)
+		body := `{"connection":"team","user_id":"ann","email":"ann@example.com"}`
+		w := httptest.NewRecorder()
+		h.s.Serve(w, httptest.NewRequest("POST", "/api/v2/users", strings.NewReader(body)), op, []byte(body))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		reload(t, h, "team", "slack", "slack|ann", h.reloadExport())
+	})
+}
+
+func TestCheckObject_Providers(t *testing.T) {
+	load := func(t *testing.T, identities string) error {
+		t.Helper()
+		return newTestStore(t).Load(map[string]json.RawMessage{
+			"users": json.RawMessage(`[{"user_id":"slack|1","connection":"slack","identities":` + identities + `}]`),
+		})
+	}
+	const ok = `{"connection":"slack","provider":"slack","user_id":"1","isSocial":true}`
+	require.NoError(t, load(t, `[`+ok+`]`))
+
+	for desc, identities := range map[string]string{
+		"not a strategy":        `[{"connection":"c","provider":"nope","user_id":"1","isSocial":true}]`,
+		"second not a strategy": `[` + ok + `,{"connection":"c","provider":"nope","user_id":"1","isSocial":true}]`,
+		"other fields checked":  `[{"connection":"slack","provider":"slack","user_id":"1","isSocial":"yes"}]`,
+		"provider not a string": `[{"connection":"c","provider":["slack"],"user_id":"1","isSocial":true}]`,
+		"entry not an object":   `["slack"]`,
+		"null entry":            `[null]`,
+		"not an array":          `{"provider":"slack"}`,
+	} {
+		t.Run(desc, func(t *testing.T) {
+			assert.ErrorContains(t, load(t, identities), "identities")
+		})
+	}
+
+	t.Run("object untouched", func(t *testing.T) {
+		tg, found := newTestStore(t).engine.lookup("/users")
+		require.True(t, found)
+		identity := map[string]any{"connection": "slack", "provider": "slack", "user_id": "1", "isSocial": true}
+		obj := Object{"connection": "slack", "identities": []any{identity}}
+		require.NoError(t, tg.checkObject(obj))
+		assert.Equal(t, "slack", identity["provider"])
+		assert.Equal(t, []any{identity}, obj["identities"])
+	})
 }

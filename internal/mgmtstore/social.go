@@ -86,12 +86,13 @@ func (s *Store) ExternalUser(connection, strategy, email string) (LoginUser, err
 		"connection":     connection,
 		"email":          email,
 		"email_verified": true,
-	}, []any{map[string]any{
-		"connection": connection,
-		"provider":   strategy,
-		"user_id":    strings.TrimPrefix(id, strategy+"|"),
-		"isSocial":   externalStrategies[strategy],
-	}})
+		"identities": []any{map[string]any{
+			"connection": connection,
+			"provider":   strategy,
+			"user_id":    strings.TrimPrefix(id, strategy+"|"),
+			"isSocial":   externalStrategies[strategy],
+		}},
+	})
 	// Look again even when the create failed: another login may have won.
 	if u, ok := s.findExternalUser(connection, email, id); ok {
 		return u, nil
