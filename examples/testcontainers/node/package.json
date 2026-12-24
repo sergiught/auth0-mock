@@ -5,7 +5,7 @@
   "engines": { "node": ">=22.22" },
   "scripts": { "test": "node --test" },
   "devDependencies": {
-    "jose": "6.2.15",
+    "jose": "6.3.1",
     "testcontainers": "12.2.3"
   }
 }
