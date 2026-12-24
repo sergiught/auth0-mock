@@ -478,6 +478,83 @@ func TestNamespaces_SignupPage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, link.String(), "", "").Code)
 }
 
+func TestNamespaces_SocialLoginIsolated(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) {
+		d.LoginPage = true
+		d.MgmtEngine = mgmtstore.NewEngine(d.Spec, d.Validator)
+	})
+	mgmt := func(ns, method, path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, ns, body, "Authorization", "Bearer "+nsToken(t, h, ns),
+			"Content-Type", "application/json")
+	}
+	send := func(method, path, form string) *httptest.ResponseRecorder {
+		return nsDo(t, h, method, path, "", form, "Content-Type", "application/x-www-form-urlencoded")
+	}
+	// Resolves ref as a browser on page does, and requires it to stay in a.
+	resolve := func(page, ref string) string {
+		t.Helper()
+		base, err := url.Parse(page)
+		require.NoError(t, err)
+		next, err := base.Parse(html.UnescapeString(ref))
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(next.String(), "/ns/a/"), next.String())
+		return next.String()
+	}
+	// Returns the first capture of pattern in the page at path.
+	find := func(path, pattern string) string {
+		t.Helper()
+		rec := send(http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		m := regexp.MustCompile(pattern).FindStringSubmatch(rec.Body.String())
+		require.NotNil(t, m, rec.Body.String())
+		return m[1]
+	}
+	follow := func(page string) string {
+		t.Helper()
+		rec := send(http.MethodGet, page, "")
+		require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+		return resolve(page, rec.Header().Get("Location"))
+	}
+	rec := mgmt("a", http.MethodPost, "/api/v2/connections", `{"name":"google-oauth2","strategy":"google-oauth2"}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	const authorize = "/ns/a/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code"
+
+	// The button on the login page.
+	login := follow(authorize)
+	require.True(t, strings.HasPrefix(login, "/ns/a/u/login?state="), login)
+	button := resolve(login, find(login, `<form method="GET" action="([^"]*)"`))
+	require.Equal(t, "/ns/a/u/social", button)
+
+	// The connection parameter.
+	page := follow(authorize + "&connection=google-oauth2")
+	require.True(t, strings.HasPrefix(page, "/ns/a/u/social?"), page)
+	target := resolve(page, find(page, `<form method="POST" action="([^"]*)"`))
+
+	const form = "email=jane%40example.com&action=default"
+	// The login belongs to a alone.
+	rec = send(http.MethodPost, strings.TrimPrefix(target, "/ns/a"), form)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+
+	rec = send(http.MethodPost, target, form)
+	require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+	loc, err := url.Parse(rec.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "app", loc.Host, loc.String())
+	rec = send(http.MethodPost, "/ns/a/oauth/token",
+		"grant_type=authorization_code&client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&code="+loc.Query().Get("code"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	users := func(ns string) string {
+		rec := mgmt(ns, http.MethodGet, "/api/v2/users", "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return rec.Body.String()
+	}
+	assert.Contains(t, users("a"), "jane@example.com")
+	assert.JSONEq(t, "[]", users("b"))
+}
+
 func TestNamespaces_LoginPageMFA(t *testing.T) {
 	t.Parallel()
 	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })

@@ -115912,7 +115912,7 @@
     },
     "/authorize": {
       "get": {
-        "description": "With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`, a session older than `max_age`, or a different `login_hint`) stores its query and answers 302 to `u/login?state=\u003cid\u003e`, or `u/signup?state=\u003cid\u003e` with `screen_hint=signup`. `prompt=none` never leads there, and other live sessions are unchanged, except when the request asks for MFA in `acr_values`: a live session then answers 302 to `u/mfa-*`, and with `prompt=none` the answer is `login_required`.",
+        "description": "With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`, a session older than `max_age`, or a different `login_hint`) stores its query and answers 302 to `u/login?state=\u003cid\u003e`, or `u/signup?state=\u003cid\u003e` with `screen_hint=signup`. A social or enterprise `connection` leads to `u/social?state=\u003cid\u003e\u0026connection=\u003cname\u003e` instead, and then only a session from a login through that same connection is reused. `prompt=none` never leads there, and other live sessions are unchanged, except when the request asks for MFA in `acr_values`: a live session then answers 302 to `u/mfa-*`, and with `prompt=none` the answer is `login_required`.",
         "parameters": [
           {
             "in": "query",
@@ -116052,6 +116052,14 @@
             "description": "`signup` opens the sign-up page instead of the login page (only with `LOGIN_PAGE` on). Other values are ignored.",
             "in": "query",
             "name": "screen_hint",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only with `LOGIN_PAGE` on. A social or enterprise connection opens a page that stands in for the provider: the name of a stored connection with such a strategy, or, when no stored connection has the name, such a strategy itself (`google-oauth2`, `github`, `samlp`, ...). Other values are ignored.",
+            "in": "query",
+            "name": "connection",
             "schema": {
               "type": "string"
             }
@@ -117495,6 +117503,128 @@
           }
         },
         "summary": "Submit the sign-up form and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
+        "tags": [
+          "OAuth \u0026 OIDC"
+        ]
+      }
+    },
+    "/u/social": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Login id from the `/authorize` redirect.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Social or enterprise connection, as on `/authorize`.",
+            "in": "query",
+            "name": "connection",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The form (`#email`, filled in from `login_hint`, and submit buttons named `action`, `default` to continue and `cancel`)."
+          },
+          "400": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown or expired `state`, or a `connection` that is not social or enterprise."
+          }
+        },
+        "summary": "Show the page that stands in for a social or enterprise provider (only with `LOGIN_PAGE` on).",
+        "tags": [
+          "OAuth \u0026 OIDC"
+        ]
+      },
+      "post": {
+        "description": "Any valid email logs in, with the same `sub` every time for one connection and email. With `MGMT_STORE` on the user is created on the first login. An empty or invalid email, a matching authorize-error rule or a full store re-renders the form with 400. `action=cancel` answers `redirect_uri` with `access_denied`. When MFA is on for the user, or the `/authorize` request asked for it in `acr_values`, the answer is a `302` to an MFA page (`/u/mfa-*`), with no session cookie and no code yet.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "default",
+                      "cancel"
+                    ],
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
+          },
+          "302": {
+            "description": "Redirect to `redirect_uri` with the result or `access_denied`, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when the user must pass MFA."
+          },
+          "400": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a full store; the page shows the error."
+          }
+        },
+        "summary": "Submit the provider stand-in page and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
         "tags": [
           "OAuth \u0026 OIDC"
         ]
