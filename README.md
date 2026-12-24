@@ -100,6 +100,7 @@ Full docs live at <https://sergiu.dev/auth0-mock/>.
 |---|---|
 | [Installation](https://sergiu.dev/auth0-mock/getting-started/installation/) | Install and run auth0-mock from a release, from source, with go install, in a live-reload loop or in Docker. |
 | [First request](https://sergiu.dev/auth0-mock/getting-started/first-request/) | Mint a token, stub a Management API response and call it, using only curl. |
+| [AI coding agents](https://sergiu.dev/auth0-mock/getting-started/ai-agents/) | What an AI coding agent needs to start auth0-mock, get tokens, stub calls, find out why a call failed and clean up. |
 | [curl quickstart](https://sergiu.dev/auth0-mock/quickstarts/http/) | Call the mock with plain curl, from starting it to calling a stubbed endpoint. |
 | [Node.js quickstart](https://sergiu.dev/auth0-mock/quickstarts/node/) | Test a Node API and a Management API client against the mock with express-oauth2-jwt-bearer and the auth0 SDK. |
 | [Python quickstart](https://sergiu.dev/auth0-mock/quickstarts/python/) | Test a Python API and a Management API client against the mock with PyJWT and the auth0-python SDK. |

@@ -31,6 +31,18 @@ test('search index and llms.txt are built', () => {
   assert.ok(existsSync(join(dist, 'llms.txt')));
 });
 
+test('every doc set linked from llms.txt is built and small enough to read', () => {
+  const base = 'https://sergiu.dev/auth0-mock/';
+  const sets = readDist('llms.txt').split('\n').map((l) => l.match(/\((\S+_llms-txt\/\S+\.txt)\)/)?.[1]).filter(Boolean);
+  assert.ok(sets.length > 0, 'llms.txt links to the topic sets');
+  for (const url of sets) {
+    const text = readDist(url.replace(base, ''));
+    // A set whose paths match no page holds only its description line.
+    assert.match(text, /^# /m, url);
+    assert.ok(text.length < 120_000, `${url} is ${text.length} characters`);
+  }
+});
+
 test('no conformance-probe claims', () => {
   for (const f of walk(dist, ['.html'])) {
     assert.doesNotMatch(readFileSync(f, 'utf8'), /98\/98|conformance probe/i, f);
