@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -987,9 +988,9 @@ func (h *randHook) Read(p []byte) (int, error) {
 	return rand.Read(p)
 }
 
-// Membership ends while a step-up saves its new method, after the old session
-// was given up: the login still ends with a code and a session. The user has a
-// recovery code already, so saving is the last step.
+// Membership ends while a step-up saves its new method, after the login was
+// checked: the old session still ends, and the login ends with a code and a new
+// session. The user has a recovery code already, so saving is the last step.
 func TestStepUp_MembershipEndsWhileSaving(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(storedAlice)
@@ -1010,6 +1011,7 @@ func TestStepUp_MembershipEndsWhileSaving(t *testing.T) {
 	defer uuid.SetRand(nil)
 	left := 0
 	hook.before = func() {
+		assert.Contains(t, string(debug.Stack()), "mfa.(*Store).Enroll(", "membership must end during the save")
 		left = f.serve(http.MethodDelete, "/api/v2/organizations/org_abc/members", `{"members":["auth0|alice"]}`).Code
 	}
 	w := mfaPostAs(f.r, cookie, "u/"+pageSetupOTP, id)
