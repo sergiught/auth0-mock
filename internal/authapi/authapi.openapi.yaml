@@ -366,8 +366,9 @@ paths:
       description: >-
         Any valid email logs in, with the same `sub` every time for one
         connection and email. With `MGMT_STORE` on the user is created on the
-        first login. An empty or invalid email, a matching authorize-error rule
-        or a full store re-renders the form with 400. `action=cancel` answers
+        first login. An empty or invalid email, a matching authorize-error
+        rule, or a user the store cannot create (a full store, or a `user_id`
+        already in use) re-renders the form with 400. `action=cancel` answers
         `redirect_uri` with `access_denied`. When MFA is on for the user, or the
         `/authorize` request asked for it in `acr_values`, the answer is a `302`
         to an MFA page (`/u/mfa-*`), with no session cookie and no code yet.
@@ -392,7 +393,7 @@ paths:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a full store; the page shows the error.
+          description: Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a user the store cannot create; the page shows the error.
           content:
             text/html:
               schema: { type: string }
