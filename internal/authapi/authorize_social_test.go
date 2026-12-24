@@ -46,6 +46,31 @@ func redirectFragment(t *testing.T, w *httptest.ResponseRecorder) url.Values {
 	return frag
 }
 
+func TestAuthorize_ConnectionLookup(t *testing.T) {
+	f := newStoreFixture(t)
+	f.connection(t, "corp", "samlp")
+
+	for name, tc := range map[string]struct {
+		loginPage  bool
+		connection string
+		strategy   string
+		reads      bool // Whether the stored connections are read, which copies them.
+	}{
+		"page on":       {true, "corp", "samlp", true},
+		"page off":      {false, "corp", "", false},
+		"no connection": {true, "", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := &AuthorizeHandler{Token: &TokenHandler{Mgmt: f.store}, LoginPage: tc.loginPage}
+			strategy, ok := h.externalConnection(tc.connection)
+			assert.Equal(t, tc.strategy, strategy)
+			assert.Equal(t, tc.strategy != "", ok)
+			allocs := testing.AllocsPerRun(10, func() { h.externalConnection(tc.connection) })
+			assert.Equal(t, tc.reads, allocs > 0, "%v allocations", allocs)
+		})
+	}
+}
+
 func TestAuthorize_SocialSession(t *testing.T) {
 	for name, tc := range map[string]struct{ connection, email, nickname string }{
 		"external":      {"google-oauth2", "Alice@Example.com", "Alice"},

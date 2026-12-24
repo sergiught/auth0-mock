@@ -192,7 +192,11 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 }
 
 // externalConnection is mgmtstore's ExternalConnection on the store, if any.
+// There is none with the login page off, which ignores the connection.
 func (h *AuthorizeHandler) externalConnection(name string) (strategy string, ok bool) {
+	if !h.LoginPage || name == "" {
+		return "", false // The lookup copies every stored connection.
+	}
 	var store *mgmtstore.Store
 	if h.Token != nil {
 		store = h.Token.Mgmt
@@ -205,7 +209,7 @@ func (h *AuthorizeHandler) externalConnection(name string) (strategy string, ok 
 func (h *AuthorizeHandler) loginFor(r *http.Request, q url.Values) (string, session.Login, bool) {
 	id, login, live := h.liveLogin(r)
 	name := q.Get("connection")
-	if _, external := h.externalConnection(name); h.LoginPage && external && login.Connection != name {
+	if _, external := h.externalConnection(name); external && login.Connection != name {
 		live = false
 	}
 	return id, login, live
