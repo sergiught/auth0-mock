@@ -234,7 +234,7 @@ await page.getByRole('button', { name: 'Continue', exact: true }).click();
 ### Not covered
 
 - Without `acr_values`, `prompt=none` does not ask for MFA.
-- Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` that is not the session user's `sub`, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
+- Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, a session older than `max_age`, or a `login_hint` that is not the session user's `sub`, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
 - Step-up by scope is not covered.
 
 ## Step-up MFA
@@ -266,9 +266,9 @@ With `LOGIN_PAGE=true`:
 | Request | Result |
 |---|---|
 | With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
-| With no session, `prompt=login`, or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
-| `prompt=none` with a live session | `login_required`, description `Multifactor authentication required` |
-| `prompt=none` with no session | `login_required`, description `Login required` |
+| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
+| `prompt=none` with a live session not older than `max_age` | `login_required`, description `Multifactor authentication required` |
+| `prompt=none` with no session, or one older than `max_age` | `login_required`, description `Login required` |
 
 The `sub` of a [stored user](/auth0-mock/guides/stored-data/) is their `user_id`, so a `login_hint` with their email shows the login page too.
 

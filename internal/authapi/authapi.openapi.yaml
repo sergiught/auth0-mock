@@ -198,11 +198,11 @@ paths:
       summary: Start an Authorization Code, Implicit or Hybrid flow.
       description: >-
         With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`,
-        or a different `login_hint`) stores its query and answers 302 to
-        `u/login?state=<id>`. `prompt=none` and live sessions are unchanged,
-        except when the request asks for MFA in `acr_values`: a live session
-        then answers 302 to `u/mfa-*`, and with `prompt=none` the answer is
-        `login_required`.
+        a session older than `max_age`, or a different `login_hint`) stores its
+        query and answers 302 to `u/login?state=<id>`. `prompt=none` never leads
+        there, and other live sessions are unchanged, except when the request
+        asks for MFA in `acr_values`: a live session then answers 302 to
+        `u/mfa-*`, and with `prompt=none` the answer is `login_required`.
       parameters:
         - { name: response_type,        in: query, required: true,  schema: { type: string, description: "Space-separated set of code, token and id_token, in any order (Auth0 lists code, token, id_token, code token, code id_token, token id_token, code token id_token)." } }
         - { name: client_id,            in: query, required: true,  schema: { type: string } }
@@ -218,6 +218,7 @@ paths:
         - { name: organization,        in: query, required: false, description: "Organization id (`org_...`) or name. Adds `org_id`, and `org_name` for a name, to the tokens.", schema: { type: string } }
         - { name: invitation,          in: query, required: false, description: "Accepted and ignored; the login completes as if the invitation was accepted.", schema: { type: string } }
         - { name: prompt,              in: query, required: false, description: "`none` answers from the session cookie or returns `login_required`; `login` ignores the session. Other values are ignored.", schema: { type: string } }
+        - { name: max_age,             in: query, required: false, description: "Seconds. A session whose login is older is not reused: the user logs in again, or gets `login_required` with `prompt=none`. `0` always asks for a new login. A value that is not a whole number of 0 or more is ignored.", schema: { type: integer, format: int64, minimum: 0 } }
         - { name: acr_values,          in: query, required: false, description: "Space-separated. `http://schemas.openid.net/pape/policies/2007/06/multi-factor` makes the user pass MFA and adds `amr` and `acr` to the ID token; other values are ignored.", schema: { type: string } }
       responses:
         "302":
