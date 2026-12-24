@@ -2,6 +2,7 @@ package authapi
 
 import (
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,7 +77,10 @@ func (h *SocialPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	// A refused attempt re-renders and leaves the transaction usable.
 	msg := emailRefusal(email)
 	if msg == "" {
-		msg = h.Login.ruleError(l.q, email, errSignupFailed)
+		// A button's login has no connection in q, and rules may match on it.
+		q := maps.Clone(l.q)
+		q.Set("connection", l.connection)
+		msg = h.Login.ruleError(q, email, errSignupFailed)
 	}
 	if msg != "" {
 		renderSocialPage(w, http.StatusBadRequest, l, email, msg)

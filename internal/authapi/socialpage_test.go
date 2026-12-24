@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
@@ -364,6 +365,41 @@ func TestSocialPage_Errors(t *testing.T) {
 		bare(t, postSocialForm(r, open, google, "email=jane%40example.com&action=%zz"))
 	})
 	redirectCode(t, postSocial(r, open, google, "jane@example.com"))
+}
+
+func TestSocialPage_ConnectionRule(t *testing.T) {
+	const text = "GitHub is down"
+	rule := func(connection string) authorizeerr.Rule {
+		return authorizeerr.Rule{
+			Match: map[string]string{"connection": connection}, Error: "access_denied", ErrorDescription: text,
+		}
+	}
+	// The app sends no connection, or another one than the button's.
+	for name, sent := range map[string]url.Values{"none": nil, "another": {"connection": {passwordConnection}}} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.connection(t, "github", "github")
+			id := f.authorizePage(t, sent)
+			want := sent.Get("connection")
+
+			// Added after /authorize, which would refuse a matching request itself.
+			f.errs.Add(rule("github"))
+			w := postSocial(f.r, id, "github", "jane@example.com")
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), `role="alert">`+text+`</div>`)
+			assert.Empty(t, f.users(t))
+			q, ok := f.sessions.Pending(id, time.Now())
+			require.True(t, ok)
+			assert.Equal(t, want, q.Get("connection"), "the pending query is the app's")
+
+			f.errs.Clear()
+			f.errs.Add(rule("google-oauth2"))
+			if want != "" {
+				f.errs.Add(rule(want))
+			}
+			f.exchange(t, postSocial(f.r, id, "github", "jane@example.com"))
+		})
+	}
 }
 
 func TestSocialPage_MFA(t *testing.T) {
