@@ -31,6 +31,14 @@ export function loginStepError(kind) {
   return STEP_ERRORS[kind] || '';
 }
 
+// How far the login popup is by its path: 1 a login page (all are under /u/),
+// 2 the callback, 0 anywhere else.
+export function popupPathStep(path) {
+  if (/^(\/ns\/[^/]+)?\/u\//.test(path)) return 1;
+  if (path.endsWith('/ui/callback.html')) return 2;
+  return 0;
+}
+
 // Picking a stored client fills its secret only over an empty box or over the
 // secret the UI last filled in (filled); a secret the user typed is kept.
 export function clientPick(clients, id, secret, filled) {

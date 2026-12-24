@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTIONS, sectionFromHash, acceptCallback, loginStepError, clientPick } from '../static/lib/playground.js';
+import { SECTIONS, sectionFromHash, acceptCallback, loginStepError, popupPathStep, clientPick } from '../static/lib/playground.js';
 
 test('sections order', () => {
   assert.deepEqual(SECTIONS.map((s) => s.id), ['token', 'login', 'device', 'mfa', 'decode', 'exchange', 'settings']);
@@ -24,6 +24,16 @@ test('loginStepError copy', () => {
   assert.equal(loginStepError('blocked'), 'Popup blocked: allow popups for this page');
   assert.equal(loginStepError('closed'), 'Login window closed');
   assert.equal(loginStepError('state'), 'State mismatch');
+});
+
+test('popupPathStep', () => {
+  assert.equal(popupPathStep('/u/login'), 1);
+  assert.equal(popupPathStep('/u/signup'), 1);
+  assert.equal(popupPathStep('/u/mfa-otp-challenge'), 1);
+  assert.equal(popupPathStep('/ns/a/u/signup'), 1);
+  assert.equal(popupPathStep('/ui/callback.html'), 2);
+  assert.equal(popupPathStep('/authorize'), 0);
+  assert.equal(popupPathStep('/ns/u/authorize'), 0);
 });
 
 test('clientPick', () => {
