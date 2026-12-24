@@ -135,6 +135,12 @@ func Mount(d Deps) {
 		signupPage := &SignupPageHandler{Login: loginPage}
 		d.Router.Method(http.MethodGet, "/u/signup", signupPage)
 		d.Router.Method(http.MethodPost, "/u/signup", signupPage)
+		resetRequest := &ResetRequestHandler{Login: loginPage}
+		d.Router.Method(http.MethodGet, "/u/reset-password/request", resetRequest)
+		d.Router.Method(http.MethodPost, "/u/reset-password/request", resetRequest)
+		resetVerify := &ResetVerifyHandler{Login: loginPage}
+		d.Router.Method(http.MethodGet, "/"+resetVerifyPath, resetVerify)
+		d.Router.Method(http.MethodPost, "/"+resetVerifyPath, resetVerify)
 		activate := &ActivateHandler{Authorize: authorizeHandler, Devices: devices}
 		mfaPages := &LoginMFAHandler{Authorize: authorizeHandler, Activate: activate}
 		for _, name := range loginMFAPages {

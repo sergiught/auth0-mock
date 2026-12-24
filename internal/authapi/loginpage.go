@@ -229,6 +229,7 @@ var loginPageTmpl = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <input id="username" name="username" type="text" value="{{.Username}}" autocomplete="username" autofocus>
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password">
+<p class="hint"><a href="reset-password/request?state={{.State}}{{if .Username}}&amp;username={{.Username}}{{end}}">Forgot password?</a></p>
 {{end}}<button type="submit" name="action" value="default">Continue</button>
 </form>
 {{if .Signup}}<p class="hint">Already have an account? <a href="login?state={{.State}}">Log in</a></p>

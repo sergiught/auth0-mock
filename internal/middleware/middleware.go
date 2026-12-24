@@ -581,6 +581,7 @@ func redact(v string) string {
 var sensitiveBodyFields = []string{
 	"access_token", "id_token", "refresh_token", "mfa_token",
 	"client_secret", "password", "code_verifier", "client_assertion",
+	"password-reset", "re-enter-password", // The password reset form.
 	"device_code",
 	"token", // /oauth/revoke carries a refresh token under this name.
 	// MFA codes and enrollment material: a typed or issued second factor is

@@ -134,10 +134,22 @@ func TestRecord_TokenClaims(t *testing.T) {
 }
 
 func TestRecord_SensitiveNames(t *testing.T) {
-	for _, k := range []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code"} {
+	for _, k := range []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code", "password-reset", "re-enter-password"} {
 		raw, _ := encodeRequestBody("application/json", []byte(`{"`+k+`":"SECRET"}`), int64(len(k)+13))
 		assert.JSONEq(t, `{"`+k+`":"[REDACTED]"}`, string(raw), k)
 	}
+}
+
+func TestRecord_ResetPasswordForm(t *testing.T) {
+	body := "password-reset=SECRET&re-enter-password=SECRET&action=default"
+	raw, _ := encodeRequestBody("application/x-www-form-urlencoded", []byte(body), int64(len(body)))
+	var s string
+	require.NoError(t, json.Unmarshal(raw, &s))
+	vals, err := url.ParseQuery(s)
+	require.NoError(t, err)
+	assert.Equal(t, url.Values{
+		"password-reset": {"[REDACTED]"}, "re-enter-password": {"[REDACTED]"}, "action": {"default"},
+	}, vals)
 }
 
 func TestRecord_NoSecretLeaks(t *testing.T) {

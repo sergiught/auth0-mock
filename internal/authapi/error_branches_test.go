@@ -42,6 +42,9 @@ func TestMethodNotAllowed(t *testing.T) {
 		"/activate": &ActivateHandler{},
 		"/u/login":  &LoginPageHandler{},
 		"/u/signup": &SignupPageHandler{},
+
+		"/u/reset-password/request": &ResetRequestHandler{},
+		"/u/reset-verify":           &ResetVerifyHandler{},
 	}
 	for path, h := range handlers {
 		t.Run(path, func(t *testing.T) {
