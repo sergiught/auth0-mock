@@ -169,7 +169,8 @@ func (h *AuthorizeHandler) target(w http.ResponseWriter, q url.Values) (u *url.U
 // needsLoginPage reports whether the request must go through the login page:
 // the page is on, the request is not prompt=none, and there is no live
 // session that can be reused (a live session is reused unless prompt=login or
-// a login_hint names someone else).
+// a login_hint names someone else). The caller passes live as false for a
+// session older than max_age.
 func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.Values) bool {
 	if !h.LoginPage || h.Sessions == nil {
 		return false

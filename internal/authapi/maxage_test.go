@@ -2,15 +2,18 @@ package authapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
 
@@ -209,4 +212,89 @@ func TestMaxAge_DecidedOnce(t *testing.T) {
 	}
 	require.Positive(t, kept, "no session was kept")
 	require.Positive(t, pages, "no session got the login page")
+}
+
+// newMaxAgeStore is a store fixture holding alice, with the login page on or
+// off and a clock the test can move.
+func newMaxAgeStore(t *testing.T, loginPage bool) (*storeFixture, *steppedClock) {
+	t.Helper()
+	f := newStoreFixture(t)
+	clk := &steppedClock{now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	ks, err := jwks.NewKeySet(jwks.Config{
+		Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clk.Now,
+	})
+	require.NoError(t, err)
+	f.r = chi.NewRouter()
+	Mount(Deps{
+		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
+		Log: zerolog.Nop(), Mgmt: f.store, MFA: f.mfa, Sessions: f.sessions, PKCE: f.pkce, LoginPage: loginPage,
+	})
+	f.create(storedAlice)
+	return f, clk
+}
+
+func TestMaxAge_Store(t *testing.T) {
+	maxAge := url.Values{"max_age": {"60"}}
+	silent := url.Values{"prompt": {"none"}}
+	requireAlice := func(t *testing.T, f *storeFixture, w *httptest.ResponseRecorder, authTime time.Time) {
+		t.Helper()
+		claims := jwtClaims(t, f.exchange(t, w).IDToken)
+		assert.Equal(t, "auth0|alice", claims["sub"])
+		assert.EqualValues(t, authTime.Unix(), claims["auth_time"])
+	}
+
+	t.Run("login page on", func(t *testing.T) {
+		f, clk := newMaxAgeStore(t, true)
+		_, cookie := f.pageLogin(t)
+		clk.Advance(61 * time.Second)
+
+		id := pageID(t, loginPageAuthorize(f.r, cookie, maxAge))
+		refused := f.pagePost(id, "alice@example.com", "nope-nope")
+		assert.Contains(t, refused.Body.String(), "Wrong email or password.")
+		assert.Empty(t, refused.Header().Get("Location"))
+		requireAlice(t, f, f.pagePost(id, "alice@example.com", "Sup3r-secret!"), clk.Now())
+	})
+
+	// With the page off: alice logs in and the session gets too old.
+	aged := func(t *testing.T) (*storeFixture, *steppedClock, *http.Cookie) {
+		t.Helper()
+		f, clk := newMaxAgeStore(t, false)
+		cookie := loginCookieOf(t, loginPageAuthorize(f.r, nil, url.Values{"login_hint": {"auth0|alice"}}))
+		clk.Advance(61 * time.Second)
+		return f, clk, cookie
+	}
+
+	t.Run("login page off", func(t *testing.T) {
+		f, clk, old := aged(t)
+
+		w := loginPageAuthorize(f.r, old, maxAge)
+		fresh := loginCookieOf(t, w)
+		assert.NotEqual(t, old.Value, fresh.Value)
+		again := clk.Now()
+		requireAlice(t, f, w, again)
+
+		clk.Advance(time.Second)
+		requireAlice(t, f, loginPageAuthorize(f.r, fresh, nil), again)
+		requireAlice(t, f, loginPageAuthorize(f.r, fresh, silent), again)
+	})
+
+	// The new login is of the user as they were: not of one created later
+	// under the same id.
+	t.Run("user created again after the new login", func(t *testing.T) {
+		f, _, old := aged(t)
+		w := loginPageAuthorize(f.r, old, maxAge)
+		fresh := loginCookieOf(t, w)
+		code := appCode(t, w)
+
+		deleted := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice", "")
+		require.Equal(t, http.StatusNoContent, deleted.Code, deleted.Body.String())
+		f.create(storedAlice)
+
+		requireErrorRedirect(t, loginPageAuthorize(f.r, fresh, silent), "login_required", "Login required")
+		got := postTokenForm(f.r, url.Values{
+			"grant_type": {"authorization_code"}, "client_id": {"app"}, "code": {code}, "redirect_uri": {"https://app/cb"},
+		})
+		assert.Equal(t, http.StatusForbidden, got.Code, got.Body.String())
+		assert.Contains(t, got.Body.String(), "invalid_grant")
+	})
 }
