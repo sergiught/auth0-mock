@@ -359,6 +359,19 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	// Save the ticket of the reset link on the last HTML page.
+	sc.Step(`^I save the reset ticket from the page as "([^"]+)"$`, func(name string) error {
+		m := regexp.MustCompile(`href="\.\./reset-verify\?ticket=([^"]+)"`).FindSubmatch(c.LastBody)
+		if m == nil {
+			return fmt.Errorf("no reset link in body:\n%s", c.LastBody)
+		}
+		if c.SavedValues == nil {
+			c.SavedValues = map[string]string{}
+		}
+		c.SavedValues[name] = html.UnescapeString(string(m[1]))
+		return nil
+	})
+
 	// GET a path in which each {{name}} is replaced by a saved value.
 	sc.Step(`^I get "([^"]+)" using saved values$`, func(path string) error {
 		path, err := c.expandSaved(path)

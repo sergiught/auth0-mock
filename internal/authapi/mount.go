@@ -56,7 +56,8 @@ type Deps struct {
 	// TokenHandler.Strict).
 	TokenEndpointStrict bool
 
-	// LoginPage sends logged-out /authorize requests to /u/login or /u/signup.
+	// LoginPage sends logged-out /authorize requests to /u/login or /u/signup,
+	// and mounts the password reset pages.
 	// Like TokenEndpointStrict it makes Mount create Sessions when nil.
 	LoginPage bool
 }
