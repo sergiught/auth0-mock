@@ -234,7 +234,7 @@ await page.getByRole('button', { name: 'Continue', exact: true }).click();
 ### Not covered
 
 - Without `acr_values`, `prompt=none` does not ask for MFA.
-- Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` that is not the session user's `sub`, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
+- Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, a session older than `max_age`, or a `login_hint` that is not the session user's `sub`, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
 - Step-up by scope is not covered.
 
 ## Step-up MFA
