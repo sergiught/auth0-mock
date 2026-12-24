@@ -174,7 +174,7 @@ See [Test the login page](/auth0-mock/guides/login-flows/#test-the-login-page).
 
 ## My app lands on a sign-up page
 
-Your app sends `screen_hint=signup`, so the mock shows `/u/signup` and not `/u/login`, from release 0.236.0. The email field there is `#email`, not `#username`, so a test that fills `#username` does not continue.
+Your app sends `screen_hint=signup`, so the mock shows `/u/signup` and not `/u/login`, from release 0.236.0. The email field there is `#email`, not `#username`, so a test that fills `#username` times out.
 
 To log in instead, click "Log in" on the page or leave `screen_hint` out. To test the sign-up, see [Sign up](/auth0-mock/guides/login-flows/#sign-up).
 

@@ -39,7 +39,7 @@ type AuthorizeHandler struct {
 	// sessions, so prompt=none always answers login_required.
 	Sessions *session.Store
 
-	// LoginPage sends logged-out requests to the /u/login page instead of
+	// LoginPage sends logged-out requests to /u/login or /u/signup instead of
 	// approving them on the spot. Needs Sessions to hold the pending login, and
 	// Token.MFA for the MFA pages.
 	LoginPage bool

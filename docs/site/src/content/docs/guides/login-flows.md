@@ -105,7 +105,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=
 
 With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login` or a `login_hint` that differs from the session user. `prompt=none` and requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). With `screen_hint=signup` the redirect goes to the sign-up page instead, see [Sign up](#sign-up).
 
-The page takes **any email and password**, because the mock stores no users. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
+The login page takes **any email and password**, because the mock stores no users. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
 
 The form fields to drive:
 
@@ -154,9 +154,9 @@ With auth0-spa-js:
 await auth0.loginWithRedirect({ authorizationParams: { screen_hint: 'signup' } });
 ```
 
-As with the login page, a browser with a live session does not see the form. It goes straight back to your app. Send `prompt=login` to show the form.
+As with the login page, a browser with a live session usually does not see the form. It goes straight back to your app. Send `prompt=login` to show the form. The exceptions are the same as in [Test the login page](#test-the-login-page).
 
-**Behaviour change:** from release 0.236.0, an app that sends `screen_hint=signup` lands on `/u/signup`. The email field there is `#email`, not `#username`. To log in instead, click "Log in" on the page or leave `screen_hint` out.
+**Behaviour change:** from release 0.236.0, with `LOGIN_PAGE=true`, an app that sends `screen_hint=signup` lands on `/u/signup`. The email field there is `#email`, not `#username`. To log in instead, click "Log in" on the page or leave `screen_hint` out.
 
 The form fields to drive:
 
@@ -175,7 +175,7 @@ await page.fill('#password', 'x');
 await page.click('button[name=action]');
 ```
 
-Signing up logs in with the email you typed, then goes on as after the password on the login page, MFA included. Without `MGMT_STORE`, any email address and password work and nothing is remembered. With `MGMT_STORE=true`, it creates a user with that password, see [Signup in Stored data](/auth0-mock/guides/stored-data/#signup).
+Signing up logs in with the email you typed, then goes on as after the password on the login page, MFA included. Without `MGMT_STORE`, any email address and password work and nothing is remembered. With `MGMT_STORE=true`, it creates a user with that password, see [Signup in Stored data](/auth0-mock/guides/stored-data/#signup). With `MGMT_STORE=true`, use a new email for each run or call `POST /admin0/reset` first, because an email can sign up only once. A user from the [seed file](/auth0-mock/guides/seed-file/) comes back after a reset, so their email stays taken.
 
 `login_hint` fills in the email. The sign-up page has a "Log in" link and the login page has a "Sign up" link, and both keep the same login.
 
@@ -189,7 +189,6 @@ A refused sign-up shows the form again with status `400`. The email stays filled
 | A [failure rule](#fail-a-login) matches | The rule's `error_description`, or `Something went wrong, please try again later` |
 | The email is taken (`MGMT_STORE`) | `The user already exists.` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
-| The store refuses the user for another reason | `Something went wrong, please try again later` |
 
 ### Namespaces
 

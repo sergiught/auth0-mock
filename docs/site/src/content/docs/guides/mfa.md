@@ -266,7 +266,7 @@ With `LOGIN_PAGE=true`:
 | Request | Result |
 |---|---|
 | With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
-| With no session, `prompt=login`, or a `login_hint` that is not the session user's `sub` | The login page (or the [sign-up page](/auth0-mock/guides/login-flows/#sign-up)), then the MFA page. |
+| With no session, `prompt=login`, or a `login_hint` that is not the session user's `sub` | The login page (or, with `screen_hint=signup`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-up)), then the MFA page. |
 | `prompt=none` with a live session | `login_required`, description `Multifactor authentication required` |
 | `prompt=none` with no session | `login_required`, description `Login required` |
 
