@@ -25,7 +25,7 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 - **Who:** you run with `LOGIN_PAGE=true` and your app sends `screen_hint=signup`.
 - **What you see:** `/u/signup` instead of `/u/login`. The email field there is `#email`, not `#username`, so a test that fills `#username` times out.
-- **What to do:** fill `#email` to test the sign-up. To log in instead, click "Log in" on the page or leave `screen_hint` out. See [Sign up](/auth0-mock/guides/login-flows/#sign-up). ([#182](https://github.com/sergiught/auth0-mock/pull/182))
+- **What to do:** fill `#email` to test the sign-up. With `MGMT_STORE=true`, an email can sign up only once, so use a new one or reset first. To log in instead, click "Log in" on the page or leave `screen_hint` out. See [Sign up](/auth0-mock/guides/login-flows/#sign-up). ([#182](https://github.com/sergiught/auth0-mock/pull/182))
 
 ### `max_age` on `/authorize` is honoured
 
@@ -44,8 +44,9 @@ Read this when something behaves differently after you pull a newer image. Only 
 ### Management API calls need the right scope
 
 - **Who:** you call `/api/v2` with a token whose `scope` has none of the scopes the endpoint lists. This can happen with:
-  - a `client_credentials` token for an audience that is not a Management API audience (any `http` or `https` `<host>/api/v2/`), for example when `DEFAULT_AUDIENCE` is your own API;
-  - a token from a password, authorization code or refresh grant that did not request the scope;
+  - a `client_credentials` token for your own audience, for example when `DEFAULT_AUDIENCE` is your API. A Management API audience is any `http` or `https` address ending in `<host>/api/v2/`;
+  - a token from a password, authorization code, implicit or refresh grant that did not request the scope;
+  - a `client_credentials` token that requests scopes, but not one the endpoint lists;
   - permissions registered for the Management API audience, through `/admin0/permissions` or `SEED_FILE`, that do not include the scope.
 - **What you see:** `403` with `insufficient_scope`, instead of your stub's answer.
 - **What to do:** request the scopes you need, with a token for `https://<host>/api/v2/`. A `client_credentials` token for that audience gets every Management scope by default, if you request no scope and register no permissions for it. Or set `BEARER_REQUIRE_SCOPES=false` to turn the check off. See [The Management API answers 403](/auth0-mock/reference/troubleshooting/#the-management-api-answers-403-insufficient-scope). ([#115](https://github.com/sergiught/auth0-mock/pull/115))
