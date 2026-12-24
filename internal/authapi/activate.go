@@ -149,14 +149,14 @@ func (h *ActivateHandler) login(w http.ResponseWriter, r *http.Request, state st
 		}
 	}
 	u := session.PendingUser{
-		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Subject: subject, Login: username,
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
 	if a.mfaNeeded(u) {
 		h.askForCode(w, state, u)
 		return
 	}
-	dev, next, refusal := h.passLogin(w, r, state, u)
+	dev, next, refusal := h.passLogin(w, r, state, u, a.now())
 	if refusal != "" {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: refusal})
 		return
@@ -172,10 +172,11 @@ func (h *ActivateHandler) askForCode(w http.ResponseWriter, step string, u sessi
 	redirectTo(w, "u/"+a.firstPage(u), id)
 }
 
-// passLogin ends the login step of an activation for u: it takes step, refuses
-// a user who may no longer log in, starts the browser session and returns the
-// device with its confirm step. On refusal it returns the text to show.
-func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step string, u session.PendingUser) (dev session.Device, next, refusal string) {
+// passLogin ends the login step of an activation for u, who authenticated at
+// authTime: it takes step, refuses a user who may no longer log in, starts the
+// browser session and returns the device with its confirm step. On refusal it
+// returns the text to show.
+func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step string, u session.PendingUser, authTime time.Time) (dev session.Device, next, refusal string) {
 	a := h.Authorize
 	now := a.now()
 	dev, ok := h.Devices.TakeDeviceStep(step, now)
@@ -189,8 +190,8 @@ func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step
 		return dev, "", errInvalidCode
 	}
 	a.Token.recordStoredLogin(r, u.Subject, u.Stored, u.Gen)
-	a.startSession(w, r, u.Subject, u.Stored, now, u.Gen)
-	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, u.Subject, u.Stored, now, u.Gen, now)
+	a.startSession(w, r, session.Login{Subject: u.Subject, Name: u.Login, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen})
+	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, u.Subject, u.Stored, authTime, u.Gen, now)
 	if !ok {
 		return dev, "", errInvalidCode
 	}

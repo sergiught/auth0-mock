@@ -126,19 +126,41 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	u := session.PendingUser{
-		Subject: subject, Login: username, Logins: storedLogins(stored),
+		Subject: subject, Login: username,
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
 	}
-	if a.mfaNeeded(u) {
+	h.passed(w, r, id, q, u)
+}
+
+// passed goes on for u, who passed the password of the login id with the
+// /authorize query q: to a code page, back to the app with a refusal, or in.
+func (h *LoginPageHandler) passed(w http.ResponseWriter, r *http.Request, id string, q url.Values, u session.PendingUser) {
+	a := h.Authorize
+	// A refused user hears so at once, not after a code.
+	_, code, text := a.Token.userRefusal(u.Subject, q.Get("organization"))
+	if code == "" && a.codeNeeded(q, u) {
 		h.askForCode(w, id, u)
 		return
 	}
-	q, ok = a.Sessions.TakePending(id, a.now())
+	q, ok := a.Sessions.TakePending(id, a.now())
 	if !ok {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
-	a.finishLogin(w, r, q, u)
+	// Not checked again: a user who may log in by now would get in without MFA.
+	if code != "" {
+		a.refuseLogin(w, q, code, text)
+		return
+	}
+	a.finishLogin(w, r, q, u, a.now(), false)
+}
+
+// refuseLogin answers the app of the /authorize query q, from a page under /u/,
+// with the given error.
+func (h *AuthorizeHandler) refuseLogin(w http.ResponseWriter, q url.Values, code, text string) {
+	if u, mode, _, _, ok := h.target(w, q); ok {
+		deliver(w, fromLoginPage(u), mode, errorParams(code, text, q.Get("state")))
+	}
 }
 
 // askForCode keeps the login id pending and sends u, who passed the password,

@@ -55,9 +55,10 @@ type pendingLogin struct {
 	expires time.Time
 
 	step     string       // The /activate step of a device login, or empty.
-	user     *PendingUser // Nil until the password is accepted.
-	attempt  uint64       // Counts the accepted passwords.
+	user     *PendingUser // Nil while the password is still needed.
+	attempt  uint64       // Goes up when the user is set or dropped.
 	progress PendingProgress
+	passedAt time.Time // See PendingState.PassedAt.
 }
 
 // Login is a mock login session: who signed in and when, kept server-side
@@ -68,6 +69,8 @@ type Login struct {
 	Gen      uint64 // Generation of the subject's stored user, or 0 (see Grant.Gen).
 	// Stored marks a login that a stored Management API user passed.
 	Stored bool
+	// Name is the login as typed, or empty when nothing was typed.
+	Name string
 }
 
 // Access is what the mock remembers about an opaque access token, issued when
@@ -348,12 +351,11 @@ func (s *Store) Access(token string) (Access, bool) {
 // StartLogin records a login session for subject and returns its random id.
 // It is bounded by MaxEntries like the other maps, evicting the oldest first.
 func (s *Store) StartLogin(subject string, authTime time.Time, gen uint64) string {
-	return s.StartLoginFor(subject, false, authTime, gen)
+	return s.StartLoginFor(Login{Subject: subject, AuthTime: authTime, Gen: gen})
 }
 
-// StartLoginFor is StartLogin that also records whether a stored user passed
-// the login.
-func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time, gen uint64) string {
+// StartLoginFor is StartLogin for all that l holds.
+func (s *Store) StartLoginFor(l Login) string {
 	// The system random source does not fail on supported platforms.
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -367,7 +369,7 @@ func (s *Store) StartLoginFor(subject string, stored bool, authTime time.Time, g
 		s.loginOrder = s.loginOrder[1:]
 	}
 	s.loginOrder = append(s.loginOrder, id)
-	s.logins[id] = Login{Subject: subject, AuthTime: authTime, Gen: gen, Stored: stored}
+	s.logins[id] = l
 	return id
 }
 
@@ -383,6 +385,11 @@ func (s *Store) Login(id string) (Login, bool) {
 func (s *Store) EndLogin(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.endLoginLocked(id)
+}
+
+// endLoginLocked is EndLogin for a caller that holds s.mu.
+func (s *Store) endLoginLocked(id string) {
 	if _, ok := s.logins[id]; !ok {
 		return
 	}
@@ -443,10 +450,19 @@ func (s *Store) pendingLocked(id string, now time.Time, take bool) (url.Values, 
 }
 
 // livePendingLocked returns the unexpired entry of id; the caller holds s.mu.
+// A step-up whose login session has ended is first put back at the password, on
+// a new attempt.
 func (s *Store) livePendingLocked(id string, now time.Time) (pendingLogin, bool) {
 	p, ok := s.pending[id]
 	if !ok || !now.Before(p.expires) {
 		return pendingLogin{}, false
+	}
+	if p.user != nil && p.user.Session != "" {
+		if _, ok := s.logins[p.user.Session]; !ok {
+			p.user, p.progress, p.passedAt = nil, PendingProgress{}, time.Time{}
+			p.attempt++
+			s.pending[id] = p
+		}
 	}
 	return p, true
 }

@@ -966,7 +966,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	h.issueLoginTokens(w, r, req, loginTokens{
 		Subject: subject, Stored: hasEntry && entry.Stored, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
-		AuthTime: authTime, Gen: gen,
+		AuthTime: authTime, Gen: gen, MFA: entry.MFA,
 	})
 }
 
@@ -1027,6 +1027,7 @@ type loginTokens struct {
 	Stored                               bool // Subject passed a stored-user login.
 	AuthTime                             time.Time
 	Gen                                  uint64 // See session.Grant.Gen.
+	MFA                                  bool   // The user passed an MFA page.
 }
 
 // issueLoginTokens mints the access and ID tokens and the offline refresh
@@ -1058,6 +1059,9 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		idExtra["nonce"] = t.Nonce
 	}
 	idExtra["auth_time"] = t.AuthTime.Unix()
+	if t.MFA {
+		addMFAClaims(idExtra)
+	}
 	id, err := h.Keys.Mint(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  t.Subject,

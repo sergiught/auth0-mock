@@ -639,28 +639,39 @@ func TestLoginMFASetup_BecameEnrolled(t *testing.T) {
 // A user who gets a method elsewhere while their code is submitted is asked for
 // that method, and nothing is added to it.
 func TestLoginMFASetup_BecameEnrolledWhileSaving(t *testing.T) {
-	for n := 1; ; n++ {
-		r, factors, _, clk := newMFAPageRouter(t)
-		factors.SetRequired(true)
-		setMFAUser(t, factors, "jane@example.com", withAuthenticators())
-		id, _ := passPassword(t, r, "jane@example.com")
-		chooseSetup(t, r, id, "otp")
+	for name, tc := range map[string]struct {
+		auth mfa.AuthenticatorConfig
+		page string
+		want []string
+	}{
+		"SMS":                {smsAuth, pageSMS, []string{"oob active"}},
+		"only recovery code": {recoveryAuth, pageRecovery, []string{"recovery-code active"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for n := 1; ; n++ {
+				r, factors, _, clk := newMFAPageRouter(t)
+				factors.SetRequired(true)
+				setMFAUser(t, factors, "jane@example.com", withAuthenticators())
+				id, _ := passPassword(t, r, "jane@example.com")
+				chooseSetup(t, r, id, "otp")
 
-		reads := 0
-		clk.onRead = func() {
-			if reads++; reads == n {
-				setMFAUser(t, factors, "jane@example.com", withAuthenticators(smsAuth))
+				reads := 0
+				clk.onRead = func() {
+					if reads++; reads == n {
+						setMFAUser(t, factors, "jane@example.com", withAuthenticators(tc.auth))
+					}
+				}
+				w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
+				clk.onRead = nil
+				if reads < n {
+					require.Greater(t, n, 1)
+					return
+				}
+
+				assert.Equal(t, tc.page, nextPage(t, w, id), "enrolled at clock reading %d", n)
+				assert.Equal(t, tc.want, authTypes(t, factors, "jane@example.com"), "enrolled at clock reading %d", n)
 			}
-		}
-		w := mfaPost(r, pageSetupOTP, id, otpForm(mfa.AcceptedOTP))
-		clk.onRead = nil
-		if reads < n {
-			require.Greater(t, n, 1)
-			return
-		}
-
-		assert.Equal(t, pageSMS, nextPage(t, w, id), "enrolled at clock reading %d", n)
-		assert.Equal(t, []string{"oob active"}, authTypes(t, factors, "jane@example.com"), "enrolled at clock reading %d", n)
+		})
 	}
 }
 

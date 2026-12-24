@@ -61,7 +61,10 @@ type Entry struct {
 	Gen uint64
 	// Stored marks a login that a stored Management API user passed, so the
 	// code exchange mints that user.
-	Stored    bool
+	Stored bool
+	// MFA marks a login that passed an MFA page, so the code exchange says so
+	// in the id_token.
+	MFA       bool
 	expiresAt time.Time
 }
 

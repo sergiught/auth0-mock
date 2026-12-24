@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-This guide covers MFA in the mock: how a password grant returns an `mfa_token`, how to answer it with the `mfa-*` grants, per-user MFA settings, how to enroll and manage authenticators, and how the login page asks for MFA. The other login flows are in [Login flows](/auth0-mock/guides/login-flows/).
+This guide covers MFA in the mock: how a password grant returns an `mfa_token`, how to answer it with the `mfa-*` grants, per-user MFA settings, how to enroll and manage authenticators, how the login page asks for MFA, and how an app asks for step-up MFA. The other login flows are in [Login flows](/auth0-mock/guides/login-flows/).
 
 ## Test an MFA challenge flow
 
@@ -233,6 +233,73 @@ await page.getByRole('button', { name: 'Continue', exact: true }).click();
 
 ### Not covered
 
-- `prompt=none` does not ask for MFA.
-- A browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` for another user, the login page shows again and asks for MFA.
-- The tokens have no `amr` claim.
+- Without `acr_values`, `prompt=none` does not ask for MFA.
+- Without `acr_values`, a browser that already has a session is not asked again, even if you turned MFA on after that login. With `prompt=login`, or a `login_hint` that is not the session user's `sub`, the login page shows again and asks for MFA. To ask a browser that keeps its session, see [Step-up MFA](#step-up-mfa).
+- Step-up by scope is not covered.
+
+## Step-up MFA
+
+An app can protect a sensitive action by sending the user back to `/authorize` with `acr_values=http://schemas.openid.net/pape/policies/2007/06/multi-factor`. The user passes MFA, and the ID token says so. The mock does this from release 0.236.0.
+
+`acr_values` is a space-separated list. The request asks for MFA when this value is in it. Other values change nothing.
+
+```text
+http://localhost:8080/authorize?client_id=demo&redirect_uri=http%3A%2F%2Flocalhost%3A3000&response_type=code&scope=openid&acr_values=http%3A%2F%2Fschemas.openid.net%2Fpape%2Fpolicies%2F2007%2F06%2Fmulti-factor
+```
+
+With the Auth0 SPA SDK:
+
+```js
+await auth0.loginWithRedirect({
+  authorizationParams: {
+    acr_values: 'http://schemas.openid.net/pape/policies/2007/06/multi-factor',
+  },
+});
+```
+
+Send `acr_values` only on the step-up request. If it is in your app's default parameters, silent renewals send it too and get `login_required`.
+
+### What the user sees
+
+With `LOGIN_PAGE=true`:
+
+| Request | Result |
+|---|---|
+| With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
+| With no session, `prompt=login`, or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
+| `prompt=none` with a live session | `login_required`, description `Multifactor authentication required` |
+| `prompt=none` with no session | `login_required`, description `Login required` |
+
+The `sub` of a [stored user](/auth0-mock/guides/stored-data/) is their `user_id`, so a `login_hint` with their email shows the login page too.
+
+MFA is asked for even when it is off, or when the user has `"required":false`. The pages and codes are those of [MFA on the login page](#mfa-on-the-login-page). A user with no MFA settings gets the one-time code page. A user who has MFA settings but no active method, such as an empty `authenticators` list, [sets one up](#set-up-mfa-on-the-login-page) first.
+
+With the login page off, a request that would log in is approved at once and counts as MFA passed. `prompt=none` gets `login_required`, as in the last two rows above.
+
+A passed step-up is a new login: `auth_time` is the moment MFA was passed.
+
+If the session ends while the MFA page is open, through a logout or another login in that browser, the user is asked for the password again.
+
+### What the ID token has
+
+```json
+{
+  "amr": ["mfa"],
+  "acr": "http://schemas.openid.net/pape/policies/2007/06/multi-factor"
+}
+```
+
+Check that `amr` contains `mfa` before you allow the action. A login page login that passed MFA without `acr_values` has these claims too.
+
+They are not in:
+
+- refreshed ID tokens
+- logins that reuse the session
+- tokens from the `/mfa` API (the `mfa-*` grants)
+- device logins
+- access tokens
+- `/userinfo`
+
+### On a real tenant
+
+On a real tenant, `acr_values` does nothing until a post-login Action reacts to it. The mock behaves as if that Action exists. To write one, see [Auth0's step-up guide](https://auth0.com/docs/secure/multi-factor-authentication/step-up-authentication/configure-step-up-authentication-for-web-apps).

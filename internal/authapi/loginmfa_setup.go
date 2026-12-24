@@ -203,7 +203,7 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 	a := h.Authorize
 	cur, ok := a.Sessions.PendingState(id, a.now())
 	if !ok || cur.Attempt != st.Attempt {
-		return invalidLogin
+		return h.changedLogin(id)
 	}
 	if target := pageFor(cur, a.userMethods(*cur.User), name); target != name {
 		return sendTo(target, id)
@@ -215,11 +215,11 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		org, deletedText = dev.OrgID, errInvalidCode
 	}
 	store := a.Token.MFA
-	key := enrollKey(store, mfaContext(*st.User))
 	// Despite h.enrolling, a new password or a reset can end this attempt and
 	// another request can choose another method or phone number, so the methods
 	// are saved only while the login cannot change, and only if it is still as in
-	// st. Deleting a user waits for that too, in OnUserDelete.
+	// st. Deleting a user waits for that too, in OnUserDelete. The MFA settings
+	// can change, so they are looked at again for a method.
 	var code, text string // Why the user was refused.
 	done, err := a.Sessions.CommitPending(id, st, a.now(), func() (lastPage string, err error) {
 		if _, code, text = a.Token.userRefusal(st.User.Subject, org); code != "" {
@@ -228,6 +228,11 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		if !a.Token.current(st.User.Subject, st.User.Gen) {
 			code, text = "access_denied", deletedText
 			return "", errUserRefused
+		}
+		// Without a method there are settings, so the lookup has their key.
+		key, cfg, configured := store.Lookup(a.mfaContext(*st.User))
+		if len(mfaMethods(cfg, configured)) != 0 {
+			return "", mfa.ErrAlreadyEnrolled
 		}
 		return enrollActive(store, key, st.Progress)
 	})
@@ -243,7 +248,7 @@ func (h *LoginMFAHandler) save(id string, st session.PendingState, name string) 
 		return sendTo(pageFor(st, a.userMethods(*st.User), name), id)
 	case err != nil:
 		// ErrNoPending: Enroll has no other error for a user with a name.
-		return invalidLogin
+		return h.changedLogin(id)
 	case done.Progress.LastPage != "":
 		return sendTo(done.Progress.LastPage, id)
 	default:
@@ -273,9 +278,9 @@ func enrollActive(store *mfa.Store, key string, pr session.PendingProgress) (las
 // log in by now would get in without the method.
 func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text string) http.HandlerFunc {
 	a := h.Authorize
-	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now())
+	st, ok := a.Sessions.FinishPending(id, st.Attempt, a.now(), func() bool { return true })
 	if !ok {
-		return invalidLogin
+		return h.changedLogin(id)
 	}
 	if st.DeviceStep != "" {
 		h.Activate.Devices.TakeDeviceStep(st.DeviceStep, a.now())
@@ -283,11 +288,17 @@ func (h *LoginMFAHandler) refuse(id string, st session.PendingState, code, text 
 			writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: text})
 		}
 	}
-	return func(w http.ResponseWriter, _ *http.Request) {
-		if u, mode, _, _, ok := a.target(w, st.Query); ok {
-			deliver(w, fromLoginPage(u), mode, errorParams(code, text, st.Query.Get("state")))
-		}
+	return func(w http.ResponseWriter, _ *http.Request) { a.refuseLogin(w, st.Query, code, text) }
+}
+
+// changedLogin answers for the login id that changed during the request: one
+// whose session ended is back at the password.
+func (h *LoginMFAHandler) changedLogin(id string) http.HandlerFunc {
+	a := h.Authorize
+	if st, ok := a.Sessions.PendingState(id, a.now()); ok && st.User == nil {
+		return sendTo(loginPageName, id)
 	}
+	return invalidLogin
 }
 
 // invalidLogin answers for a login that is unknown, used or expired.
