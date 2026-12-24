@@ -194,7 +194,7 @@ func (h *ActivateHandler) passLogin(w http.ResponseWriter, r *http.Request, step
 		return dev, "", errInvalidCode
 	}
 	a.Token.recordStoredLogin(r, u.Subject, u.Stored, u.Gen)
-	a.startSession(w, r, session.Login{Subject: u.Subject, Name: u.Login, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen})
+	a.startSession(w, r, session.Login{Subject: u.Subject, Name: u.Login, Connection: u.Connection, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen})
 	next, ok = h.Devices.SetDeviceStepFor(dev.DeviceCode, session.DeviceLogin{
 		Subject: u.Subject, Stored: u.Stored, MFA: mfa, AuthTime: authTime, Gen: u.Gen,
 	}, now)

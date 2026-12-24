@@ -966,7 +966,7 @@ func (h *TokenHandler) respondAuthorizationCode(w http.ResponseWriter, r *http.R
 	h.issueLoginTokens(w, r, req, loginTokens{
 		Subject: subject, Stored: hasEntry && entry.Stored, Audience: aud, Scope: scope, Nonce: entry.Nonce, GTY: "authorization-code",
 		Org:      organization{ID: entry.OrgID, Name: entry.OrgName},
-		AuthTime: authTime, Gen: gen, MFA: entry.MFA,
+		AuthTime: authTime, Gen: gen, MFA: entry.MFA, Email: entry.Email,
 	})
 }
 
@@ -1028,6 +1028,7 @@ type loginTokens struct {
 	AuthTime                             time.Time
 	Gen                                  uint64 // See session.Grant.Gen.
 	MFA                                  bool   // The user passed an MFA page.
+	Email                                string // The typed email of an external login, or empty.
 }
 
 // issueLoginTokens mints the access and ID tokens and the offline refresh
@@ -1052,7 +1053,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	idExtra := withStoredProfile(deriveProfile(t.Subject), stored)
+	idExtra := loginProfile(t.Subject, t.Email, stored)
 	idExtra["azp"] = req.ClientID
 	t.Org.addClaims(idExtra)
 	if t.Nonce != "" {

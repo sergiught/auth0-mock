@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 )
 
 // DefaultSubject is the user the authorization-code flow logs in when
@@ -46,6 +48,15 @@ func deriveProfile(subject string) map[string]any {
 		"nickname":       local,
 		"picture":        "https://cdn.auth0.com/avatars/" + string(initials) + ".png",
 	}
+}
+
+// loginProfile is the derived profile of email when set, else of subject, under
+// the stored user's profile.
+func loginProfile(subject, email string, stored *mgmtstore.LoginUser) map[string]any {
+	if email != "" {
+		subject = email
+	}
+	return withStoredProfile(deriveProfile(subject), stored)
 }
 
 // fillProfile adds the derived profile keys that extra does not already set

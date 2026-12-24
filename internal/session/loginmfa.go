@@ -22,6 +22,7 @@ type PendingUser struct {
 	Subject, Login string // The subject, and the login as typed.
 	Stored         bool
 	Gen            uint64 // See Grant.Gen.
+	Connection     string // See Login.Connection.
 	// The login session that stands in for the password in a step-up, or empty.
 	Session string
 }

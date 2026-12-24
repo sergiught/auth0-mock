@@ -295,5 +295,6 @@ func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q
 	if !ok {
 		return
 	}
-	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Login, u.Stored, authTime, u.Gen, false, mfa)
+	who := session.Login{Subject: u.Subject, Name: u.Login, Connection: u.Connection, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen}
+	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), who, false, mfa)
 }
