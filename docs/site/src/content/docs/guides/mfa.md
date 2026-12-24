@@ -178,7 +178,7 @@ A wrong or empty code shows an error with status `400`, and you can try again. A
 
 ### Set up MFA on the login page
 
-A user who has MFA settings but no active method sets one up after the password. To put a user there, require MFA and give an empty `authenticators` list:
+A user who has MFA settings but no active method sets one up after logging in. To put a user there, require MFA and give an empty `authenticators` list:
 
 ```bash
 curl -X PUT http://localhost:8080/admin0/mfa/users/carol@example.com \
@@ -265,8 +265,8 @@ With `LOGIN_PAGE=true`:
 
 | Request | Result |
 |---|---|
-| With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
-| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page (or, with `screen_hint=signup`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-up)), then the MFA page. |
+| With a live session that would be reused | Straight to the MFA page, without logging in again. This happens on every request that has the value. |
+| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page (or, with `screen_hint=signup`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-up); with a social or company `connection`, the [stand-in page](/auth0-mock/guides/login-flows/#social-login)), then the MFA page. |
 | `prompt=none` with a live session not older than `max_age` | `login_required`, description `Multifactor authentication required` |
 | `prompt=none` with no session, or one older than `max_age` | `login_required`, description `Login required` |
 

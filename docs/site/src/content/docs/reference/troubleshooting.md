@@ -197,7 +197,7 @@ A per-user setting beats the global switch, so also check `GET /admin0/mfa/users
 
 ## The login page asks for a code
 
-After the password, the browser is on a `/u/mfa-...` page and your test does not continue.
+After the password, or after a social login, the browser is on a `/u/mfa-...` page and your test does not continue.
 
 MFA is on, either globally or for that user, and the login page asks for it. Releases before 0.236.0 let such a login straight through. An app that sends the multi-factor `acr_values` gets this page even with MFA off, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
 
