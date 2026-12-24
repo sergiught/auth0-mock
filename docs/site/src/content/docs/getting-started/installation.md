@@ -78,6 +78,8 @@ docker compose logs -f auth0-mock
 
 `docker compose` builds from the local dev `Dockerfile` (Go toolchain + source) for fast `--build` iteration. The release pipeline uses a separate slim `Dockerfile.release` (binary-only, fed by goreleaser) — `ghcr.io/sergiught/auth0-mock:X.Y.Z` and `docker.io/sergiught/auth0-mock:X.Y.Z` are what hits Docker Hub.
 
+Before you move to a newer tag, read the [upgrade notes](/auth0-mock/reference/upgrading/).
+
 Once it runs, open `http://localhost:8080/` to watch requests in the [Web UI](/auth0-mock/guides/web-ui/).
 
 ## Next
