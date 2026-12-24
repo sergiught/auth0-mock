@@ -39,7 +39,7 @@ type AuthorizeHandler struct {
 	// sessions, so prompt=none always answers login_required.
 	Sessions *session.Store
 
-	// LoginPage sends logged-out requests to the /u/login page instead of
+	// LoginPage sends logged-out requests to /u/login or /u/signup instead of
 	// approving them on the spot. Needs Sessions to hold the pending login, and
 	// Token.MFA for the MFA pages.
 	LoginPage bool
@@ -111,10 +111,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	old := live && tooOld(q, login.AuthTime, h.now())
 	silent := slices.Contains(strings.Fields(q.Get("prompt")), "none")
 	if h.needsLoginPage(login, live && !old, q) {
-		id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
-		// Set by hand: http.Redirect would make the relative Location absolute.
-		w.Header().Set("Location", loginPagePath+"?state="+url.QueryEscape(id))
-		w.WriteHeader(http.StatusFound)
+		h.showLoginPage(w, q)
 		return
 	}
 
@@ -184,6 +181,19 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 	}
 	hint := q.Get("login_hint")
 	return hint != "" && hint != login.Subject
+}
+
+// showLoginPage keeps q as a pending login and sends the browser to the login
+// page, or to the sign-up page when q has screen_hint=signup.
+func (h *AuthorizeHandler) showLoginPage(w http.ResponseWriter, q url.Values) {
+	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
+	page := loginPagePath
+	if q.Get("screen_hint") == "signup" {
+		page = signupPagePath
+	}
+	// Set by hand: http.Redirect would make the relative Location absolute.
+	w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
+	w.WriteHeader(http.StatusFound)
 }
 
 // tooOld reports whether a login at authTime is older than the request's

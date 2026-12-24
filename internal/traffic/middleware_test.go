@@ -105,6 +105,7 @@ func TestMiddleware_Kind(t *testing.T) {
 		"/authorize":                        traffic.KindAuth,
 		"/userinfo":                         traffic.KindAuth,
 		"/u/login":                          traffic.KindAuth,
+		"/u/signup":                         traffic.KindAuth,
 		"/activate":                         traffic.KindAuth,
 		"/mfa/challenge":                    traffic.KindAuth,
 		"/passwordless/start":               traffic.KindAuth,

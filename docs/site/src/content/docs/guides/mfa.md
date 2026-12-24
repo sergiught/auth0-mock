@@ -133,7 +133,7 @@ Seed the same config at startup with the `mfa_users` key. See the [seed file gui
 
 ## MFA on the login page
 
-With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page) and `/activate` ask for a second factor after the password, from release 0.236.0. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
+With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page), the [sign-up page](/auth0-mock/guides/login-flows/#sign-up) and `/activate` ask for a second factor after the password, from release 0.236.0. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
 
 No message is sent and no device is asked. The code is always `123456`, and the recovery code is always `ABCDEFGHIJKLMNOP`.
 
@@ -266,7 +266,7 @@ With `LOGIN_PAGE=true`:
 | Request | Result |
 |---|---|
 | With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
-| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
+| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page (or, with `screen_hint=signup`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-up)), then the MFA page. |
 | `prompt=none` with a live session not older than `max_age` | `login_required`, description `Multifactor authentication required` |
 | `prompt=none` with no session, or one older than `max_age` | `login_required`, description `Login required` |
 

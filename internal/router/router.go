@@ -82,7 +82,7 @@ type Deps struct {
 	// config.Config.TokenEndpointStrict.
 	TokenEndpointStrict bool
 
-	// LoginPage turns on the /u/login page for logged-out /authorize requests.
+	// LoginPage turns on /u/login and /u/signup for logged-out /authorize requests.
 	// Opt-in; config.Config.LoginPage.
 	LoginPage bool
 

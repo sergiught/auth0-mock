@@ -164,13 +164,19 @@ No refresh token in the response at all? In strict mode one is issued only when 
 
 ## /u/login or /activate returns 404
 
-Both pages exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
+`/u/login`, `/u/signup` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
 See [Test the login page](/auth0-mock/guides/login-flows/#test-the-login-page).
+
+## My app lands on a sign-up page
+
+Your app sends `screen_hint=signup`, so the mock shows `/u/signup` and not `/u/login`, from release 0.236.0. The email field there is `#email`, not `#username`, so a test that fills `#username` times out.
+
+To log in instead, click "Log in" on the page or leave `screen_hint` out. To test the sign-up, see [Sign up](/auth0-mock/guides/login-flows/#sign-up).
 
 ## Password login returns 403 mfa_required
 

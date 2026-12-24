@@ -147,7 +147,7 @@ func writeInvalidSignup(w http.ResponseWriter) {
 
 // writeSignupLimit answers a signup the full store cannot take.
 func writeSignupLimit(w http.ResponseWriter) {
-	writeSignupError(w, http.StatusTooManyRequests, "TooManyRequestsError", "too_many_requests", "Too many users in the mock store")
+	writeSignupError(w, http.StatusTooManyRequests, "TooManyRequestsError", "too_many_requests", errTooManyUsers)
 }
 
 // writeSignupError writes the Auth0 error shape every refusal of a stored

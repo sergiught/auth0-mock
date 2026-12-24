@@ -408,6 +408,42 @@ func TestNamespaces_LoginPageIsolated(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
+func TestNamespaces_SignupPage(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })
+	const q = "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code&screen_hint=signup"
+	start := func() string {
+		loc := nsDo(t, h, http.MethodGet, q, "header:t1", "").Header().Get("Location")
+		require.True(t, strings.HasPrefix(loc, "u/signup?state="), loc)
+		return loc
+	}
+	post := func(path string) *httptest.ResponseRecorder {
+		return nsDo(t, h, http.MethodPost, path, "", "email=jane%40example.com&password=pw&action=default",
+			"Content-Type", "application/x-www-form-urlencoded")
+	}
+
+	rec := post("/ns/t1/" + start())
+	require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+	assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "https://app/cb?code="))
+
+	rec = post("/" + start())
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// The "Log in" link stays in the namespace.
+	loc := start()
+	page := "/ns/t1/" + loc
+	rec = nsDo(t, h, http.MethodGet, page, "", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	m := regexp.MustCompile(`href="([^"]+)">Log in<`).FindStringSubmatch(rec.Body.String())
+	require.NotNil(t, m, rec.Body.String())
+	base, err := url.Parse(page)
+	require.NoError(t, err)
+	link, err := base.Parse(m[1])
+	require.NoError(t, err)
+	assert.Equal(t, "/ns/t1/u/login?"+strings.TrimPrefix(loc, "u/signup?"), link.String())
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, link.String(), "", "").Code)
+}
+
 func TestNamespaces_LoginPageMFA(t *testing.T) {
 	t.Parallel()
 	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })

@@ -41,6 +41,7 @@ func TestMethodNotAllowed(t *testing.T) {
 	handlers := map[string]http.Handler{
 		"/activate": &ActivateHandler{},
 		"/u/login":  &LoginPageHandler{},
+		"/u/signup": &SignupPageHandler{},
 	}
 	for path, h := range handlers {
 		t.Run(path, func(t *testing.T) {
