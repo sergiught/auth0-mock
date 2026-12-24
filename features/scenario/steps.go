@@ -372,6 +372,19 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	// Save the ticket of the reset link in the last JSON response.
+	sc.Step(`^I save the reset ticket from the response as "([^"]+)"$`, func(name string) error {
+		u, err := url.Parse(gjson.GetBytes(c.LastBody, "ticket").String())
+		if err != nil || !strings.HasSuffix(u.Path, "/u/reset-verify") || u.Query().Get("ticket") == "" {
+			return fmt.Errorf("no reset link in body:\n%s", c.LastBody)
+		}
+		if c.SavedValues == nil {
+			c.SavedValues = map[string]string{}
+		}
+		c.SavedValues[name] = u.Query().Get("ticket")
+		return nil
+	})
+
 	// GET a path in which each {{name}} is replaced by a saved value.
 	sc.Step(`^I get "([^"]+)" using saved values$`, func(path string) error {
 		path, err := c.expandSaved(path)

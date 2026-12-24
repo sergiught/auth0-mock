@@ -338,12 +338,22 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		RequireScopes:   d.BearerRequireScopes,
 		EventsHandler:   hub.Handler(),
 		Mgmt:            d.Mgmt,
+		PasswordTicket:  passwordTicket(d),
 		Now:             clockNow,
 	}); err != nil {
 		return nil, nil, fmt.Errorf("mount mgmtapi: %w", err)
 	}
 
 	return r, hub, nil
+}
+
+// passwordTicket is what answers a password change ticket no stub matches, or
+// nil: the link needs the reset pages and stored users.
+func passwordTicket(d Deps) http.Handler {
+	if !d.LoginPage || d.Mgmt == nil {
+		return nil
+	}
+	return &authapi.PasswordTicketHandler{Keys: d.Keys, Sessions: d.Sessions, Mgmt: d.Mgmt}
 }
 
 func mountJWKS(r chi.Router, keys *jwks.KeySet, log zerolog.Logger) {

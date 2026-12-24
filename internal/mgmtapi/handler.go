@@ -32,6 +32,8 @@ type GenericHandler struct {
 	// Now supplies the time for {{now}} in templated responses. Nil means
 	// time.Now.
 	Now func() time.Time
+	// Fallback answers when no stub matches. Nil means 404 no_match.
+	Fallback http.Handler
 }
 
 func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +96,14 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := h.Store.Find(r.Method, r.URL.Path, h.Op.Template, req)
+	if exp == nil && h.Fallback != nil {
+		journal.MarkStored(r.Context())
+		// Validation wrote the schema defaults into the body; hand on what was sent.
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
+		h.Fallback.ServeHTTP(w, r)
+		return
+	}
 	if exp == nil {
 		// TemplateOf runs under the store's read lock; Resolve never
 		// calls back into the store.

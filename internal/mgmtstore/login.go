@@ -238,6 +238,26 @@ func (s *Store) OwnsConnection(name string) bool {
 	return false
 }
 
+// ConnectionByID returns the name and strategy of the stored connection id. A
+// connection without a strategy is a database one. A nil store has none.
+func (s *Store) ConnectionByID(id string) (name, strategy string, ok bool) {
+	if s == nil {
+		return "", "", false
+	}
+	for _, c := range s.list("/connections") {
+		if c["id"] != id {
+			continue
+		}
+		name, _ = c["name"].(string)
+		strategy, _ = c["strategy"].(string)
+		if strategy == "" {
+			strategy = "auth0"
+		}
+		return name, strategy, true
+	}
+	return "", "", false
+}
+
 // IsLimit reports whether err says the users collection is full.
 func IsLimit(err error) bool { return errors.Is(err, errLimit) }
 

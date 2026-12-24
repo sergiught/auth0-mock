@@ -3,6 +3,7 @@ package mgmtapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/api"
+	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/spec"
@@ -306,4 +308,72 @@ func TestMount_SubscribeEvents_ErrorStubWinsOverStream(t *testing.T) {
 	rec = subscribe("")
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, 1, streamed, "a request no stub matches must reach the stream")
+}
+
+func TestMount_PasswordTicket(t *testing.T) {
+	const path = "/api/v2/tickets/password-change"
+	// The spec gives connection_id a default, which validation writes into the body.
+	const body = `{ "user_id":"auth0|a" }`
+	openapi, v := loadSpec(t)
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour})
+	require.NoError(t, err)
+
+	var seen []string
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.EqualValues(t, len(b), r.ContentLength)
+		seen = append(seen, string(b))
+		w.WriteHeader(http.StatusTeapot)
+	})
+	mount := func(t *testing.T, ticket http.Handler) (func(path, body, token string) *httptest.ResponseRecorder, *matches.Store, *journal.Journal) {
+		t.Helper()
+		stubs, j, r := matches.NewStore(), journal.New(50), chi.NewRouter()
+		r.Use(j.Middleware)
+		require.NoError(t, Mount(MountOpts{
+			Router: r, Spec: openapi, Validator: v, Store: stubs, Keys: ks, Log: zerolog.Nop(), PasswordTicket: ticket,
+		}))
+		return func(path, body, token string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			return w
+		}, stubs, j
+	}
+	token := mintBearer(t, ks)
+
+	t.Run("without the handler", func(t *testing.T) {
+		do, _, _ := mount(t, nil)
+		w := do(path, body, token)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Contains(t, w.Body.String(), `"errorCode":"no_match"`)
+	})
+
+	t.Run("with the handler", func(t *testing.T) {
+		seen = nil
+		do, stubs, j := mount(t, fallback)
+
+		assert.Equal(t, http.StatusUnauthorized, do(path, body, "").Code)
+		assert.Equal(t, http.StatusBadRequest, do(path, `{"ttl_sec":-1}`, token).Code)
+		assert.Contains(t, do("/api/v2/tickets/email-verification", body, token).Body.String(), "no_match")
+		assert.Empty(t, seen)
+
+		assert.Equal(t, http.StatusTeapot, do(path, body, token).Code)
+		assert.Equal(t, []string{body}, seen)
+		entries := j.List(journal.Filter{})
+		assert.Equal(t, journal.OutcomeStored, entries[len(entries)-1].Outcome)
+
+		stubs.Put(matches.Expectation{
+			Method: http.MethodPost, Path: path, Kind: matches.KindTemplate,
+			Response: matches.ResponseDef{Status: http.StatusCreated, Body: []byte(`{"ticket":"https://stub/"}`)},
+		})
+		w := do(path, body, token)
+		assert.Equal(t, http.StatusCreated, w.Code)
+		assert.Contains(t, w.Body.String(), "https://stub/")
+		assert.Len(t, seen, 1)
+	})
 }

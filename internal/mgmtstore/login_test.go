@@ -354,3 +354,23 @@ func TestLoginTombstoneClearedByUpdate(t *testing.T) {
 		assert.False(t, found, "never stored, not refused")
 	})
 }
+
+func TestConnectionByID(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.create("/connections", "id", Object{"id": "con_1", "name": "google", "strategy": "google-oauth2"}, stamp{})
+	require.NoError(t, err)
+	_, err = s.create("/connections", "id", Object{"id": "con_2", "name": "db"}, stamp{})
+	require.NoError(t, err)
+
+	name, strategy, ok := s.ConnectionByID("con_1")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{"google", "google-oauth2"}, [2]string{name, strategy})
+	name, strategy, ok = s.ConnectionByID("con_2")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{"db", "auth0"}, [2]string{name, strategy})
+	_, _, ok = s.ConnectionByID("con_3")
+	assert.False(t, ok)
+	var nilStore *Store
+	_, _, ok = nilStore.ConnectionByID("con_1")
+	assert.False(t, ok)
+}

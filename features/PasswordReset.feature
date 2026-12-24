@@ -129,3 +129,41 @@ Feature: Password reset
     When I get "/u/reset-verify?ticket={{ticket}}" using saved values
     Then I receive a 400 response
     And the response body contains "Link Expired"
+
+  Scenario: A reset link from the Management API
+    Given the mock restarts with the Management store and LOGIN_PAGE on and seed file:
+      """
+      management:
+        users: []
+      """
+    And I have a valid bearer token
+    When I send "POST /api/v2/users" with body and a valid bearer:
+      """
+      {"user_id":"auth0|bob","email":"bob@example.com","connection":"Username-Password-Authentication","password":"Sup3r-secret!"}
+      """
+    Then I receive a 201 response
+    When I send "POST /api/v2/tickets/password-change" with body and a valid bearer:
+      """
+      {"user_id":"auth0|bob"}
+      """
+    Then I receive a 201 response
+    And I save the reset ticket from the response as "ticket"
+    When I get "/u/reset-verify?ticket={{ticket}}" using saved values
+    Then I receive a 200 response
+    And the response body contains "Change Your Password"
+    When I post to "/u/reset-verify?ticket={{ticket}}" with form body using saved values:
+      """
+      password-reset=N3w-secret!
+      re-enter-password=N3w-secret!
+      action=default
+      """
+    Then I receive a 200 response
+    And the response body contains "Password Changed!"
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=password
+      client_id=abc
+      username=bob@example.com
+      password=N3w-secret!
+      """
+    Then I receive a 200 response
