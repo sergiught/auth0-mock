@@ -65,6 +65,8 @@ func (h *SocialPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
+	h.Login.Authorize.resetting.RLock()
+	defer h.Login.Authorize.resetting.RUnlock()
 	l, ok := h.pending(w, r)
 	if !ok {
 		return
