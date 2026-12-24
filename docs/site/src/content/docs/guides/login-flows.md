@@ -189,11 +189,11 @@ jar, or drop `prompt=none`, to get tokens.
 
 An app sends `max_age` to `/authorize` to get a new login when the last one is older than that many seconds. The mock does this from release 0.236.0, and ignored `max_age` before. It compares the value with the `auth_time` of the session:
 
-| Request, with a session older than `max_age` | Result |
+| Request that would reuse a session older than `max_age` | Result |
 |---|---|
 | `prompt=none` | `login_required` |
 | Any other, with `LOGIN_PAGE=true` | The login page, as with `prompt=login` |
-| With the login page off | The same user is signed in again at once, with a new `auth_time` |
+| Any other, with the login page off | The same user is signed in again at once, with a new `auth_time` |
 
 `max_age=0` asks for a new login every time. A value that is not a whole number of 0 or more is ignored.
 
