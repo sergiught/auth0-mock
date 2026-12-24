@@ -266,9 +266,9 @@ With `LOGIN_PAGE=true`:
 | Request | Result |
 |---|---|
 | With a live session that would be reused | Straight to the MFA page, without the password. This happens on every request that has the value. |
-| With no session, `prompt=login`, or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
+| With no session, `prompt=login`, a session older than [`max_age`](/auth0-mock/guides/login-flows/#ask-for-a-new-login-with-max_age), or a `login_hint` that is not the session user's `sub` | The login page, then the MFA page. |
 | `prompt=none` with a live session | `login_required`, description `Multifactor authentication required` |
-| `prompt=none` with no session | `login_required`, description `Login required` |
+| `prompt=none` with no session, or one older than `max_age` | `login_required`, description `Login required` |
 
 The `sub` of a [stored user](/auth0-mock/guides/stored-data/) is their `user_id`, so a `login_hint` with their email shows the login page too.
 

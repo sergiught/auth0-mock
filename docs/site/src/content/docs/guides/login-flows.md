@@ -103,7 +103,7 @@ By default `/authorize` signs in at once, with no page. To test a browser flow t
 docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
-With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login` or a `login_hint` that differs from the session user. `prompt=none` and requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
+With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login`, a session older than [`max_age`](#ask-for-a-new-login-with-max_age), or a `login_hint` that differs from the session user. `prompt=none` and requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
 
 The page takes **any email and password**, because the mock stores no users. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
 
@@ -161,7 +161,7 @@ await auth0.loginWithPopup(); // sets the session cookie
 const token = await auth0.getTokenSilently({ cacheMode: 'off' }); // prompt=none in a hidden iframe
 ```
 
-Sign in as a specific user with `login_hint`. `/v2/logout`, `/oidc/logout` and `/admin0/reset` end the session, so the next silent request gets `login_required`. `auth_time` stays at the original login instant, so you can freeze and advance the [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps) to test re-authentication windows.
+Sign in as a specific user with `login_hint`. `/v2/logout`, `/oidc/logout` and `/admin0/reset` end the session, so the next silent request gets `login_required`. `auth_time` stays at the original login instant, so you can freeze and advance the [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps) to test re-authentication windows, for example with [`max_age`](#ask-for-a-new-login-with-max_age).
 
 The hidden iframe is cross-site when your app and the mock are on different sites, and browsers only send the cookie there if it is `SameSite=None; Secure`. The mock sets that only over HTTPS, so run it on HTTPS for cross-site iframes (see [Run against HTTPS with a trusted cert](/auth0-mock/guides/https-tls/#run-against-https-with-a-trusted-cert)). Over plain HTTP the cookie is `SameSite=Lax`, which works for same-site setups and for HTTP clients with a cookie jar.
 
@@ -184,6 +184,28 @@ Also, `prompt=none` without a live session now returns `login_required`.
 Before, `/authorize` ignored `prompt`, so `prompt=none` always succeeded as
 `auth0|mock-user` (or the `login_hint` user). Log in first in the same cookie
 jar, or drop `prompt=none`, to get tokens.
+
+## Ask for a new login with max_age
+
+An app sends `max_age` to `/authorize` to get a new login when the last one is older than that many seconds. The mock compares it with the `auth_time` of the session:
+
+| Session older than `max_age` | Result |
+|---|---|
+| With `LOGIN_PAGE=true` | The login page, as with `prompt=login` |
+| With the login page off | The same user is signed in again at once, with a new `auth_time` |
+| `prompt=none` | `login_required` |
+
+`max_age=0` asks for a new login every time. A value that is not a whole number of 0 or more is ignored.
+
+The session's age is measured on the mock's [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps), so a test can move time forward instead of waiting. This makes every session an hour older:
+
+```bash
+curl -s -X PUT http://localhost:8080/admin0/clock \
+  -H 'Content-Type: application/json' \
+  -d '{"offset":"1h"}'
+```
+
+Send `max_age` only on the request that needs it. If it is in your app's default parameters, silent renewals send it too and get `login_required` once the session is older.
 
 ## Also see
 
