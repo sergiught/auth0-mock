@@ -8,7 +8,9 @@ on:
     paths:
       - '.github/workflows/terraform.yml'
       - 'api/auth0-management-api.openapi.json'
+      - 'internal/mgmtapi/**'
       - 'internal/mgmtstore/**'
+      - 'internal/router/**'
       - 'internal/spec/**'
       - 'go.mod'
       - 'go.sum'
