@@ -51,6 +51,10 @@ func (h *SignupPageHandler) get(w http.ResponseWriter, r *http.Request) {
 // post signs up the typed email and logs it in. With the store on it creates
 // the user first; without it nothing is remembered.
 func (h *SignupPageHandler) post(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
+		return
+	}
 	id, q, ok := h.Login.pending(w, r)
 	if !ok {
 		return

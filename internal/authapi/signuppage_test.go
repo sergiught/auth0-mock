@@ -330,6 +330,22 @@ func TestSignupPage_RuleCreatesNobody(t *testing.T) {
 	assert.Empty(t, f.users(t))
 }
 
+// Go keeps the fields it could read from a malformed form, so the email and
+// password here are both there.
+func TestSignupPage_MalformedForm(t *testing.T) {
+	f := newStoreFixture(t)
+	id := f.storeSignup(t, nil)
+	req := httptest.NewRequest("POST", "/u/signup?state="+url.QueryEscape(id),
+		strings.NewReader("email=jane%40example.com&password=pw&action=%zz"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	f.r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), errInvalidLogin)
+	assert.Empty(t, w.Result().Cookies())
+	assert.Empty(t, f.users(t))
+}
+
 func TestSignupPage_DeletedUser(t *testing.T) {
 	f := newStoreFixture(t)
 	f.create(storedAlice)
