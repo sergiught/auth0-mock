@@ -83,7 +83,7 @@ curl -s -o /dev/null -D - 'http://localhost:8080/authorize?client_id=my-app&redi
 - **Password-style grants ignore it.** `password`, password-realm, passwordless and the `mfa-*` grants add no org claims and return no error, since Auth0 does not support Organizations there. Use the [token exchange](/auth0-mock/guides/other-grants/#token-exchange) grant when you need an organization on an automated login.
 - **`invitation`** is accepted and ignored. The login completes as if the invitation was accepted.
 - **Org claims are overridable.** Global claims and claim mappings can override `org_id` and `org_name` on access tokens, like any other claim. See [Tokens and claims](/auth0-mock/guides/tokens-and-claims/).
-- **Management API routes** for organizations are still stubs; creating an organization there does not register anything for logins.
+- **Management API routes** for organizations are stubs by default, so creating an organization there does not affect logins. With `MGMT_STORE=true` it does: a login into a stored organization gets its `org_id` and `org_name`, and a stored user who is not a member is refused with `access_denied`. See [Stored data](/auth0-mock/guides/stored-data/#integrity).
 
 To test "this user is not a member of the organization", add a [login error](#test-login-errors) rule. Rules match any subset of the `/authorize` query parameters:
 
@@ -105,7 +105,9 @@ docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=
 
 With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login`, a session older than [`max_age`](#ask-for-a-new-login-with-max_age), or a `login_hint` that differs from the session user. `prompt=none` never shows the page, and other requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). With `screen_hint=signup` the redirect goes to the sign-up page instead, see [Sign up](#sign-up). With a social or company `connection` it goes to a stand-in page, and a live session counts only if it came from that connection, see [Social login](#social-login).
 
-The login page takes **any email and password**, because the mock stores no users. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
+By default the login page takes **any email and password**. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
+
+With `MGMT_STORE=true`, a stored user who has a password must log in with it, and the `sub` is their `user_id`. An email the store does not know still logs in with any password. See [Stored data](/auth0-mock/guides/stored-data/#logins).
 
 The form fields to drive:
 
