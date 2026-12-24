@@ -107,19 +107,15 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Looked up once: a session ending between two lookups would let a request
 	// that skipped the password go on as someone else.
 	sid, login, live := h.liveLogin(r)
-	if h.needsLoginPage(login, live, q) {
-		id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
-		page := loginPagePath
-		if q.Get("screen_hint") == "signup" {
-			page = signupPagePath
-		}
-		// Set by hand: http.Redirect would make the relative Location absolute.
-		w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
-		w.WriteHeader(http.StatusFound)
+	// Decided once too: the clock can move between two readings.
+	old := live && tooOld(q, login.AuthTime, h.now())
+	silent := slices.Contains(strings.Fields(q.Get("prompt")), "none")
+	if h.needsLoginPage(login, live && !old, q) {
+		h.showLoginPage(w, q)
 		return
 	}
 
-	subject, stored, authTime, gen, reuse, ok := h.resolveLogin(login, live, q)
+	subject, stored, authTime, gen, reuse, ok := h.resolveAged(login, live, old, silent, q)
 	if !ok {
 		deliver(w, u, mode, errorParams("login_required", "Login required", state))
 		return
@@ -132,7 +128,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deliver(w, u, mode, errorParams(code, text, state))
 			return
 		}
-		if slices.Contains(strings.Fields(q.Get("prompt")), "none") {
+		if silent {
 			deliver(w, u, mode, errorParams("login_required", "Multifactor authentication required", state))
 			return
 		}
@@ -170,7 +166,8 @@ func (h *AuthorizeHandler) target(w http.ResponseWriter, q url.Values) (u *url.U
 // needsLoginPage reports whether the request must go through the login page:
 // the page is on, the request is not prompt=none, and there is no live
 // session that can be reused (a live session is reused unless prompt=login or
-// a login_hint names someone else).
+// a login_hint names someone else). The caller passes live as false for a
+// session older than max_age.
 func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.Values) bool {
 	if !h.LoginPage || h.Sessions == nil {
 		return false
@@ -184,6 +181,29 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 	}
 	hint := q.Get("login_hint")
 	return hint != "" && hint != login.Subject
+}
+
+// showLoginPage keeps q as a pending login and sends the browser to the login
+// page, or to the sign-up page when q has screen_hint=signup.
+func (h *AuthorizeHandler) showLoginPage(w http.ResponseWriter, q url.Values) {
+	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
+	page := loginPagePath
+	if q.Get("screen_hint") == "signup" {
+		page = signupPagePath
+	}
+	// Set by hand: http.Redirect would make the relative Location absolute.
+	w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
+	w.WriteHeader(http.StatusFound)
+}
+
+// tooOld reports whether a login at authTime is older than the request's
+// max_age allows. A max_age that is not a whole number of 0 or more is ignored.
+func tooOld(q url.Values, authTime, now time.Time) bool {
+	maxAge, err := strconv.ParseInt(q.Get("max_age"), 10, 64)
+	if err != nil || maxAge < 0 {
+		return false
+	}
+	return maxAge == 0 || now.Unix()-authTime.Unix() > maxAge
 }
 
 // finish issues the response for subject, resolved at generation gen, starts
@@ -269,6 +289,16 @@ func (h *AuthorizeHandler) resolveLogin(login session.Login, live bool, q url.Va
 		return login.Subject, login.Stored, login.AuthTime, login.Gen, true, true
 	}
 	return DefaultSubject, false, h.now(), h.Token.generation(DefaultSubject), false, true
+}
+
+// resolveAged is resolveLogin, except that a session which is too old is not
+// reused: the same user logs in again, which a silent request cannot do.
+func (h *AuthorizeHandler) resolveAged(login session.Login, live, old, silent bool, q url.Values) (subject string, stored bool, authTime time.Time, gen uint64, reuse, ok bool) {
+	subject, stored, authTime, gen, reuse, ok = h.resolveLogin(login, live, q)
+	if reuse && old {
+		return subject, stored, h.now(), gen, false, !silent
+	}
+	return subject, stored, authTime, gen, reuse, ok
 }
 
 // liveLogin is currentLogin, except that a session whose user was deleted, or

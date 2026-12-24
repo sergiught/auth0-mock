@@ -212,7 +212,7 @@ test('gets its own permissions', async ({ page, request }) => {
 
 ## Reuse a login
 
-Log in once, save the browser state and start the other tests from it. Use `cacheLocation: 'localstorage'` in your app, so the saved state holds the tokens. Without it, the SDK has to log in again silently with the mock's session cookie: that needs third-party cookies for an app on `http://localhost`, and a test that logs out or calls `/admin0/reset` ends the login for the others. Log in with the login page off in a setup file:
+Log in once, save the browser state and start the other tests from it. Use `cacheLocation: 'localstorage'` in your app, so the saved state holds the tokens. Without it, the SDK has to log in again silently with the mock's session cookie: that needs third-party cookies for an app on `http://localhost`, and a test that logs out, logs in again because of `max_age`, or calls `/admin0/reset` ends the login for the others. Log in with the login page off in a setup file:
 
 ```js
 // tests/auth.setup.js
