@@ -103,7 +103,7 @@ By default `/authorize` signs in at once, with no page. To test a browser flow t
 docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
-With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login`, a session older than [`max_age`](#ask-for-a-new-login-with-max_age), or a `login_hint` that differs from the session user. `prompt=none` never shows the page, and other requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). With `screen_hint=signup` the redirect goes to the sign-up page instead, see [Sign up](#sign-up).
+With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login`, a session older than [`max_age`](#ask-for-a-new-login-with-max_age), or a `login_hint` that differs from the session user. `prompt=none` never shows the page, and other requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). With `screen_hint=signup` the redirect goes to the sign-up page instead, see [Sign up](#sign-up). With a social or company `connection` it goes to a stand-in page, and a live session counts only if it came from that connection, see [Social login](#social-login).
 
 The login page takes **any email and password**, because the mock stores no users. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
 
@@ -146,7 +146,7 @@ A rule on `username` also works on the [sign-up page](#sign-up), and one that al
 
 ### Sign up
 
-To open a sign-up form, send `screen_hint=signup` to `/authorize`. With `LOGIN_PAGE=true`, a request that would show the login page then goes to `u/signup?state=<id>`. Other `screen_hint` values are ignored.
+To open a sign-up form, send `screen_hint=signup` to `/authorize`. With `LOGIN_PAGE=true`, a request that would show the login page then goes to `u/signup?state=<id>`. Other `screen_hint` values are ignored. A social or company `connection` wins over `screen_hint=signup`: the request goes to the [stand-in page](#social-login).
 
 With auth0-spa-js:
 
@@ -236,6 +236,90 @@ A refused step shows a page with status `400`:
 | The two passwords differ | `Passwords don't match` |
 | The link was used, cancelled or is unknown | `Invalid Link` |
 | The link has expired | `Link Expired` |
+
+### Social login
+
+An app with a "Continue with Google" button sends `connection=google-oauth2` to `/authorize`. With `LOGIN_PAGE=true`, a request that would show the login page then goes to `u/social?state=<id>&connection=google-oauth2`, from release 0.236.0. The page stands in for the provider. It calls no real provider, and any email address works. With the login page off, `connection` is ignored.
+
+The page says "Continue with google-oauth2" and has one email field, which `login_hint` fills in:
+
+| Field | Selector |
+|---|---|
+| Email | `#email` (`name=email`) |
+| Continue | `button[name=action][value=default]` |
+| Cancel | `button[name=action][value=cancel]` |
+
+Playwright, for a fresh browser context:
+
+```js
+await page.goto('https://my-app.test/login'); // your app sends connection=google-oauth2
+await page.fill('#email', 'jane@example.com');
+await page.getByRole('button', { name: 'Continue', exact: true }).click();
+```
+
+The same flow with `curl`:
+
+```bash
+# 1. /authorize redirects to the stand-in page
+PAGE=$(curl -s -o /dev/null -w '%{redirect_url}' 'http://localhost:8080/authorize?client_id=my-app&redirect_uri=https://app/cb&response_type=code&scope=openid+profile+email&state=s1&connection=google-oauth2')
+
+# 2. Send the email, as the Continue button does, and take the code from the redirect
+CODE=$(curl -s -o /dev/null -w '%{redirect_url}' "$PAGE" \
+  --data-urlencode 'email=jane@example.com' -d action=default \
+  | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
+
+# 3. Exchange the code, then ask who logged in
+TOKEN=$(curl -s -X POST http://localhost:8080/oauth/token \
+  -d "grant_type=authorization_code&client_id=my-app&code=${CODE}&redirect_uri=https://app/cb" \
+  | jq -r .access_token)
+curl -s http://localhost:8080/userinfo -H "Authorization: Bearer ${TOKEN}" | jq .
+```
+
+#### Who logs in
+
+The `sub` is the connection's strategy, a `|` and 21 digits. For the connection `google-oauth2` with nothing stored, it starts with `google-oauth2|`. The digits come from the connection name and the email, ignoring case and surrounding space. So the same email on the same connection is always the same user, on every run. The tokens and `/userinfo` carry the email you typed, `email_verified: true`, and a `name`, `nickname` and `picture` made from the email. With `MGMT_STORE=true` they carry the stored user's profile instead, so a user you created yourself keeps its own `user_id` and profile.
+
+[MFA](/auth0-mock/guides/mfa/#mfa-on-the-login-page) and [organizations](#organizations) apply as on the login page. With `MGMT_STORE=true`, the login also creates or finds a stored user, see [Social logins in Stored data](/auth0-mock/guides/stored-data/#social-logins).
+
+#### Which connections
+
+- A stored connection with that name (`MGMT_STORE`): its `strategy` decides. No strategy, `auth0`, `sms` or `email` means the login form.
+- No stored connection with that name: the name must be one of Auth0's social or company strategies, such as `google-oauth2`, `github`, `facebook`, `apple`, `windowslive`, `waad`, `samlp` or `oidc`.
+- Any other value, unknown names included: the login form, as without `connection`.
+
+Names are compared exactly.
+
+#### Buttons on the login page
+
+With `MGMT_STORE=true`, the login page has a "Continue with `<name>`" button for each stored social or company connection, and the button opens the stand-in page. With none stored, the page has no such buttons. The sign-up page and `/activate` have none.
+
+A selector for the name `Continue` also matches these buttons, so match it exactly, for example `getByRole('button', { name: 'Continue', exact: true })`.
+
+#### With a live session
+
+For a request with a social or company `connection`, a session is reused only if it came from a login through that same connection. Otherwise the stand-in page opens, and `prompt=none` gets `login_required`. So "Continue with Google" does not silently return the database user who logged in before. A request without such a `connection` reuses any live session. `prompt=login`, `max_age` and `login_hint` work as in [Test the login page](#test-the-login-page), where `login_hint` is compared with the `sub`, so a `login_hint` with an email opens the page again.
+
+#### Cancel and failures
+
+Cancel sends your app `error=access_denied` with `error_description=User did not authorize the request`. A live session stays.
+
+A refused email shows the form again with status `400`:
+
+| Case | The page shows |
+|---|---|
+| Empty email | `Please enter an email address` |
+| Not an email address | `Email is not valid.` |
+| A [failure rule](#fail-a-login) on `username` or `connection` matches | The rule's `error_description`, or `Something went wrong, please try again later` |
+| A user of another connection already has the generated `user_id` (`MGMT_STORE`) | `The user already exists.` |
+| The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
+
+To test a provider failure, add a [login error](#test-login-errors) rule on `connection`. When your app sends that `connection`, `/authorize` returns the error to your app and no page is shown. A login that starts with a button on the login page sends no `connection` to `/authorize`, so the stand-in page shows the rule's `error_description` after Continue, with status `400`:
+
+```bash
+curl -s -X POST http://localhost:8080/admin0/authorize-errors \
+  -H 'Content-Type: application/json' \
+  -d '{"match":{"connection":"google-oauth2"},"error":"access_denied","error_description":"The provider refused the login"}'
+```
 
 ### Namespaces
 

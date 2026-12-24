@@ -45,7 +45,7 @@ func (h *LoginPageHandler) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	renderLoginPage(w, http.StatusOK, id, q.Get("client_id"), q.Get("login_hint"), "")
+	h.renderLoginPage(w, http.StatusOK, id, q.Get("client_id"), q.Get("login_hint"), "")
 }
 
 // pending returns the login named by state, or writes the error page.
@@ -88,20 +88,20 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.PostFormValue("username"))
 	// A failed attempt re-renders and leaves the transaction usable.
 	if username == "" {
-		renderLoginPage(w, http.StatusBadRequest, id, client, username, errEmailRequired)
+		h.renderLoginPage(w, http.StatusBadRequest, id, client, username, errEmailRequired)
 		return
 	}
 	if r.PostFormValue("password") == "" {
-		renderLoginPage(w, http.StatusBadRequest, id, client, username, errPasswordRequired)
+		h.renderLoginPage(w, http.StatusBadRequest, id, client, username, errPasswordRequired)
 		return
 	}
 	if msg := h.ruleError(q, username, errWrongLogin); msg != "" {
-		renderLoginPage(w, http.StatusBadRequest, id, client, username, msg)
+		h.renderLoginPage(w, http.StatusBadRequest, id, client, username, msg)
 		return
 	}
 	u, refusal := h.checkPassword(username, r.PostFormValue("password"))
 	if refusal != "" {
-		renderLoginPage(w, http.StatusOK, id, client, username, refusal)
+		h.renderLoginPage(w, http.StatusOK, id, client, username, refusal)
 		return
 	}
 	h.passed(w, r, id, q, u)
@@ -234,7 +234,12 @@ var loginPageTmpl = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <p class="hint"><a href="reset-password/request?state={{.State}}{{if .Username}}&amp;username={{.Username}}{{end}}">Forgot password?</a></p>
 {{end}}<button type="submit" name="action" value="default">Continue</button>
 </form>
-{{if .Signup}}<p class="hint">Already have an account? <a href="login?state={{.State}}">Log in</a></p>
+{{range .Connections}}<form method="GET" action="social">
+<input type="hidden" name="state" value="{{$.State}}">
+<input type="hidden" name="connection" value="{{.}}">
+<button type="submit" class="alt">Continue with {{.}}</button>
+</form>
+{{end}}{{if .Signup}}<p class="hint">Already have an account? <a href="login?state={{.State}}">Log in</a></p>
 {{- else}}<p class="hint">Don't have an account? <a href="signup?state={{.State}}">Sign up</a></p>{{end}}{{else}}<h1>Error</h1>
 <div class="error" role="alert">{{.Error}}</div>{{end}}
 </main>
@@ -242,10 +247,17 @@ var loginPageTmpl = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 </html>
 `))
 
-// renderLoginPage writes the login form, with errMsg above the fields when set.
-// Escaping is left to html/template.
-func renderLoginPage(w http.ResponseWriter, status int, state, clientID, username, errMsg string) {
-	writeLoginPage(w, status, loginPageData{Form: true, State: state, Client: clientID, Username: username, Error: errMsg})
+// renderLoginPage writes the login form, with errMsg above the fields when set
+// and a button for each stored social or enterprise connection. Escaping is left
+// to html/template.
+func (h *LoginPageHandler) renderLoginPage(w http.ResponseWriter, status int, state, clientID, username, errMsg string) {
+	var connections []string
+	if token := h.Authorize.Token; token != nil {
+		connections = token.Mgmt.ExternalConnections()
+	}
+	writeLoginPage(w, status, loginPageData{
+		Form: true, State: state, Client: clientID, Username: username, Error: errMsg, Connections: connections,
+	})
 }
 
 // renderLoginError writes a bare error page with no form, for an unusable transaction.
@@ -256,6 +268,7 @@ func renderLoginError(w http.ResponseWriter, status int, errMsg string) {
 type loginPageData struct {
 	Form, Signup                   bool
 	State, Client, Username, Error string
+	Connections                    []string
 }
 
 func writeLoginPage(w http.ResponseWriter, status int, data loginPageData) {

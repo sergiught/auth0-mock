@@ -164,7 +164,7 @@ No refresh token in the response at all? In strict mode one is issued only when 
 
 ## /u/login or /activate returns 404
 
-`/u/login`, `/u/signup`, `/u/reset-password/request`, `/u/reset-verify` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
+`/u/login`, `/u/signup`, `/u/social`, `/u/reset-password/request`, `/u/reset-verify` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=true ghcr.io/sergiught/auth0-mock:latest
@@ -197,7 +197,7 @@ A per-user setting beats the global switch, so also check `GET /admin0/mfa/users
 
 ## The login page asks for a code
 
-After the password, the browser is on a `/u/mfa-...` page and your test does not continue.
+After the password, or after a social login, the browser is on a `/u/mfa-...` page and your test does not continue.
 
 MFA is on, either globally or for that user, and the login page asks for it. Releases before 0.236.0 let such a login straight through. An app that sends the multi-factor `acr_values` gets this page even with MFA off, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa).
 
@@ -251,7 +251,7 @@ With `MGMT_STORE=true`, once a stored user is deleted through the Management API
 
 ## A login returns "Wrong email or password."
 
-A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other logins. A user on another connection is not found, so the login goes on as for an unknown name.
+A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other password logins. A [social login](/auth0-mock/guides/login-flows/#social-login) finds its user by email on its own `connection`. A user on another connection is not found, so the login goes on as for an unknown name.
 
 ## Searching users returns 400 "query syntax not supported by auth0-mock"
 

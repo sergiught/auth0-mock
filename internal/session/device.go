@@ -29,6 +29,7 @@ type Device struct {
 	Stored                                          bool   // Subject passed a stored-user login.
 	MFA                                             bool   // The login passed MFA.
 	OrgID, OrgName                                  string // Organization the device login is into, or empty.
+	Email                                           string // The typed email of an external login, or empty.
 }
 
 // PollResult is the outcome of polling a device code.
@@ -187,7 +188,8 @@ func (s *Store) SetDeviceStep(deviceCode, subject string, authTime time.Time, ge
 // DeviceLogin is the login that a device step records.
 type DeviceLogin struct {
 	Subject     string
-	Stored, MFA bool // See Device.
+	Email       string // See Device.
+	Stored, MFA bool   // See Device.
 	AuthTime    time.Time
 	Gen         uint64
 }
@@ -205,6 +207,7 @@ func (s *Store) SetDeviceStepFor(deviceCode string, l DeviceLogin, now time.Time
 	}
 	e.step = randomID()
 	e.dev.Subject = l.Subject
+	e.dev.Email = l.Email
 	e.dev.AuthTime = l.AuthTime
 	e.dev.Gen = l.Gen
 	e.dev.Stored = l.Stored

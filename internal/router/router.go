@@ -82,8 +82,9 @@ type Deps struct {
 	// config.Config.TokenEndpointStrict.
 	TokenEndpointStrict bool
 
-	// LoginPage turns on /u/login and /u/signup for logged-out /authorize requests,
-	// and the password reset pages. Opt-in; config.Config.LoginPage.
+	// LoginPage turns on /u/login, /u/signup and /u/social for logged-out
+	// /authorize requests, and the password reset pages. Opt-in;
+	// config.Config.LoginPage.
 	LoginPage bool
 
 	// MgmtEngine builds each namespace's in-memory Management API store;

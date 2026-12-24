@@ -34,7 +34,7 @@ func (h *AuthorizeHandler) codeNeeded(q url.Values, u session.PendingUser) bool 
 func (h *AuthorizeHandler) stepUp(w http.ResponseWriter, q url.Values, sid string, login session.Login) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
 	u := session.PendingUser{
-		Subject: login.Subject, Login: login.Name,
+		Subject: login.Subject, Login: login.Name, Connection: login.Connection,
 		Stored: login.Stored, Gen: login.Gen, Session: sid,
 	}
 	if !h.Sessions.SetPendingUser(id, u, h.now()) {

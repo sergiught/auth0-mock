@@ -100,7 +100,7 @@ test('fills the login form', async ({ page }) => {
   await page.click('#login');
   await page.getByLabel('Email address').fill('jane@example.com');
   await page.getByLabel('Password').fill('x');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.locator('#out')).toHaveText('USER jane@example.com');
 });
 ```
@@ -130,7 +130,7 @@ test('shows an error for a blocked user', async ({ page, request }) => {
   await page.click('#login');
   await page.getByLabel('Email address').fill('blocked@example.com');
   await page.getByLabel('Password').fill('x');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('Account blocked');
 });
 ```

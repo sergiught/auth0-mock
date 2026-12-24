@@ -200,10 +200,15 @@ paths:
         With `LOGIN_PAGE` on, a logged-out request (no session, `prompt=login`,
         a session older than `max_age`, or a different `login_hint`) stores its
         query and answers 302 to `u/login?state=<id>`, or
-        `u/signup?state=<id>` with `screen_hint=signup`. `prompt=none` never
-        leads there, and other live sessions are unchanged, except when the
-        request asks for MFA in `acr_values`: a live session then answers 302 to
-        `u/mfa-*`, and with `prompt=none` the answer is `login_required`.
+        `u/signup?state=<id>` with `screen_hint=signup`. A social or enterprise
+        `connection` leads to `u/social?state=<id>&connection=<name>` instead,
+        and then only a session from a login through that same connection is
+        reused: with `prompt=none`, a session from something else answers
+        `login_required`. `prompt=none` never leads to any of these pages.
+        Without such a `connection`, a live session is reused as before. When
+        the request asks for MFA in `acr_values`, a session that would be reused
+        answers 302 to `u/mfa-*` instead, and with `prompt=none` the answer is
+        `login_required`.
       parameters:
         - { name: response_type,        in: query, required: true,  schema: { type: string, description: "Space-separated set of code, token and id_token, in any order (Auth0 lists code, token, id_token, code token, code id_token, token id_token, code token id_token)." } }
         - { name: client_id,            in: query, required: true,  schema: { type: string } }
@@ -222,6 +227,7 @@ paths:
         - { name: max_age,             in: query, required: false, description: "Seconds. A session whose login is older is not reused: the user logs in again, or gets `login_required` with `prompt=none`. `0` always asks for a new login. A value that is not a whole number of 0 or more is ignored.", schema: { type: integer, format: int64, minimum: 0 } }
         - { name: acr_values,          in: query, required: false, description: "Space-separated. `http://schemas.openid.net/pape/policies/2007/06/multi-factor` makes the user pass MFA and adds `amr` and `acr` to the ID token; other values are ignored.", schema: { type: string } }
         - { name: screen_hint,         in: query, required: false, description: "`signup` opens the sign-up page instead of the login page (only with `LOGIN_PAGE` on). Other values are ignored.", schema: { type: string } }
+        - { name: connection,          in: query, required: false, description: "Only with `LOGIN_PAGE` on. A social or enterprise connection opens a page that stands in for the provider: the name of a stored connection with such a strategy, or, when no stored connection has the name, such a strategy itself (`google-oauth2`, `github`, `samlp`, ...). Other values are ignored.", schema: { type: string } }
       responses:
         "302":
           description: Redirect to `redirect_uri` with the result (`code`, `access_token`, `id_token`, `token_type`, `expires_in`, `scope` and `state`, or `error`/`error_description`/`state`) in the query or fragment per `response_mode`.
@@ -338,6 +344,61 @@ paths:
           content:
             text/html:
               schema: { type: string }
+  /u/social:
+    get:
+      tags: ["OAuth & OIDC"]
+      summary: Show the page that stands in for a social or enterprise provider (only with `LOGIN_PAGE` on).
+      parameters:
+        - { name: state, in: query, required: true, description: "Login id from the `/authorize` redirect.", schema: { type: string } }
+        - { name: connection, in: query, required: true, description: "Social or enterprise connection, as on `/authorize`.", schema: { type: string } }
+      responses:
+        "200":
+          description: The form (`#email`, filled in from `login_hint`, and submit buttons named `action`, `default` to continue and `cancel`).
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: Unknown or expired `state`, or a `connection` that is not social or enterprise.
+          content:
+            text/html:
+              schema: { type: string }
+    post:
+      tags: ["OAuth & OIDC"]
+      summary: Submit the provider stand-in page and finish the stored `/authorize` (only with `LOGIN_PAGE` on).
+      description: >-
+        Any valid email logs in, with the same `sub` every time for one
+        connection and email. With `MGMT_STORE` on the user is created on the
+        first login. An empty or invalid email, a matching authorize-error
+        rule, or a user the store cannot create (a full store, or a `user_id`
+        already in use) re-renders the form with 400. `action=cancel` answers
+        `redirect_uri` with `access_denied`. When MFA is on for the user, or the
+        `/authorize` request asked for it in `acr_values`, the answer is a `302`
+        to an MFA page (`/u/mfa-*`), with no session cookie and no code yet.
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: connection, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                email:  { type: string }
+                action: { type: string, enum: [default, cancel] }
+      responses:
+        "302":
+          description: Redirect to `redirect_uri` with the result or `access_denied`, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when the user must pass MFA.
+        "200":
+          description: "form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
+          content:
+            text/html:
+              schema: { type: string }
+        "400":
+          description: Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a user the store cannot create; the page shows the error.
+          content:
+            text/html:
+              schema: { type: string }
   /u/reset-password/request:
     get:
       tags: ["OAuth & OIDC"]
@@ -440,10 +501,10 @@ paths:
       tags: ["OAuth & OIDC"]
       summary: Show an MFA page (only with `LOGIN_PAGE` on).
       description: >-
-        The login page and `/activate` send the browser here after the password
-        when MFA is on for the user. An `/authorize` request that asks for MFA in
-        `acr_values` leads here too, without the password when a live session is
-        reused. A user with no active MFA method is sent to set one up, starting
+        The login page, the stand-in page of a social or enterprise provider and
+        `/activate` send the browser here after the login when MFA is on for the
+        user. An `/authorize` request that asks for MFA in `acr_values` leads
+        here too, without a new login when a live session is reused. A user with no active MFA method is sent to set one up, starting
         at `mfa-begin-enroll-options`.
       parameters:
         - &mfaPage

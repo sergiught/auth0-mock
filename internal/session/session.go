@@ -74,6 +74,16 @@ type Login struct {
 	Stored bool
 	// Name is the login as typed, or empty when nothing was typed.
 	Name string
+	// Connection is the external connection the user came through, or empty.
+	Connection string
+}
+
+// Email is the typed email of an external login, or empty.
+func (l Login) Email() string {
+	if l.Connection == "" {
+		return ""
+	}
+	return l.Name
 }
 
 // Access is what the mock remembers about an opaque access token, issued when

@@ -26,8 +26,12 @@ type LoginMFAHandler struct {
 // loginMFAPages is the MFA pages that are mounted.
 var loginMFAPages = []string{pageOTP, pageSMS, pageVoice, pageEmail, pagePush, pageRecovery, pageNewCode, pagePicker, pageSetup, pageSetupOTP, pageSetupSMS, pageSetupSMSVerify, pageSetupVoice, pageSetupVoiceVerify, pageSetupPush, pageSetupRecovery}
 
-// loginPageName is the login page as another page under /u/ links to it.
-const loginPageName = "login"
+// loginPageName and socialPageName are those pages as another page under /u/
+// links to them.
+const (
+	loginPageName  = "login"
+	socialPageName = "social"
+)
 
 // page serves GET and POST of /u/<name>.
 func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
@@ -51,6 +55,10 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 			if sid, _, _ := currentLogin(r, h.Authorize.Sessions); sid != st.User.Session {
 				st.User = nil
 			}
+		}
+		if st.User == nil {
+			h.startAgain(id, st.Query)(w, r)
+			return
 		}
 		if target := pageFor(st, methods, name); target != name {
 			redirectTo(w, target, id)
@@ -209,13 +217,11 @@ func (h *LoginMFAHandler) logIn(st session.PendingState) http.HandlerFunc {
 	}
 }
 
-// pageFor is the page a pending login belongs on when page was asked for. A
-// user with no method to be asked for sets one up. Whether MFA is still needed
-// is not looked at: once a code was asked for, it stays asked for.
+// pageFor is the MFA page a pending login with a user belongs on when page was
+// asked for. A user with no method to be asked for sets one up. Whether MFA is
+// still needed is not looked at: once a code was asked for, it stays asked for.
 func pageFor(st session.PendingState, methods []mfaMethod, page string) string {
 	switch {
-	case st.User == nil:
-		return loginPageName
 	case st.Progress.LastPage != "":
 		return st.Progress.LastPage
 	case len(methods) == 0:
@@ -251,8 +257,13 @@ func codeError(k mfaKind, typed string) string {
 
 // redirectTo sends the browser to the page at location with the login id.
 func redirectTo(w http.ResponseWriter, location, id string) {
+	writeRedirect(w, location+"?state="+url.QueryEscape(id))
+}
+
+// writeRedirect sends the browser to location as it is.
+func writeRedirect(w http.ResponseWriter, location string) {
 	// Set by hand: http.Redirect would make the relative Location absolute.
-	w.Header().Set("Location", location+"?state="+url.QueryEscape(id))
+	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
 }
 
@@ -295,5 +306,6 @@ func (h *AuthorizeHandler) finishLogin(w http.ResponseWriter, r *http.Request, q
 	if !ok {
 		return
 	}
-	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), u.Subject, u.Login, u.Stored, authTime, u.Gen, false, mfa)
+	who := session.Login{Subject: u.Subject, Name: u.Login, Connection: u.Connection, Stored: u.Stored, AuthTime: authTime, Gen: u.Gen}
+	h.finish(w, r, fromLoginPage(target), mode, q, rt, q.Get("state"), who, false, mfa)
 }

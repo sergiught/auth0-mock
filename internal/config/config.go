@@ -130,8 +130,10 @@ type Specification struct {
 	// Submitting the form logs in as the typed email. Off (default) keeps
 	// the instant auto-approve. When MFA is on for the user, the form and
 	// /activate also ask for a second factor after the password. With
-	// screen_hint=signup the form is a sign-up form at /u/signup. The login
-	// form's "Forgot password?" link leads to the password reset pages.
+	// screen_hint=signup the form is a sign-up form at /u/signup. With a
+	// social or enterprise connection, a page at /u/social stands in for the
+	// provider. The login form's "Forgot password?" link leads to the password
+	// reset pages.
 	LoginPage bool `env:"LOGIN_PAGE"`
 
 	// MgmtStore makes the Management API remember what is written to it:

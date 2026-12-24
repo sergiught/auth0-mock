@@ -13,6 +13,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/jwks"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/session"
 )
@@ -113,7 +114,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Looked up once: a session ending between two lookups would let a request
 	// that skipped the password go on as someone else.
-	sid, login, live := h.liveLogin(r)
+	sid, login, live := h.loginFor(r, q)
 	// Decided once too: the clock can move between two readings.
 	old := live && tooOld(q, login.AuthTime, h.now())
 	silent := slices.Contains(strings.Fields(q.Get("prompt")), "none")
@@ -122,7 +123,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subject, stored, authTime, gen, reuse, ok := h.resolveAged(login, live, old, silent, q)
+	who, reuse, ok := h.resolveAged(login, live, old, silent, q)
 	if !ok {
 		deliver(w, u, mode, errorParams("login_required", "Login required", state))
 		return
@@ -131,7 +132,7 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mfa := false
 	if asksForMFA(q) {
 		// A refused user hears so at once, not after a code.
-		if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
+		if status, code, text := h.Token.userRefusal(who.Subject, q.Get("organization")); status != 0 {
 			deliver(w, u, mode, errorParams(code, text, state))
 			return
 		}
@@ -145,10 +146,10 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Without the MFA pages the request is approved as if MFA was passed now.
-		authTime, reuse, mfa = h.now(), false, true
+		who.AuthTime, reuse, mfa = h.now(), false, true
 	}
 
-	h.finish(w, r, u, mode, q, rt, state, subject, "", stored, authTime, gen, reuse, mfa)
+	h.finish(w, r, u, mode, q, rt, state, who, reuse, mfa)
 }
 
 // target builds the redirect URL, delivery mode and response types for a
@@ -190,17 +191,52 @@ func (h *AuthorizeHandler) needsLoginPage(login session.Login, live bool, q url.
 	return hint != "" && hint != login.Subject
 }
 
+// externalConnection is mgmtstore's ExternalConnection on the store, if any.
+// There is none with the login page off, which ignores the connection.
+func (h *AuthorizeHandler) externalConnection(name string) (strategy string, ok bool) {
+	if !h.LoginPage || name == "" {
+		return "", false // The lookup copies every stored connection.
+	}
+	var store *mgmtstore.Store
+	if h.Token != nil {
+		store = h.Token.Mgmt
+	}
+	return store.ExternalConnection(name)
+}
+
+// loginFor is liveLogin for the request q. With the login page on, a social or
+// enterprise connection takes only its own sessions: any other is not live.
+func (h *AuthorizeHandler) loginFor(r *http.Request, q url.Values) (string, session.Login, bool) {
+	id, login, live := h.liveLogin(r)
+	name := q.Get("connection")
+	if _, external := h.externalConnection(name); external && login.Connection != name {
+		live = false
+	}
+	return id, login, live
+}
+
 // showLoginPage keeps q as a pending login and sends the browser to the login
-// page, or to the sign-up page when q has screen_hint=signup.
+// page, to the sign-up page when q has screen_hint=signup, or to the stand-in
+// page when q names a social or enterprise connection.
 func (h *AuthorizeHandler) showLoginPage(w http.ResponseWriter, q url.Values) {
 	id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
 	page := loginPagePath
 	if q.Get("screen_hint") == "signup" {
 		page = signupPagePath
 	}
-	// Set by hand: http.Redirect would make the relative Location absolute.
-	w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
-	w.WriteHeader(http.StatusFound)
+	writeRedirect(w, h.startLocation(page, socialPagePath, id, q))
+}
+
+// startLocation is where the pending login id of the query q starts: the
+// stand-in page at social when q names a social or enterprise connection, else
+// page.
+func (h *AuthorizeHandler) startLocation(page, social, id string, q url.Values) string {
+	state := "?state=" + url.QueryEscape(id)
+	connection := q.Get("connection")
+	if _, ok := h.externalConnection(connection); ok {
+		return social + state + "&connection=" + url.QueryEscape(connection)
+	}
+	return page + state
 }
 
 // tooOld reports whether a login at authTime is older than the request's
@@ -213,35 +249,35 @@ func tooOld(q url.Values, authTime, now time.Time) bool {
 	return maxAge == 0 || now.Unix()-authTime.Unix() > maxAge
 }
 
-// finish issues the response for subject, resolved at generation gen, starts
+// finish issues the response for who, resolved at generation who.Gen, starts
 // a session unless the live one is reused, and delivers. Auto-approve and the
 // login page both end here so they cannot drift. Set mfa when the login asked
 // for or passed MFA and its refusal was already checked.
-func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject, name string, stored bool, authTime time.Time, gen uint64, reuse, mfa bool) {
+func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state string, who session.Login, reuse, mfa bool) {
 	// A login with mfa was checked already, and a step-up has ended its old
 	// session by now: a refusal here would leave the user without one.
 	if !mfa {
-		if status, code, text := h.Token.userRefusal(subject, q.Get("organization")); status != 0 {
+		if status, code, text := h.Token.userRefusal(who.Subject, q.Get("organization")); status != 0 {
 			deliver(w, u, mode, errorParams(code, text, state))
 			return
 		}
 	}
-	params, ok := h.issue(w, r, u, mode, q, rt, state, subject, stored, authTime, gen, mfa)
+	params, ok := h.issue(w, r, u, mode, q, rt, state, who, mfa)
 	if !ok {
 		return
 	}
 	if !reuse && h.Sessions != nil {
-		h.startSession(w, r, session.Login{Subject: subject, Name: name, Stored: stored, AuthTime: authTime, Gen: gen})
+		h.startSession(w, r, who)
 	}
-	// The code and the session are saved with gen: a user deleted or created
+	// The code and the session are saved with who.Gen: a user deleted or created
 	// again meanwhile gets neither, and they fail when used.
-	if !h.Token.current(subject, gen) {
+	if !h.Token.current(who.Subject, who.Gen) {
 		deliver(w, u, mode, errorParams("access_denied", errWrongCredentials, state))
 		return
 	}
 	// Only a login that passed every check is counted, not a reused session.
 	if !reuse {
-		h.Token.recordStoredLogin(r, subject, stored, gen)
+		h.Token.recordStoredLogin(r, who.Subject, who.Stored, who.Gen)
 	}
 
 	deliver(w, u, mode, params)
@@ -249,19 +285,19 @@ func (h *AuthorizeHandler) finish(w http.ResponseWriter, r *http.Request, u *url
 
 // issue builds the success parameters: the code, any tokens, and state. It
 // delivers the error itself and returns false when minting fails.
-func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state, subject string, stored bool, authTime time.Time, gen uint64, mfa bool) (url.Values, bool) {
+func (h *AuthorizeHandler) issue(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, state string, who session.Login, mfa bool) (url.Values, bool) {
 	params := url.Values{}
 	var issuedCode string
 	if rt.code {
-		issuedCode = newToken(gen != 0 && h.PKCE != nil)
+		issuedCode = newToken(who.Gen != 0 && h.PKCE != nil)
 		params.Set("code", issuedCode)
 	}
 	if rt.token || rt.idToken {
-		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, subject, stored, authTime, gen, mfa, params) {
+		if !h.mintTokens(w, r, u, mode, q, rt, issuedCode, state, who, mfa, params) {
 			return nil, false
 		}
 	}
-	h.recordCode(q, issuedCode, subject, stored, authTime, gen, mfa)
+	h.recordCode(q, issuedCode, who, mfa)
 	if state != "" {
 		params.Set("state", state)
 	}
@@ -276,36 +312,35 @@ func (h *AuthorizeHandler) now() time.Time {
 	return time.Now()
 }
 
-// resolveLogin decides who is logging in, when they authenticated, and the
-// generation of their stored user (0 when not stored), and whether a stored
-// user passed the login. Reuse reports that the
-// request's live session stays as is. Ok is false when prompt=none finds no
-// live session, which is a login_required error.
-func (h *AuthorizeHandler) resolveLogin(login session.Login, live bool, q url.Values) (subject string, stored bool, authTime time.Time, gen uint64, reuse, ok bool) {
+// resolveLogin decides who is logging in and when they authenticated. Reuse
+// reports that the request's live session stays as is. Ok is false when
+// prompt=none finds no live session, which is a login_required error.
+func (h *AuthorizeHandler) resolveLogin(login session.Login, live bool, q url.Values) (who session.Login, reuse, ok bool) {
 	prompts := strings.Fields(q.Get("prompt"))
 	if slices.Contains(prompts, "none") {
-		return login.Subject, login.Stored, login.AuthTime, login.Gen, true, live
+		return login, true, live
 	}
 	if hint := q.Get("login_hint"); hint != "" {
 		if live && hint == login.Subject && !slices.Contains(prompts, "login") {
-			return login.Subject, login.Stored, login.AuthTime, login.Gen, true, true
+			return login, true, true
 		}
-		return hint, false, h.now(), h.Token.generation(hint), false, true
+		return session.Login{Subject: hint, AuthTime: h.now(), Gen: h.Token.generation(hint)}, false, true
 	}
 	if live && !slices.Contains(prompts, "login") {
-		return login.Subject, login.Stored, login.AuthTime, login.Gen, true, true
+		return login, true, true
 	}
-	return DefaultSubject, false, h.now(), h.Token.generation(DefaultSubject), false, true
+	return session.Login{Subject: DefaultSubject, AuthTime: h.now(), Gen: h.Token.generation(DefaultSubject)}, false, true
 }
 
 // resolveAged is resolveLogin, except that a session which is too old is not
 // reused: the same user logs in again, which a silent request cannot do.
-func (h *AuthorizeHandler) resolveAged(login session.Login, live, old, silent bool, q url.Values) (subject string, stored bool, authTime time.Time, gen uint64, reuse, ok bool) {
-	subject, stored, authTime, gen, reuse, ok = h.resolveLogin(login, live, q)
+func (h *AuthorizeHandler) resolveAged(login session.Login, live, old, silent bool, q url.Values) (who session.Login, reuse, ok bool) {
+	who, reuse, ok = h.resolveLogin(login, live, q)
 	if reuse && old {
-		return subject, stored, h.now(), gen, false, !silent
+		who.AuthTime = h.now()
+		return who, false, !silent
 	}
-	return subject, stored, authTime, gen, reuse, ok
+	return who, reuse, ok
 }
 
 // liveLogin is currentLogin, except that a session whose user was deleted, or
@@ -376,7 +411,7 @@ func validateResponseType(q url.Values, raw string, rt responseTypes, valid bool
 // mintTokens adds the access_token / id_token parameters for the requested
 // response types to params. It delivers a server_error and returns false when
 // minting fails.
-func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state, subject string, stored bool, authTime time.Time, gen uint64, mfa bool, params url.Values) bool {
+func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u *url.URL, mode string, q url.Values, rt responseTypes, issuedCode, state string, who session.Login, mfa bool, params url.Values) bool {
 	fail := func(desc string) bool {
 		deliver(w, u, mode, errorParams("server_error", desc, state))
 		return false
@@ -390,7 +425,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 	var access string
 	if rt.token {
 		var err error
-		access, err = h.accessToken(r, q, subject, stored, clientID, gen)
+		access, err = h.accessToken(r, q, who, clientID)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -402,11 +437,11 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		}
 	}
 	if rt.idToken {
-		idExtra := withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject, stored))
+		idExtra := loginProfile(who.Subject, who.Email(), h.Token.storedBySubject(who.Subject, who.Stored))
 		idExtra["azp"] = clientID
 		h.Token.orgFor(q.Get("organization")).addClaims(idExtra)
 		idExtra["nonce"] = q.Get("nonce")
-		idExtra["auth_time"] = authTime.Unix()
+		idExtra["auth_time"] = who.AuthTime.Unix()
 		if mfa {
 			addMFAClaims(idExtra)
 		}
@@ -418,7 +453,7 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		}
 		id, err := h.Token.Keys.Mint(jwks.MintOpts{
 			Issuer:   h.Token.Keys.IssuerFor(r),
-			Subject:  subject,
+			Subject:  who.Subject,
 			Audience: []string{clientID},
 			TTL:      cfg.IDTokenTTL,
 			Extra:    idExtra,
@@ -426,17 +461,17 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		if err != nil {
 			return fail(err.Error())
 		}
-		h.Token.rememberProfile(subject, gen, idExtra)
+		h.Token.rememberProfile(who.Subject, who.Gen, idExtra)
 		params.Set("id_token", id)
 	} else {
 		// Token-only clients read the profile from /userinfo.
-		h.Token.rememberProfile(subject, gen, withStoredProfile(deriveProfile(subject), h.Token.storedBySubject(subject, stored)))
+		h.Token.rememberProfile(who.Subject, who.Gen, loginProfile(who.Subject, who.Email(), h.Token.storedBySubject(who.Subject, who.Stored)))
 	}
 	return true
 }
 
 // accessToken mints the access token for a response type that includes token.
-func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject string, stored bool, clientID string, gen uint64) (string, error) {
+func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, who session.Login, clientID string) (string, error) {
 	aud := h.Token.resolveAudience(q.Get("audience"))
 	params := make(map[string]any, len(q))
 	for k := range q {
@@ -446,18 +481,18 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, subject st
 	h.Token.orgFor(q.Get("organization")).addClaims(base)
 	return h.Token.mintAccess(jwks.MintOpts{
 		Issuer:   h.Token.Keys.IssuerFor(r),
-		Subject:  subject,
+		Subject:  who.Subject,
 		Audience: []string{aud},
 		Scope:    q.Get("scope"),
 		TTL:      h.Token.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(subject, stored)), base, aud, params),
-	}, clientID, gen)
+		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(who.Subject, who.Stored)), base, aud, params),
+	}, clientID, who.Gen)
 }
 
 // recordCode stores the per-code authorization state for /oauth/token: the
-// nonce, the resolved subject, its auth_time and, when sent, the validated
-// PKCE challenge. Only meaningful for the "code" response type.
-func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, stored bool, authTime time.Time, gen uint64, mfa bool) {
+// nonce, the resolved subject, its email and auth_time and, when sent, the
+// validated PKCE challenge. Only meaningful for the "code" response type.
+func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode string, who session.Login, mfa bool) {
 	if h.PKCE == nil || issuedCode == "" {
 		return
 	}
@@ -466,14 +501,15 @@ func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode, subject string, 
 		ClientID:  q.Get("client_id"),
 		Redirect:  q.Get("redirect_uri"),
 		Nonce:     q.Get("nonce"),
-		LoginHint: subject,
-		AuthTime:  authTime,
+		LoginHint: who.Subject,
+		Email:     who.Email(),
+		AuthTime:  who.AuthTime,
 		Audience:  strings.TrimSpace(q.Get("audience")),
 		Scope:     q.Get("scope"),
 		OrgID:     org.ID,
 		OrgName:   org.Name,
-		Gen:       gen,
-		Stored:    stored,
+		Gen:       who.Gen,
+		Stored:    who.Stored,
 		MFA:       mfa,
 	}
 	if challenge := q.Get("code_challenge"); challenge != "" {

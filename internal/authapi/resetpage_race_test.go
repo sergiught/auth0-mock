@@ -134,6 +134,42 @@ func TestResetPage_LoginDuringReset(t *testing.T) {
 	}
 }
 
+// The same for a social login: the Management API gives its user an auth0| id
+// too, so a password reset can end the login.
+func TestResetPage_SocialLoginDuringReset(t *testing.T) {
+	const email = "jane@example.com"
+	f := newStoreFixture(t)
+	tickets := &ticketFixture{storeFixture: f, h: &PasswordTicketHandler{Keys: f.keys, Sessions: f.sessions, Mgmt: f.store}}
+	sub := tickets.stored(t, "/api/v2/users", `{"connection":"`+google+`","email":"`+email+`"}`, "user_id")
+	link := tickets.link(t, `{"user_id":"`+sub+`"}`)
+	// An ID token is minted, and the clock read, before the session starts.
+	id := f.storeSocial(t, google, url.Values{"response_type": {"code id_token"}, "nonce": {"n1"}})
+
+	reset := make(chan *httptest.ResponseRecorder, 1)
+	f.onRead = func() {
+		if _, waiting := f.sessions.PendingState(id, time.Now()); waiting {
+			return
+		}
+		f.onRead = nil
+		answered := make(chan struct{})
+		go func() {
+			reset <- postReset(f.r, link, "n3w-pw", "n3w-pw")
+			close(answered)
+		}()
+		// The reset answers here only if it does not wait for the login.
+		select {
+		case <-answered:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	cookie := loginCookieOf(t, postSocial(f.r, id, google, email))
+	require.Nil(t, f.onRead, "the login was not paused")
+	assertChanged(t, <-reset)
+
+	w := loginPageAuthorize(f.r, cookie, url.Values{"connection": {google}, "prompt": {"none"}})
+	assert.Contains(t, w.Header().Get("Location"), "error=login_required")
+}
+
 // A reset that waits for a login has not used its link yet, so a newer link
 // replaces it, and the older one cannot overwrite the newer password.
 func TestResetPage_NewerLinkDuringReset(t *testing.T) {

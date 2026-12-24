@@ -56,8 +56,8 @@ type Deps struct {
 	// TokenHandler.Strict).
 	TokenEndpointStrict bool
 
-	// LoginPage sends logged-out /authorize requests to /u/login or /u/signup,
-	// and mounts the password reset pages.
+	// LoginPage sends logged-out /authorize requests to /u/login, /u/signup or
+	// /u/social, and mounts the password reset pages.
 	// Like TokenEndpointStrict it makes Mount create Sessions when nil.
 	LoginPage bool
 }
@@ -136,6 +136,9 @@ func Mount(d Deps) {
 		signupPage := &SignupPageHandler{Login: loginPage}
 		d.Router.Method(http.MethodGet, "/u/signup", signupPage)
 		d.Router.Method(http.MethodPost, "/u/signup", signupPage)
+		socialPage := &SocialPageHandler{Login: loginPage}
+		d.Router.Method(http.MethodGet, "/u/social", socialPage)
+		d.Router.Method(http.MethodPost, "/u/social", socialPage)
 		resetRequest := &ResetRequestHandler{Login: loginPage}
 		d.Router.Method(http.MethodGet, "/u/reset-password/request", resetRequest)
 		d.Router.Method(http.MethodPost, "/u/reset-password/request", resetRequest)

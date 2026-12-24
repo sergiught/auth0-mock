@@ -62,6 +62,8 @@ type Entry struct {
 	// Stored marks a login that a stored Management API user passed, so the
 	// code exchange mints that user.
 	Stored bool
+	// Email is the typed email of an external login, or empty.
+	Email string
 	// MFA marks a login that passed an MFA page, so the code exchange says so
 	// in the id_token.
 	MFA       bool

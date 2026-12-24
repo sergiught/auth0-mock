@@ -42,6 +42,7 @@ func TestMethodNotAllowed(t *testing.T) {
 		"/activate": &ActivateHandler{},
 		"/u/login":  &LoginPageHandler{},
 		"/u/signup": &SignupPageHandler{},
+		"/u/social": &SocialPageHandler{},
 
 		"/u/reset-password/request": &ResetRequestHandler{},
 		"/u/reset-verify":           &ResetVerifyHandler{},
