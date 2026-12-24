@@ -22,7 +22,7 @@ import (
 // parsed to mask it.
 const withheldBody = "[unparseable body withheld]"
 
-var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code", "authorization", "cookie", "set-cookie"}
+var sensitiveKeys = []string{"client_secret", "password", "client_assertion", "otp", "binding_code", "recovery_code", "authorization", "cookie", "set-cookie", "password-reset", "re-enter-password"}
 
 func isSensitive(key string) bool {
 	for _, k := range sensitiveKeys {

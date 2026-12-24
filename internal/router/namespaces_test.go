@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -406,6 +407,39 @@ func TestNamespaces_LoginPageIsolated(t *testing.T) {
 
 	rec = post("/" + start())
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNamespaces_PasswordReset(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouterWith(t, 3, "", func(d *router.Deps) { d.LoginPage = true })
+	const q = "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&state=s1&response_type=code"
+	post := func(path, body string) *httptest.ResponseRecorder {
+		return nsDo(t, h, http.MethodPost, path, "", body, "Content-Type", "application/x-www-form-urlencoded")
+	}
+	// Follow resolves the link called text on the page served at base.
+	follow := func(base string, page *httptest.ResponseRecorder, text string) string {
+		require.Equal(t, http.StatusOK, page.Code, page.Body.String())
+		m := regexp.MustCompile(`href="([^"]+)">` + regexp.QuoteMeta(text) + `<`).FindStringSubmatch(page.Body.String())
+		require.NotNil(t, m, page.Body.String())
+		u, err := url.Parse(base)
+		require.NoError(t, err)
+		link, err := u.Parse(html.UnescapeString(m[1]))
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(link.String(), "/ns/t1/u/"), link.String())
+		return link.String()
+	}
+
+	login := "/ns/t1/" + nsDo(t, h, http.MethodGet, q, "t1", "").Header().Get("Location")
+	request := follow(login, nsDo(t, h, http.MethodGet, login, "", ""), "Forgot password?")
+	verify := follow(request, post(request, "username=jane%40example.com"), "Open the reset link.")
+
+	rec := nsDo(t, h, http.MethodGet, strings.TrimPrefix(verify, "/ns/t1"), "", "")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Invalid Link")
+
+	back := follow(verify, post(verify, "password-reset=pw&re-enter-password=pw"), "Back to app")
+	assert.Equal(t, login, back)
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, back, "", "").Code)
 }
 
 func TestNamespaces_SignupPage(t *testing.T) {

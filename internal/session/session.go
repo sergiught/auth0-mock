@@ -33,6 +33,9 @@ type Store struct {
 	logins     map[string]Login
 	loginOrder []string // Login ids in insertion order, oldest first.
 
+	resets     map[string]PasswordReset
+	resetOrder []string // Reset link ids in insertion order, oldest first.
+
 	pending      map[string]pendingLogin
 	pendingOrder []string                // Pending login ids in insertion order, oldest first.
 	devices      map[string]*deviceEntry // Device entries by device code.
@@ -98,7 +101,7 @@ type Grant struct {
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
-	return &Store{profiles: map[string]profileEntry{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
+	return &Store{profiles: map[string]profileEntry{}, refresh: map[string]refreshEntry{}, access: map[string]Access{}, logins: map[string]Login{}, resets: map[string]PasswordReset{}, pending: map[string]pendingLogin{}, devices: map[string]*deviceEntry{}, userCodes: map[string]string{}, deviceSteps: map[string]string{}}
 }
 
 // RememberProfile stores a copy of profile for subject, remembered at
@@ -143,9 +146,9 @@ func (s *Store) forgetProfileLocked(subject string, gen uint64) {
 }
 
 // ForgetSubject drops the profile, login sessions, device authorizations,
-// refresh tokens and opaque access tokens of subject remembered or issued at
-// generation gen or before. Newer ones belong to a user created again with
-// the same id, and stay.
+// password reset links, refresh tokens and opaque access tokens of subject
+// remembered or issued at generation gen or before. Newer ones belong to a user
+// created again with the same id, and stay.
 func (s *Store) ForgetSubject(subject string, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,6 +172,7 @@ func (s *Store) ForgetSubject(subject string, gen uint64) {
 	}
 	s.accessOrder = slices.DeleteFunc(s.accessOrder, func(tok string) bool { _, ok := s.access[tok]; return !ok })
 	if subject != "" {
+		s.dropResetsLocked(func(r PasswordReset) bool { return r.UserID == subject && r.Gen <= gen })
 		for code, e := range s.devices {
 			if e.dev.Subject == subject && e.dev.Gen <= gen {
 				s.removeDevice(code)
@@ -189,6 +193,8 @@ func (s *Store) Clear() {
 	s.accessOrder = nil
 	s.logins = map[string]Login{}
 	s.loginOrder = nil
+	s.resets = map[string]PasswordReset{}
+	s.resetOrder = nil
 	s.pending = map[string]pendingLogin{}
 	s.pendingOrder = nil
 	s.devices = map[string]*deviceEntry{}
@@ -459,8 +465,7 @@ func (s *Store) livePendingLocked(id string, now time.Time) (pendingLogin, bool)
 	}
 	if p.user != nil && p.user.Session != "" {
 		if _, ok := s.logins[p.user.Session]; !ok {
-			p.user, p.progress, p.passedAt = nil, PendingProgress{}, time.Time{}
-			p.attempt++
+			p.backToPassword()
 			s.pending[id] = p
 		}
 	}

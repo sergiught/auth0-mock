@@ -49,6 +49,8 @@ type storeFixture struct {
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
 	onRead   func() // Called whenever the Auth API reads the clock, when set.
+	// StoreTime is the Management API store's clock.
+	storeTime time.Time
 }
 
 var (
@@ -85,8 +87,9 @@ func newStoreFixtureStrict(t *testing.T, strict bool) *storeFixture {
 func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump io.Writer) *storeFixture {
 	t.Helper()
 	openapi, v := sharedSpec(t)
-	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore(), errs: authorizeerr.NewStore()}
+	f := &storeFixture{storeTime: time.Unix(0, 0), mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore(), errs: authorizeerr.NewStore()}
+	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return f.storeTime }).WithLogger(log)
+	f.store = store
 	now := func() time.Time {
 		if f.onRead != nil {
 			f.onRead()

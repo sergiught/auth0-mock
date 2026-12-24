@@ -25,12 +25,14 @@ const (
 	canaryRecovery = "RCANARYRECOVERY99"
 	canaryOOB      = "canary-oob-4410"
 	canarySignup   = "SignupCanary-8842"
+	canaryReset    = "ResetCanary-3317"
 )
 
 // TestDebugLogsNeverHoldSecrets runs a password grant, a signup, a login-page
-// post and every MFA grant with the debug request dump on and the logger at
-// debug level, then checks that no password, client secret, otp, recovery
-// code or binding code appears in anything logged or dumped.
+// post, two password reset posts and every MFA grant with the debug request
+// dump on and the logger at debug level, then checks that no password, client
+// secret, otp, recovery code or binding code appears in anything logged or
+// dumped.
 func TestDebugLogsNeverHoldSecrets(t *testing.T) {
 	var logs, dump bytes.Buffer
 	log := zerolog.New(&logs).Level(zerolog.DebugLevel)
@@ -66,6 +68,11 @@ func TestDebugLogsNeverHoldSecrets(t *testing.T) {
 	f.pagePost(id, "alice@example.com", canaryPassword+"-wrong")
 	f.pagePost(id, "alice@example.com", canaryPassword+"!")
 
+	// Password reset: a mismatch and a success.
+	link := resetLink(t, f.r, f.authorizePage(t, nil), "new@example.com")
+	postReset(f.r, link, canaryReset, canaryReset+"-other")
+	assertChanged(t, postReset(f.r, link, canaryReset, canaryReset))
+
 	// MFA: grants and endpoints with every code the request can carry.
 	tok := f.mfaToken(t)
 	postTokenForm(f.r, mfaGrantForm("http://auth0.com/oauth/grant-type/mfa-otp", tok, url.Values{"otp": {canaryOTP}, "client_secret": {canarySecret}}))
@@ -91,6 +98,7 @@ func TestDebugLogsNeverHoldSecrets(t *testing.T) {
 	for name, secret := range map[string]string{
 		"password":          canaryPassword,
 		"signup password":   canarySignup,
+		"reset password":    canaryReset,
 		"client_secret":     canarySecret,
 		"otp":               canaryOTP,
 		"binding code":      canaryBinding,

@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,7 +18,10 @@ import (
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/mfa"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/permissions"
+	"github.com/sergiught/auth0-mock/internal/pkce"
 	"github.com/sergiught/auth0-mock/internal/router"
 	"github.com/sergiught/auth0-mock/internal/spec"
 	"github.com/sergiught/auth0-mock/internal/traffic"
@@ -338,4 +342,91 @@ func TestNew_TrafficOffInstallsNoMiddleware(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin0/traffic", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t, `{"size":0,"entries":[]}`, w.Body.String())
+}
+
+func TestRouter_PasswordTicket(t *testing.T) {
+	openapi, err := spec.Load(api.ManagementOpenAPIJSON)
+	require.NoError(t, err)
+	validator, err := spec.NewValidator(openapi)
+	require.NoError(t, err)
+	ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+	require.NoError(t, err)
+
+	newRouter := func(t *testing.T, loginPage, store bool) func(method, path, contentType, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		deps := router.Deps{
+			Log: zerolog.Nop(), Store: matches.NewStore(), Claims: claims.NewStore(), Permissions: permissions.NewStore(),
+			PKCE: pkce.NewStore(), MFA: mfa.NewStore(), Keys: ks, Spec: openapi, Validator: validator,
+			Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/", NamespaceMax: 1, LoginPage: loginPage,
+		}
+		if store {
+			deps.MgmtEngine = mgmtstore.NewEngine(openapi, validator)
+			deps.Mgmt = deps.MgmtEngine.NewStore(time.Now)
+		}
+		h, err := router.New(deps)
+		require.NoError(t, err)
+		return func(method, path, contentType, body string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", contentType)
+			// A namespace only accepts tokens with its own issuer.
+			issuer := "https://mock/"
+			if strings.HasPrefix(path, "/ns/a/") {
+				issuer += "ns/a/"
+			}
+			token, err := ks.Mint(jwks.MintOpts{Subject: "test", Issuer: issuer, Audience: []string{"a"}, TTL: time.Hour})
+			require.NoError(t, err)
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			return w
+		}
+	}
+	const (
+		ticket = `{"user_id":"auth0|alice","mark_email_as_verified":true}`
+		user   = `{"user_id":"auth0|alice","email":"alice@example.com","connection":"Username-Password-Authentication","password":"Sup3r-secret!"}`
+		form   = "application/x-www-form-urlencoded"
+	)
+
+	for name, prefix := range map[string]string{"default": "", "namespace": "/ns/a"} {
+		t.Run(name, func(t *testing.T) {
+			do := newRouter(t, true, true)
+			w := do("POST", prefix+"/api/v2/users", "application/json", user)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+			w = do("POST", prefix+"/api/v2/tickets/password-change", "application/json", ticket)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			var out struct{ Ticket string }
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+			require.True(t, strings.HasPrefix(out.Ticket, "https://mock"+prefix+"/u/reset-verify?ticket="), out.Ticket)
+
+			w = do("POST", strings.TrimPrefix(out.Ticket, "https://mock"), form,
+				"password-reset=N3w-secret!&re-enter-password=N3w-secret!")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "Password Changed!")
+
+			w = do("POST", prefix+"/oauth/token", form,
+				"grant_type=password&client_id=c&username=alice@example.com&password=N3w-secret!")
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			w = do("GET", prefix+"/api/v2/users/auth0%7Calice", "", "")
+			assert.Contains(t, w.Body.String(), `"email_verified":true`)
+		})
+	}
+
+	// The body is optional in the spec, so the handler is the one to refuse it.
+	t.Run("empty body", func(t *testing.T) {
+		w := newRouter(t, true, true)("POST", "/api/v2/tickets/password-change", "", "")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "'user_id', or 'connection_id' and 'email', is required.")
+	})
+
+	for name, on := range map[string]struct{ loginPage, store bool }{
+		"no login page": {false, true},
+		"no store":      {true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newRouter(t, on.loginPage, on.store)("POST", "/api/v2/tickets/password-change", "application/json", ticket)
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			assert.Contains(t, w.Body.String(), `"errorCode":"no_match"`)
+		})
+	}
 }

@@ -90,6 +90,44 @@ func TestRecordLogin(t *testing.T) {
 	nilStore.RecordLogin("auth0|a", 1, "1.1.1.1")
 }
 
+func TestSetPassword(t *testing.T) {
+	s := newTestStore(t)
+	old := "secret"
+	mkUser(t, s, `{"user_id":"auth0|a","connection":"c","email":"a@example.com","email_verified":false}`, &old)
+	mkUser(t, s, `{"user_id":"auth0|b","connection":"c","email":"b@example.com"}`, nil)
+	later := fixedNow().Add(time.Hour)
+	s.now = func() time.Time { return later }
+	gen := s.gens["auth0|a"]
+
+	before, ok := s.get("/users", "auth0|a")
+	require.True(t, ok)
+	assert.False(t, s.SetPassword("auth0|a", gen+1, "other", true), "another generation")
+	assert.False(t, s.SetPassword("auth0|nobody", gen, "other", true))
+	var nilStore *Store
+	assert.False(t, nilStore.SetPassword("auth0|a", gen, "other", true))
+	o, _ := s.get("/users", "auth0|a")
+	assert.Equal(t, before, o)
+	assert.True(t, s.CheckPassword("auth0|a", "secret"))
+
+	require.True(t, s.SetPassword("auth0|a", gen, "new", false))
+	assert.False(t, s.CheckPassword("auth0|a", "secret"))
+	assert.True(t, s.CheckPassword("auth0|a", "new"))
+	o, _ = s.get("/users", "auth0|a")
+	assert.Equal(t, later.UTC().Format(timeFormat), o["updated_at"])
+	assert.Equal(t, false, o["email_verified"])
+	assert.Equal(t, gen, s.gens["auth0|a"])
+
+	require.True(t, s.SetPassword("auth0|a", gen, "new", true))
+	o, _ = s.get("/users", "auth0|a")
+	assert.Equal(t, true, o["email_verified"])
+
+	require.True(t, s.SetPassword("auth0|b", s.gens["auth0|b"], "first", false))
+	assert.True(t, s.CheckPassword("auth0|b", "first"))
+	u, ok := s.LoginUserByID("auth0|b")
+	require.True(t, ok)
+	assert.True(t, u.HasPassword)
+}
+
 func TestEffectivePermissionsNilStore(t *testing.T) {
 	var nilStore *Store
 	assert.Empty(t, nilStore.EffectivePermissions("auth0|a", "", ""))
@@ -315,4 +353,24 @@ func TestLoginTombstoneClearedByUpdate(t *testing.T) {
 		_, found, _ := s.AuthenticateLogin(conn, "alice@e.com", "")
 		assert.False(t, found, "never stored, not refused")
 	})
+}
+
+func TestConnectionByID(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.create("/connections", "id", Object{"id": "con_1", "name": "google", "strategy": "google-oauth2"}, stamp{})
+	require.NoError(t, err)
+	_, err = s.create("/connections", "id", Object{"id": "con_2", "name": "db"}, stamp{})
+	require.NoError(t, err)
+
+	name, strategy, ok := s.ConnectionByID("con_1")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{"google", "google-oauth2"}, [2]string{name, strategy})
+	name, strategy, ok = s.ConnectionByID("con_2")
+	assert.True(t, ok)
+	assert.Equal(t, [2]string{"db", "auth0"}, [2]string{name, strategy})
+	_, _, ok = s.ConnectionByID("con_3")
+	assert.False(t, ok)
+	var nilStore *Store
+	_, _, ok = nilStore.ConnectionByID("con_1")
+	assert.False(t, ok)
 }

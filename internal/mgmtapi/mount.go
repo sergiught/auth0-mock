@@ -43,6 +43,9 @@ type MountOpts struct {
 	// the generic handler is used (the old behaviour — useful in tests
 	// that don't care about the SSE surface).
 	EventsHandler http.Handler
+	// PasswordTicket answers post_password-change when no stub matches. Nil
+	// means 404 no_match, as for any other operation.
+	PasswordTicket http.Handler
 	// Mgmt is the in-memory Management API store. Nil means off.
 	Mgmt *mgmtstore.Store
 	// Now supplies the time for {{now}} in templated responses. Nil means
@@ -60,6 +63,9 @@ func Mount(opts MountOpts) error {
 		generic := &GenericHandler{
 			Op: op, Validator: opts.Validator, Store: opts.Store,
 			Log: opts.Log, Strict: opts.Strict, Now: opts.Now, Mgmt: opts.Mgmt,
+		}
+		if op.Op.OperationID == spec.PasswordTicketOperationID {
+			generic.Fallback = opts.PasswordTicket
 		}
 		var inner http.Handler = generic
 		if opts.EventsHandler != nil && op.Op.OperationID == spec.SubscribeEventsOperationID {

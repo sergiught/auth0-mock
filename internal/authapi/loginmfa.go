@@ -38,6 +38,8 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 				return
 			}
 		}
+		h.Authorize.resetting.RLock()
+		defer h.Authorize.resetting.RUnlock()
 		id := r.URL.Query().Get("state")
 		st, methods, ok := h.pending(id)
 		if !ok {

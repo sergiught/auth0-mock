@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
@@ -43,6 +44,12 @@ type AuthorizeHandler struct {
 	// approving them on the spot. Needs Sessions to hold the pending login, and
 	// Token.MFA for the MFA pages.
 	LoginPage bool
+
+	// A login holds it for reading from the check of the password or of the
+	// pending login until the login is saved, and a password reset for writing:
+	// a login is either ended by the reset or starts after it. /authorize needs
+	// none: a step-up of an ended session goes back to the password.
+	resetting sync.RWMutex
 }
 
 // responseTypes is the parsed response_type set.

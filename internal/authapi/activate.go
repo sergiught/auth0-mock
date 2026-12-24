@@ -55,6 +55,8 @@ func (h *ActivateHandler) post(w http.ResponseWriter, r *http.Request) {
 		writeActivate(w, http.StatusBadRequest, activateData{View: "error", Error: errInvalidCode})
 		return
 	}
+	h.Authorize.resetting.RLock()
+	defer h.Authorize.resetting.RUnlock()
 	state, action := r.PostFormValue("state"), r.PostFormValue("action")
 	switch {
 	case state == "":

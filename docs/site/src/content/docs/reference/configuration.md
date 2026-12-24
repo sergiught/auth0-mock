@@ -37,7 +37,7 @@ Tokens expire exactly when their lifetime ends, so moving `/admin0/clock` past t
 |---|---|---|
 | `SEED_FILE` | _empty_ (off) | Path to a YAML or JSON seed file loaded at startup and re-applied by `POST /admin0/reset`. Checked about once a second; a changed file is reloaded once it has settled (about two seconds). From release 0.234.0. See [Seed file](/auth0-mock/guides/seed-file/) |
 | `MGMT_STORE` | `false` | When `true`, the Management API remembers what you create (roles, users, organizations and more) and answers reads, lists, updates and deletes from it. A stub with `"override": true` still wins. See [Stored data](/auth0-mock/guides/stored-data/) |
-| `LOGIN_PAGE` | `false` | A logged-out `/authorize` shows an Auth0-style login form at `/u/login` instead of signing in at once. Any email and password logs in as that email. With `screen_hint=signup` the form is a sign-up form at `/u/signup`. When MFA is on for the user, the page then asks for a second factor, from release 0.236.0. See [Test the login page](/auth0-mock/guides/login-flows/#test-the-login-page). |
+| `LOGIN_PAGE` | `false` | A logged-out `/authorize` shows an Auth0-style login form at `/u/login` instead of signing in at once. Any email and password logs in as that email. With `screen_hint=signup` the form is a sign-up form at `/u/signup`. The login form's "Forgot password?" link leads to pages that show a reset link instead of emailing it, from release 0.236.0. When MFA is on for the user, the login page then asks for a second factor, from release 0.236.0. See [Test the login page](/auth0-mock/guides/login-flows/#test-the-login-page). |
 
 ## Strictness and allow-lists
 
