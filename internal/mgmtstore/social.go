@@ -97,7 +97,8 @@ func (s *Store) ExternalUser(connection, strategy, email string) (LoginUser, err
 	if u, ok := s.findExternalUser(connection, email, id); ok {
 		return u, nil
 	}
-	// A clash with nobody to find: another connection holds the id.
+	// Nobody to find: the create clashed because another connection holds the
+	// id, or the new user was deleted right away.
 	if errors.Is(err, errConflict) || errors.Is(err, errUnique) || err == nil {
 		err = ErrUserExists
 	}

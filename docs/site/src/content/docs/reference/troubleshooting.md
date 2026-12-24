@@ -251,7 +251,7 @@ With `MGMT_STORE=true`, once a stored user is deleted through the Management API
 
 ## A login returns "Wrong email or password."
 
-A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other logins. A user on another connection is not found, so the login goes on as for an unknown name.
+A stored user that has a `password` needs that exact password, on the password grants (`403 invalid_grant`) and on the login page. Send the password you created the user with, or create the user without one to accept any password. A user is found by email or username on one connection: the `realm` for `password-realm`, and `Username-Password-Authentication` for the other password logins. A [social login](/auth0-mock/guides/login-flows/#social-login) finds its user by email on its own `connection`. A user on another connection is not found, so the login goes on as for an unknown name.
 
 ## Searching users returns 400 "query syntax not supported by auth0-mock"
 

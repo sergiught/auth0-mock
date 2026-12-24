@@ -203,10 +203,12 @@ paths:
         `u/signup?state=<id>` with `screen_hint=signup`. A social or enterprise
         `connection` leads to `u/social?state=<id>&connection=<name>` instead,
         and then only a session from a login through that same connection is
-        reused. `prompt=none` never
-        leads there, and other live sessions are unchanged, except when the
-        request asks for MFA in `acr_values`: a live session then answers 302 to
-        `u/mfa-*`, and with `prompt=none` the answer is `login_required`.
+        reused: with `prompt=none`, a session from something else answers
+        `login_required`. `prompt=none` never leads to any of these pages.
+        Without such a `connection`, a live session is reused as before. When
+        the request asks for MFA in `acr_values`, a session that would be reused
+        answers 302 to `u/mfa-*` instead, and with `prompt=none` the answer is
+        `login_required`.
       parameters:
         - { name: response_type,        in: query, required: true,  schema: { type: string, description: "Space-separated set of code, token and id_token, in any order (Auth0 lists code, token, id_token, code token, code id_token, token id_token, code token id_token)." } }
         - { name: client_id,            in: query, required: true,  schema: { type: string } }
@@ -499,10 +501,10 @@ paths:
       tags: ["OAuth & OIDC"]
       summary: Show an MFA page (only with `LOGIN_PAGE` on).
       description: >-
-        The login page and `/activate` send the browser here after the password
-        when MFA is on for the user. An `/authorize` request that asks for MFA in
-        `acr_values` leads here too, without the password when a live session is
-        reused. A user with no active MFA method is sent to set one up, starting
+        The login page, the stand-in page of a social or enterprise provider and
+        `/activate` send the browser here after the login when MFA is on for the
+        user. An `/authorize` request that asks for MFA in `acr_values` leads
+        here too, without a new login when a live session is reused. A user with no active MFA method is sent to set one up, starting
         at `mfa-begin-enroll-options`.
       parameters:
         - &mfaPage

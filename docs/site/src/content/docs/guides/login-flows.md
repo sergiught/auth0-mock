@@ -146,7 +146,7 @@ A rule on `username` also works on the [sign-up page](#sign-up), and one that al
 
 ### Sign up
 
-To open a sign-up form, send `screen_hint=signup` to `/authorize`. With `LOGIN_PAGE=true`, a request that would show the login page then goes to `u/signup?state=<id>`. Other `screen_hint` values are ignored.
+To open a sign-up form, send `screen_hint=signup` to `/authorize`. With `LOGIN_PAGE=true`, a request that would show the login page then goes to `u/signup?state=<id>`. Other `screen_hint` values are ignored. A social or company `connection` wins over `screen_hint=signup`: the request goes to the [stand-in page](#social-login).
 
 With auth0-spa-js:
 
@@ -310,6 +310,7 @@ A refused email shows the form again with status `400`:
 | Empty email | `Please enter an email address` |
 | Not an email address | `Email is not valid.` |
 | A [failure rule](#fail-a-login) on `username` or `connection` matches | The rule's `error_description`, or `Something went wrong, please try again later` |
+| A user of another connection already has the generated `user_id` (`MGMT_STORE`) | `The user already exists.` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
 
 To test a provider failure, add a [login error](#test-login-errors) rule on `connection`. When your app sends that `connection`, `/authorize` returns the error to your app and no page is shown. A login that starts with a button on the login page sends no `connection` to `/authorize`, so the stand-in page shows the rule's `error_description` after Continue, with status `400`:

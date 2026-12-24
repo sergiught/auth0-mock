@@ -282,6 +282,24 @@ func TestSocialPage_Session(t *testing.T) {
 			}
 		}
 	}
+
+	// A matching session is still left behind when the request asks for more.
+	for name, extra := range map[string]url.Values{
+		"max_age=0":            {"max_age": {"0"}},
+		"login_hint the email": {"login_hint": {"g@example.com"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, sessions, clk, _ := newLoginPageRouter(t, true)
+			l := sessionsOf[google]
+			l.AuthTime = clk.Now()
+			cookie := &http.Cookie{Name: loginCookieName, Value: sessions.StartLoginFor(l)}
+			q := url.Values{"connection": {google}}
+			for k, v := range extra {
+				q[k] = v
+			}
+			socialID(t, loginPageAuthorize(r, cookie, q), google)
+		})
+	}
 }
 
 func TestSocialPage_Cancel(t *testing.T) {

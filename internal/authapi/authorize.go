@@ -486,8 +486,8 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, who sessio
 }
 
 // recordCode stores the per-code authorization state for /oauth/token: the
-// nonce, the resolved subject, its email and auth_time and, when sent, the validated
-// PKCE challenge. Only meaningful for the "code" response type.
+// nonce, the resolved subject, its email and auth_time and, when sent, the
+// validated PKCE challenge. Only meaningful for the "code" response type.
 func (h *AuthorizeHandler) recordCode(q url.Values, issuedCode string, who session.Login, mfa bool) {
 	if h.PKCE == nil || issuedCode == "" {
 		return

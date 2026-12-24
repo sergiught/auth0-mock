@@ -526,6 +526,11 @@ func TestNamespaces_SocialLoginIsolated(t *testing.T) {
 	require.True(t, strings.HasPrefix(login, "/ns/a/u/login?state="), login)
 	button := resolve(login, find(login, `<form method="GET" action="([^"]*)"`))
 	require.Equal(t, "/ns/a/u/social", button)
+	u, err := url.Parse(login)
+	require.NoError(t, err)
+	rec = send(http.MethodGet, button+"?state="+url.QueryEscape(u.Query().Get("state"))+"&connection=google-oauth2", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Continue with google-oauth2")
 
 	// The connection parameter.
 	page := follow(authorize + "&connection=google-oauth2")

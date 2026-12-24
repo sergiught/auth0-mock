@@ -115,7 +115,7 @@ New authenticators stay inactive until confirmed. Send `mfa-otp` with `otp=12345
 
 `GET /mfa/authenticators` lists the user's authenticators as `{id, authenticator_type, active, oob_channel?, name?}`, including inactive ones. Authenticate with an `mfa_token`, or with an access token whose audience is `<issuer>mfa/` and whose scope includes `read:authenticators`. `DELETE /mfa/authenticators/{id}` needs such an access token with `remove:authenticators`. It returns `204`, or `404 not_found` "Authenticator not found" for an unknown id. Deleting a push authenticator also deletes its otp. An `mfa_token` on DELETE gets `401 invalid_token`, and a token without the scope gets `403 insufficient_scope`.
 
-The access-token routes look the user up by the token's `sub`. For passwordless users, key the config by subject (`email|...`).
+The access-token routes look the user up by the token's `sub`, and a [stored user](/auth0-mock/guides/stored-data/) also by `email` and `username`. For users who are not stored, key the config by subject: passwordless users (`email|...`), and social users without `MGMT_STORE` (`google-oauth2|...`).
 
 Not supported: `/mfa/associate` accepts only an `mfa_token`, so enrolling a second factor with an access token fails. Add it with the admin API instead. Push enrollment polling is not supported either.
 
@@ -133,7 +133,7 @@ Seed the same config at startup with the `mfa_users` key. See the [seed file gui
 
 ## MFA on the login page
 
-With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page), the [sign-up page](/auth0-mock/guides/login-flows/#sign-up) and `/activate` ask for a second factor after the password, from release 0.236.0. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
+With `LOGIN_PAGE=true`, the [login page](/auth0-mock/guides/login-flows/#test-the-login-page), the [sign-up page](/auth0-mock/guides/login-flows/#sign-up), the [social login](/auth0-mock/guides/login-flows/#social-login) page and `/activate` ask for a second factor once the user has logged in there, from release 0.236.0. They do this whenever MFA is on for the user, by the global switch or by a per-user setting. There is no other setting to turn on. The session cookie and the authorization code come only after the second factor.
 
 No message is sent and no device is asked. The code is always `123456`, and the recovery code is always `ABCDEFGHIJKLMNOP`.
 
@@ -203,7 +203,7 @@ The recovery code page comes last, and only when the user had no recovery code. 
 
 A phone number can have spaces, dashes, dots and brackets, which are removed. What is left must be 6 to 15 digits, with an optional `+` in front. This is looser than `/mfa/associate`, which wants a number such as `+15551234567`.
 
-Nothing is saved until you confirm the code, or continue on the push page. Then the method is saved as active, with a recovery code if the user had none. Push saves a push and an `otp` authenticator together. `GET /admin0/mfa/users/{user}` and `GET /mfa/authenticators` show what was saved, and the next login asks for it.
+Nothing is saved until you confirm the code, or continue on the push page. Then the method is saved as active, with a recovery code if the user had none. Push saves a push and an `otp` authenticator together. `GET /admin0/mfa/users/{user}` and `GET /mfa/authenticators` show what was saved, and the next login asks for it. For a social user without `MGMT_STORE` whose settings are keyed by email, `GET /mfa/authenticators` answers an empty list. Key those settings by `sub` instead.
 
 There is no setup page for email. To go through setup again, send the empty list again, then log in from a browser with no session or with `prompt=login`.
 
@@ -278,7 +278,7 @@ With the login page off, a request that would log in is approved at once and cou
 
 A passed step-up is a new login: `auth_time` is the moment MFA was passed.
 
-If the session ends while the MFA page is open, through a logout or another login in that browser, the user is asked for the password again.
+If the session ends while the MFA page is open, through a logout or another login in that browser, the user is asked for the password again. A request with a social or company `connection` goes back to the [stand-in page](/auth0-mock/guides/login-flows/#social-login) instead.
 
 ### What the ID token has
 

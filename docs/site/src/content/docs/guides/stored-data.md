@@ -123,7 +123,7 @@ The login name matches a stored user's `email` or `username`, ignoring case and 
 |---|---|
 | `password-realm` grant | the `realm` |
 | `password` grant, the login page, the sign-up page and the device `/activate` step | `Username-Password-Authentication` |
-| [Social login](/auth0-mock/guides/login-flows/#social-login) page | the `connection` |
+| [Social login](/auth0-mock/guides/login-flows/#social-login) page, by `email` only | the `connection` |
 
 A user created through the API or the seed file needs that `connection` (the Management API sets it for you).
 
@@ -203,7 +203,7 @@ With `LOGIN_PAGE=true`, a login on the [social login](/auth0-mock/guides/login-f
 - **First login.** When there is no such user, the login creates one, with `email_verified` true and `<strategy>|<21 digits>` as `user_id`. The entry in `identities` has `isSocial` true for a social strategy, such as `google-oauth2`, and false for a company one, such as `samlp`.
 - **Blocked user.** Your app gets `error=unauthorized` with `user is blocked`.
 - **Deleted user.** The next social login creates the user again. A deleted database user stays refused.
-- **Same email on a database connection.** That is a separate user.
+- **Same email on a database connection.** That is a separate user. MFA settings kept under the email apply to both. Settings kept under a `user_id` apply to that user only.
 - **Organizations.** A new user is not a member of any. So a first login with a stored `organization` creates the user, then returns `access_denied` to your app (see [Integrity](#integrity)).
 
 The login page also gets a button for each stored social or company connection, see [Social login](/auth0-mock/guides/login-flows/#social-login).
