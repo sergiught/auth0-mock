@@ -81,7 +81,7 @@ The SDK's API is **unstable until v1.0.0**. Pin a tagged version, this one or la
 [//]: # (x-release-please-start-version)
 
 ```bash
-go get github.com/sergiught/auth0-mock@v0.235.0
+go get github.com/sergiught/auth0-mock@v0.236.0
 ```
 
 [//]: # (x-release-please-end)

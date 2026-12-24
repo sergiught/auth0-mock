@@ -26,7 +26,7 @@ It is not for: production traffic, replacing your IdP, or anything that needs a 
 curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash
 
 # pinned version
-curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash -s v0.235.0
+curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh | bash -s v0.236.0
 
 # install to a user-writable dir (no sudo)
 BIN_DIR="$HOME/.local/bin" bash <(curl -fsSL https://raw.githubusercontent.com/sergiught/auth0-mock/main/install.sh)

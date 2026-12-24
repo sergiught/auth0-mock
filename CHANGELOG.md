@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.236.0](https://github.com/sergiught/auth0-mock/compare/v0.235.0...v0.236.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** **Some working setups need a change.** The [upgrade notes](https://sergiu.dev/auth0-mock/reference/upgrading/) list every case, who it affects and what to do. The mock no longer starts when `ISSUER_URL` is something other than `auto` or a full `http://` or `https://` address, for example `localhost:8080`. With `LOGIN_PAGE=true`, the login page asks for a second factor when MFA is on, `screen_hint=signup` opens `/u/signup`, a social or company `connection` opens `/u/social`, and the login page has a "Forgot password?" link. `/authorize` now honours `max_age` and the multi-factor `acr_values`.
+
+### Features
+
+* **authapi:** ask for MFA on the login page when LOGIN_PAGE and MFA are both on ([#176](https://github.com/sergiught/auth0-mock/issues/176)) ([74bbb47](https://github.com/sergiught/auth0-mock/commit/74bbb47099249a2ee168b0da0d3f432f2a67e1ce))
+* **authapi:** let users set up MFA on the login page ([#177](https://github.com/sergiught/auth0-mock/issues/177)) ([c585ab8](https://github.com/sergiught/auth0-mock/commit/c585ab8f961f7c63c96266e6a7dde004d0ed845e))
+* **authapi:** log in through a social connection ([#186](https://github.com/sergiught/auth0-mock/issues/186)) ([20a958a](https://github.com/sergiught/auth0-mock/commit/20a958aa6bf78df3ef96b2801d4fe79d63bb098a))
+* **authapi:** reset a forgotten password from the login page ([#185](https://github.com/sergiught/auth0-mock/issues/185)) ([397c8a8](https://github.com/sergiught/auth0-mock/commit/397c8a84d7f2080c1dde69b8bc307af9f23f81be))
+* **authapi:** show a sign-up page for screen_hint=signup ([#182](https://github.com/sergiught/auth0-mock/issues/182)) ([7968118](https://github.com/sergiught/auth0-mock/commit/796811811d19fc575d7ac55a130dcdbefd1c2073))
+* **authapi:** support max_age on /authorize ([#181](https://github.com/sergiught/auth0-mock/issues/181)) ([dfb9b69](https://github.com/sergiught/auth0-mock/commit/dfb9b6971a0b3c2e4e8da605519d1bddf4d75bc2))
+* **authapi:** support step-up MFA with acr_values ([#180](https://github.com/sergiught/auth0-mock/issues/180)) ([8c149cd](https://github.com/sergiught/auth0-mock/commit/8c149cd8e4dc6dbcae975427a190c317a9487443))
+* **cli:** list the settings in -h and reject unknown arguments ([#202](https://github.com/sergiught/auth0-mock/issues/202)) ([5d71282](https://github.com/sergiught/auth0-mock/commit/5d712828736b1bfd4a88239cf7adaff4c3561504))
+* **docs:** revamp the docs site in the web UI's aurora style ([#161](https://github.com/sergiught/auth0-mock/issues/161)) ([ef27124](https://github.com/sergiught/auth0-mock/commit/ef271249db35e0f308b9ed900e1da322de744d03))
+
+
+### Bug fixes
+
+* **admin0:** add the per-ID expectation endpoints to the OpenAPI spec ([#173](https://github.com/sergiught/auth0-mock/issues/173)) ([ea4c2b8](https://github.com/sergiught/auth0-mock/commit/ea4c2b8f63d41b1e834da9da16d43303d219520f))
+* **admin0:** document 201 for POST /admin0/expectations and repair make demo ([#172](https://github.com/sergiught/auth0-mock/issues/172)) ([68cf25f](https://github.com/sergiught/auth0-mock/commit/68cf25f8311a0162e610399b8a5290f8c53189b8))
+* **config:** name the setting and the accepted values in startup errors ([#179](https://github.com/sergiught/auth0-mock/issues/179)) ([15b5357](https://github.com/sergiught/auth0-mock/commit/15b5357ae2c2d599a2b7879d2740496713520abb))
+* **docs:** aurora surfaces on mobile menu and search, plain llms heading, copy-failed label ([#162](https://github.com/sergiught/auth0-mock/issues/162)) ([46ff125](https://github.com/sergiught/auth0-mock/commit/46ff1255006cae4e5bfafd0123f5508932612632))
+* **events:** send :connected only once the subscriber is registered ([#163](https://github.com/sergiught/auth0-mock/issues/163)) ([5b44829](https://github.com/sergiught/auth0-mock/commit/5b448295cef4d54cfdd6effb1c403aff9e3ceeaa))
+* **examples:** always verify the mock's certificate ([#198](https://github.com/sergiught/auth0-mock/issues/198)) ([b0ca4d5](https://github.com/sergiught/auth0-mock/commit/b0ca4d5970c81bc9771c3ec4c6754e0970ec5902))
+* mark device logins that passed MFA, and follow every login page in the playground ([#184](https://github.com/sergiught/auth0-mock/issues/184)) ([6508e31](https://github.com/sergiught/auth0-mock/commit/6508e3198ed670afe058327b1ad8c8b4fd0bb0fd))
+* **spec:** route paths whose segments contain an encoded slash ([#165](https://github.com/sergiught/auth0-mock/issues/165)) ([f96ce49](https://github.com/sergiught/auth0-mock/commit/f96ce492fc1747d35eb4d95338593cb08807c90f))
+
+
+### Tests
+
+* **authapi:** stop filling the store in the social login test ([#193](https://github.com/sergiught/auth0-mock/issues/193)) ([f2fb36e](https://github.com/sergiught/auth0-mock/commit/f2fb36e39e68f1af53cda17a84d753ae0f4fcbbb))
+* expand coverage to ~97% and make cmd/api startup testable ([#164](https://github.com/sergiught/auth0-mock/issues/164)) ([146019b](https://github.com/sergiught/auth0-mock/commit/146019b0677ba59846be1401cc689522a16d5780))
+* parse the API spec once per test binary ([#200](https://github.com/sergiught/auth0-mock/issues/200)) ([f293161](https://github.com/sergiught/auth0-mock/commit/f293161a625110c505481dfa5db64cd3a3d53238))
+
+
+### Documentation
+
+* add a Cypress guide ([#159](https://github.com/sergiught/auth0-mock/issues/159)) ([0ee2ba6](https://github.com/sergiught/auth0-mock/commit/0ee2ba6db99e68d4e162467eb07e15e72c42902b))
+* add a guide for coding agents and split llms.txt by topic ([#203](https://github.com/sergiught/auth0-mock/issues/203)) ([19136d5](https://github.com/sergiught/auth0-mock/commit/19136d5bb37cc5c0329fc990fe194f1f0f637328))
+* add a Next.js guide ([#175](https://github.com/sergiught/auth0-mock/issues/175)) ([ed65ede](https://github.com/sergiught/auth0-mock/commit/ed65ededcee19785be759f8d7ed7fb0924affd5a))
+* add a Playwright guide ([#174](https://github.com/sergiught/auth0-mock/issues/174)) ([87d6da6](https://github.com/sergiught/auth0-mock/commit/87d6da6e1098d57a65e215f4afcd3de495bbc3a1))
+* add upgrade notes ([#183](https://github.com/sergiught/auth0-mock/issues/183)) ([acdc161](https://github.com/sergiught/auth0-mock/commit/acdc1618b532193f1c09bf8b341fa43f266c0202))
+* correct what stored data changes on the login page ([#204](https://github.com/sergiught/auth0-mock/issues/204)) ([cca982a](https://github.com/sergiught/auth0-mock/commit/cca982ade8ce1fadf2bf519ba4b862942e025893))
+* drop hand-typed dependency versions that would go stale ([#171](https://github.com/sergiught/auth0-mock/issues/171)) ([c30a994](https://github.com/sergiught/auth0-mock/commit/c30a9948a1a2e28f0e6e03ed9fb3c9eb13a61855))
+* refresh the docs site and split the login-flows guide ([#160](https://github.com/sergiught/auth0-mock/issues/160)) ([6e999da](https://github.com/sergiught/auth0-mock/commit/6e999da50514174c8f25e1cd5a45de1fa06a4b15))
+* refresh the README for v0.235.0 ([#157](https://github.com/sergiught/auth0-mock/issues/157)) ([a758c31](https://github.com/sergiught/auth0-mock/commit/a758c31f573ce55fd7802d2436642461760168d7))
+
 ## [0.235.0](https://github.com/sergiught/auth0-mock/compare/v0.234.0...v0.235.0) (2026-12-15)
 
 
