@@ -109,8 +109,12 @@ func (h *AuthorizeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sid, login, live := h.liveLogin(r)
 	if h.needsLoginPage(login, live, q) {
 		id := h.Sessions.StartPending(q, h.now().Add(pendingLoginTTL))
+		page := loginPagePath
+		if q.Get("screen_hint") == "signup" {
+			page = signupPagePath
+		}
 		// Set by hand: http.Redirect would make the relative Location absolute.
-		w.Header().Set("Location", loginPagePath+"?state="+url.QueryEscape(id))
+		w.Header().Set("Location", page+"?state="+url.QueryEscape(id))
 		w.WriteHeader(http.StatusFound)
 		return
 	}

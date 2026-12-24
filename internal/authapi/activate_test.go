@@ -72,7 +72,7 @@ func TestActivate_GetPrefill(t *testing.T) {
 
 func TestLoginPage_StylesheetIntact(t *testing.T) {
 	w := httptest.NewRecorder()
-	renderLoginPage(w, http.StatusOK, "app", "", "")
+	renderLoginPage(w, http.StatusOK, "s", "app", "", "")
 	assert.Contains(t, w.Body.String(), "<style>\nbody{")
 }
 
