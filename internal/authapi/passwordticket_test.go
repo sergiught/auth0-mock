@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
@@ -116,6 +117,14 @@ func TestPasswordTicket(t *testing.T) {
 			assertLinkExpired(t, getPage(f.r, link))
 		})
 	}
+
+	t.Run("issuer without a final slash", func(t *testing.T) {
+		f := newTicketFixture(t)
+		keys, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: f.clk.Now})
+		require.NoError(t, err)
+		f.h.Keys = keys
+		assert.Equal(t, http.StatusOK, getPage(f.r, f.link(t, `{"user_id":"auth0|alice"}`)).Code)
+	})
 
 	t.Run("a newer ticket cancels the older", func(t *testing.T) {
 		f := newTicketFixture(t)

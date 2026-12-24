@@ -76,7 +76,7 @@ func (h *PasswordTicketHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusCreated)
 	// The status line is already sent, so a failed write to the client cannot be reported.
 	_ = json.NewEncoder(w).Encode(map[string]string{
-		"ticket": h.Keys.IssuerFor(r) + resetVerifyPath + "?ticket=" + url.QueryEscape(id),
+		"ticket": strings.TrimSuffix(h.Keys.IssuerFor(r), "/") + "/" + resetVerifyPath + "?ticket=" + url.QueryEscape(id),
 	})
 }
 
