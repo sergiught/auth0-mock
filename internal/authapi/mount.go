@@ -34,8 +34,10 @@ type Deps struct {
 	Claims           *claims.Store
 	ClaimMappings    *claims.MappingStore
 	Permissions      *permissions.Store
-	PKCE             *pkce.Store
-	MFA              *mfa.Store
+	// PKCE holds what each authorization code stands for. Mount creates one
+	// when it is nil.
+	PKCE *pkce.Store
+	MFA  *mfa.Store
 	// Sessions may be nil (no remembered profiles). With
 	// TokenEndpointStrict, Mount creates one when it is nil.
 	Sessions *session.Store
@@ -70,6 +72,11 @@ func Mount(d Deps) {
 		// A step-up on the login page needs the MFA pages' settings.
 		d.MFA = mfa.NewStore(mfa.WithNow(func() time.Time { return d.Keys.Cfg().Now() }))
 	}
+	if d.PKCE == nil {
+		// A code must keep its login for the exchange: who, and whether MFA was
+		// passed.
+		d.PKCE = pkce.NewStore(pkce.WithNow(func() time.Time { return d.Keys.Cfg().Now() }))
+	}
 	// Device entries live in the shared store when there is one; otherwise in a
 	// store only the device endpoints see.
 	devices := d.Sessions
@@ -83,9 +90,7 @@ func Mount(d Deps) {
 			d.UserGeneration = d.Mgmt.UserGeneration
 		}
 		d.Mgmt.OnUserDelete(devices.ForgetSubject)
-		if d.PKCE != nil {
-			d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
-		}
+		d.Mgmt.OnUserDelete(d.PKCE.ForgetSubject)
 		if d.MFA != nil {
 			d.Mgmt.OnUserDelete(d.MFA.ForgetSubject)
 		}

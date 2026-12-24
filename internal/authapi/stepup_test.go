@@ -1019,3 +1019,29 @@ func TestStepUp_MembershipEndsWhileSaving(t *testing.T) {
 	appCode(t, w)
 	appCode(t, loginPageAuthorize(f.r, cookie, url.Values{"prompt": {"none"}}))
 }
+
+// Without a code store Mount makes one, so the code of a login that asked for
+// MFA still names its user and says that MFA was passed.
+func TestStepUp_WithoutACodeStore(t *testing.T) {
+	for name, loginPage := range map[string]bool{"login page": true, "approved at once": false} {
+		t.Run(name, func(t *testing.T) {
+			ks, err := jwks.NewKeySet(jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour})
+			require.NoError(t, err)
+			r := chi.NewRouter()
+			Mount(Deps{Router: r, Keys: ks, Issuer: "https://mock/", Log: zerolog.Nop(), LoginPage: loginPage})
+			extra := stepUpQuery()
+			extra.Set("login_hint", "jane@example.com")
+
+			var w *httptest.ResponseRecorder
+			if loginPage {
+				w = mfaLogin(t, r, extra)
+			} else {
+				w = loginPageAuthorize(r, nil, extra)
+			}
+
+			claims := exchangedIDClaims(t, r, appCode(t, w))
+			requireMFAClaims(t, claims)
+			assert.Equal(t, "jane@example.com", claims["sub"])
+		})
+	}
+}
