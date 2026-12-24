@@ -266,6 +266,17 @@ func IsLimit(err error) bool { return errors.Is(err, errLimit) }
 // the new user's id, ErrUserExists when the email or username is taken, or
 // another error when the user is not valid.
 func (s *Store) SignupUser(fields map[string]any) (string, error) {
+	id, err := s.createUser(fields, nil)
+	if errors.Is(err, errUnique) {
+		return "", ErrUserExists
+	}
+	return id, err
+}
+
+// createUser is SignupUser with the store's own errors. Identities, when not
+// nil, replace the default ones and are not validated: the user schema knows
+// fewer providers than there are connection strategies.
+func (s *Store) createUser(fields map[string]any, identities []any) (string, error) {
 	if s == nil {
 		return "", errors.New("no store")
 	}
@@ -277,6 +288,9 @@ func (s *Store) SignupUser(fields map[string]any) (string, error) {
 	if err := t.checkObject(obj); err != nil {
 		return "", err
 	}
+	if identities != nil {
+		obj["identities"] = identities
+	}
 	mt, _ := s.engine.mainTypeFor(t.route.Collection)
 	fillID(obj, t.route.IDField, mt, t.response, createCtx{now: s.now(), store: s})
 	var secret *string
@@ -284,9 +298,6 @@ func (s *Store) SignupUser(fields map[string]any) (string, error) {
 		secret = &pw
 	}
 	if _, err := s.insert("/users", t.route.IDField, obj, stampFor(t.response), false, parentRef{}, mt.rules(), secret); err != nil {
-		if errors.Is(err, errUnique) {
-			return "", ErrUserExists
-		}
 		return "", err
 	}
 	id, _ := obj[t.route.IDField].(string)
