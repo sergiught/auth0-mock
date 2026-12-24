@@ -3,15 +3,15 @@
 // end-to-end via the official go-auth0 SDK — the same code path a
 // production caller would take, just pointed at the local mock.
 //
-// Run the mock in another terminal first:
+// Run the mock in another terminal first, from the repo root:
 //
-//	make watch        # or: docker compose up -d --build
+//	TLS_CACHE_DIR=/tmp/auth0-mock-tls go run ./cmd/api
 //
-// Then run the example from this directory:
+// Then run the example from this directory, pointing -cert at the
+// certificate the mock wrote:
 //
 //	cd examples/sdk
-//	go run .                                     # InsecureSkipVerify on the mock's self-signed cert
-//	go run . -cert /tmp/auth0-mock-demo-tls/tls.crt   # full chain verification
+//	go run . -cert /tmp/auth0-mock-tls/tls.crt
 //
 // `make demo-sdk` from the repo root does the full setup automatically:
 // boots the mock with a persisted TLS cert, waits for /healthz, runs
@@ -26,7 +26,7 @@
 // Flags:
 //
 //	-mock   base URL of the running auth0-mock (HTTPS — go-auth0 only speaks TLS)
-//	-cert   PEM file containing the mock's TLS cert; if empty, skip verification
+//	-cert   PEM file containing the mock's TLS cert (required)
 package main
 
 import (
@@ -35,6 +35,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -55,7 +56,7 @@ import (
 
 func main() {
 	mockURL := flag.String("mock", "https://localhost:8443", "auth0-mock base URL (HTTPS — go-auth0 only speaks TLS)")
-	certFile := flag.String("cert", "", "PEM file containing the mock's TLS cert; if empty, skip verification")
+	certFile := flag.String("cert", "", "PEM file containing the mock's TLS cert (required)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -520,34 +521,26 @@ func phase11Cleanup(ctx context.Context, c *auth0mock.Client) error {
 // ── HTTP / TLS plumbing ─────────────────────────────────────────────
 
 // newHTTPClient builds an HTTP client suitable for talking to the mock
-// over HTTPS. If certFile is non-empty the file is loaded as a PEM
-// certificate and added to the client's RootCAs pool (full chain
-// verification — what `make demo-sdk` wires up). If certFile is
-// empty, falls back to InsecureSkipVerify so the example still works
-// against any local mock without setup.
+// over HTTPS. certFile is loaded as a PEM certificate and added to the
+// client's RootCAs pool (full chain verification — what `make demo-sdk`
+// wires up). It is required.
 func newHTTPClient(certFile string) (*http.Client, error) {
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13}
-
 	if certFile == "" {
-		tlsCfg.InsecureSkipVerify = true //nolint:gosec // demo-only; documented above + runtime warning below.
-		log.Println("⚠  TLS verification DISABLED (InsecureSkipVerify=true). " +
-			"This is fine for the local mock demo — NEVER copy this pattern into production code, " +
-			"and never run it against any host you don't fully control. " +
-			"Pass -cert to enable full chain verification.")
-	} else {
-		pem, err := os.ReadFile(certFile)
-		if err != nil {
-			return nil, fmt.Errorf("read cert file %s: %w", certFile, err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("no PEM-encoded certs in %s", certFile)
-		}
-		tlsCfg.RootCAs = pool
+		return nil, errors.New("-cert is required: pass the mock's TLS certificate. " +
+			"Start the mock with TLS_CACHE_DIR=<dir> and use -cert=<dir>/tls.crt, " +
+			"or run `make demo-sdk` from the repo root, which does it all for you")
+	}
+	pem, err := os.ReadFile(certFile)
+	if err != nil {
+		return nil, fmt.Errorf("read cert file %s: %w", certFile, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("no PEM-encoded certs in %s", certFile)
 	}
 
 	return &http.Client{
-		Transport: &http.Transport{TLSClientConfig: tlsCfg},
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}},
 	}, nil
 }
 
