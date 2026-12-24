@@ -188,6 +188,7 @@ func TestMaxAge_StepUp(t *testing.T) {
 // The clock moves on at every reading, so the session passes the limit at a
 // different moment of each request. None may get in as new without the password.
 func TestMaxAge_DecidedOnce(t *testing.T) {
+	kept, pages := 0, 0
 	for age := 50; age <= 60; age++ {
 		r, _, _, clk := newMFAPageRouter(t)
 		loggedIn := clk.Now()
@@ -199,9 +200,13 @@ func TestMaxAge_DecidedOnce(t *testing.T) {
 		clk.onRead = nil
 
 		if strings.HasPrefix(w.Header().Get("Location"), "u/login?") {
+			pages++
 			continue
 		}
+		kept++
 		claims := exchangedIDClaims(t, r, appCode(t, w))
 		assert.InDelta(t, loggedIn.Unix(), claims["auth_time"], 0, "session %d seconds old", age)
 	}
+	require.Positive(t, kept, "no session was kept")
+	require.Positive(t, pages, "no session got the login page")
 }
