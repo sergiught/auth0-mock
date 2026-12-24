@@ -6,6 +6,7 @@ require (
 	github.com/MicahParks/jwkset v0.12.0
 	github.com/MicahParks/keyfunc/v3 v3.9.2
 	github.com/auth0/go-auth0 v1.56.0
+	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 )
 

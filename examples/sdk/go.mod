@@ -2,11 +2,14 @@ module github.com/sergiught/auth0-mock/examples/sdk
 
 go 1.26.0
 
-require github.com/sergiught/auth0-mock v0.231.0
+require (
+	github.com/auth0/go-auth0 v1.56.0
+	github.com/sergiught/auth0-mock v0.231.0
+)
 
 require (
 	github.com/PuerkitoBio/rehttp v1.4.0 // indirect
-	github.com/auth0/go-auth0 v1.56.0
+	github.com/auth0/go-auth0/v3 v3.15.0
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
