@@ -122,13 +122,9 @@ func (h *ResetVerifyHandler) post(w http.ResponseWriter, r *http.Request) {
 		writeResetPage(w, http.StatusBadRequest, resetPageData{Change: true, Error: msg})
 		return
 	}
-	reset, status := a.Sessions.TakePasswordReset(ticket, a.now())
+	reset, status := h.change(ticket, password)
 	if status != session.ResetFound {
 		renderResetError(w, status)
-		return
-	}
-	if !h.change(reset, password) {
-		renderResetError(w, session.ResetUnknown)
 		return
 	}
 	var done resetPageData
@@ -138,17 +134,22 @@ func (h *ResetVerifyHandler) post(w http.ResponseWriter, r *http.Request) {
 	writeResetPage(w, http.StatusOK, done)
 }
 
-// change sets the password of reset's user and ends their logins, with no login
-// under way. It reports false when that user is gone.
-func (h *ResetVerifyHandler) change(reset session.PasswordReset, password string) bool {
+// change uses up the link ticket, sets the password of its user and ends their
+// logins, with no login or other reset under way. The status is ResetUnknown
+// when that user is gone.
+func (h *ResetVerifyHandler) change(ticket, password string) (session.PasswordReset, session.ResetStatus) {
 	a := h.Login.Authorize
 	a.resetting.Lock()
 	defer a.resetting.Unlock()
+	reset, status := a.Sessions.TakePasswordReset(ticket, a.now())
+	if status != session.ResetFound {
+		return reset, status
+	}
 	if reset.UserID != "" && !a.Token.Mgmt.SetPassword(reset.UserID, reset.Gen, password, reset.VerifyEmail) {
-		return false
+		return reset, session.ResetUnknown
 	}
 	a.Sessions.EndLogins(reset.UserID, reset.Gen)
-	return true
+	return reset, status
 }
 
 // passwordError is the text that refuses the two typed passwords, or "".

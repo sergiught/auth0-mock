@@ -133,3 +133,29 @@ func TestResetPage_LoginDuringReset(t *testing.T) {
 		})
 	}
 }
+
+// A reset that waits for a login has not used its link yet, so a newer link
+// replaces it, and the older one cannot overwrite the newer password.
+func TestResetPage_NewerLinkDuringReset(t *testing.T) {
+	const email = "alice@example.com"
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	loginID, resetID := f.authorizePage(t, nil), f.authorizePage(t, nil)
+	older := resetLink(t, f.r, resetID, email)
+
+	var newer string
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	afterStoredLogin = func() {
+		afterStoredLogin = func() {}
+		go func() { answer <- postReset(f.r, older, "older-pw", "older-pw") }()
+		time.Sleep(100 * time.Millisecond) // Lets the older reset reach its wait.
+		newer = resetLink(t, f.r, resetID, email)
+	}
+	t.Cleanup(func() { afterStoredLogin = func() {} })
+	f.pagePost(loginID, email, "Sup3r-secret!")
+	require.NotEmpty(t, newer, "the login was not paused")
+
+	assert.Equal(t, http.StatusBadRequest, (<-answer).Code)
+	assertChanged(t, postReset(f.r, newer, "newer-pw", "newer-pw"))
+	f.exchange(t, f.pagePost(f.authorizePage(t, nil), email, "newer-pw"))
+}
