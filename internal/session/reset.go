@@ -28,7 +28,8 @@ const (
 
 // StartPasswordReset stores r and returns the random id of its link. An older
 // link of the same user is dropped: the same UserID or, without one, the same
-// Email ignoring case. It is bounded by MaxEntries like the other maps,
+// Email ignoring case. A link of a later generation stays, as r was asked for
+// before that user was stored. It is bounded by MaxEntries like the other maps,
 // evicting the oldest first.
 func (s *Store) StartPasswordReset(r PasswordReset) string {
 	id := randomID()
@@ -37,7 +38,7 @@ func (s *Store) StartPasswordReset(r PasswordReset) string {
 	defer s.mu.Unlock()
 	s.dropResetsLocked(func(old PasswordReset) bool {
 		if r.UserID != "" {
-			return old.UserID == r.UserID
+			return old.UserID == r.UserID && old.Gen <= r.Gen
 		}
 		return old.UserID == "" && strings.EqualFold(old.Email, r.Email)
 	})

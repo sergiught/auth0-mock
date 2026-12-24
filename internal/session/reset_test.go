@@ -52,6 +52,8 @@ func TestPasswordReset(t *testing.T) {
 	})
 
 	t.Run("replacing", func(t *testing.T) {
+		stale := link("u1", "a@x.com")
+		stale.Gen--
 		tests := []struct {
 			name         string
 			older, newer PasswordReset
@@ -59,6 +61,8 @@ func TestPasswordReset(t *testing.T) {
 		}{
 			{"same user", link("u1", "a@x.com"), link("u1", "b@x.com"), ResetUnknown},
 			{"same email without a user", link("", "a@x.com"), link("", "A@x.com"), ResetUnknown},
+			{"user stored again", stale, link("u1", "a@x.com"), ResetUnknown},
+			{"late link of a deleted user", link("u1", "a@x.com"), stale, ResetFound},
 			{"two users", link("u1", "a@x.com"), link("u2", "a@x.com"), ResetFound},
 			{"two emails without a user", link("", "a@x.com"), link("", "b@x.com"), ResetFound},
 			{"user then no user", link("u1", "a@x.com"), link("", "a@x.com"), ResetFound},
