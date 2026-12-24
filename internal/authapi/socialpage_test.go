@@ -223,19 +223,14 @@ func TestSocialPage_Store(t *testing.T) {
 		assert.Equal(t, "auth0|alice", jwtSub(t, resp.AccessToken))
 	})
 
-	t.Run("full store", func(t *testing.T) {
+	// A full store is refused the same way; TestSignupErrText has its text.
+	t.Run("user_id taken by another connection", func(t *testing.T) {
 		f, login := setup(t)
-		users := make([]string, mgmtstore.MaxObjects)
-		for i := range users {
-			users[i] = fmt.Sprintf(`{"user_id":"auth0|%d","connection":"c"}`, i)
-		}
-		require.NoError(t, f.store.Load(map[string]json.RawMessage{
-			"users":       json.RawMessage("[" + strings.Join(users, ",") + "]"),
-			"connections": json.RawMessage(`[{"name":"github-main","strategy":"github"}]`),
-		}))
+		f.create(fmt.Sprintf(`{"user_id":%q,"connection":%q,"email":"bob@example.com","password":"Sup3r-secret!"}`, sub, storeConn))
+		require.Len(t, f.users(t), 1)
 		w := login()
 		assert.Equal(t, http.StatusBadRequest, w.Code)
-		assert.Contains(t, w.Body.String(), "Too many users in the mock store")
+		assert.Contains(t, w.Body.String(), "The user already exists.")
 		assert.Empty(t, w.Result().Cookies())
 	})
 }
