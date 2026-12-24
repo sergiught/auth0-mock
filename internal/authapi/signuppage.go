@@ -55,6 +55,8 @@ func (h *SignupPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
 	}
+	h.Login.Authorize.resetting.RLock()
+	defer h.Login.Authorize.resetting.RUnlock()
 	id, q, ok := h.Login.pending(w, r)
 	if !ok {
 		return

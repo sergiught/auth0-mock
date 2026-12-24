@@ -127,17 +127,28 @@ func (h *ResetVerifyHandler) post(w http.ResponseWriter, r *http.Request) {
 		renderResetError(w, status)
 		return
 	}
-	// The password changes first, so no login with the old one follows EndLogins.
-	if reset.UserID != "" && !a.Token.Mgmt.SetPassword(reset.UserID, reset.Gen, password, reset.VerifyEmail) {
+	if !h.change(reset, password) {
 		renderResetError(w, session.ResetUnknown)
 		return
 	}
-	a.Sessions.EndLogins(reset.UserID, reset.Gen)
 	var done resetPageData
 	if q, ok := a.Sessions.Pending(reset.Login, a.now()); ok {
 		done.State, done.Client = reset.Login, q.Get("client_id")
 	}
 	writeResetPage(w, http.StatusOK, done)
+}
+
+// change sets the password of reset's user and ends their logins, with no login
+// under way. It reports false when that user is gone.
+func (h *ResetVerifyHandler) change(reset session.PasswordReset, password string) bool {
+	a := h.Login.Authorize
+	a.resetting.Lock()
+	defer a.resetting.Unlock()
+	if reset.UserID != "" && !a.Token.Mgmt.SetPassword(reset.UserID, reset.Gen, password, reset.VerifyEmail) {
+		return false
+	}
+	a.Sessions.EndLogins(reset.UserID, reset.Gen)
+	return true
 }
 
 // passwordError is the text that refuses the two typed passwords, or "".
