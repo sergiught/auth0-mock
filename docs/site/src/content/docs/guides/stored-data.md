@@ -153,7 +153,7 @@ With `LOGIN_PAGE=true`, the [sign-up page](/auth0-mock/guides/login-flows/#sign-
 
 ### Password reset
 
-With `LOGIN_PAGE=true`, the [password reset pages](/auth0-mock/guides/login-flows/#reset-a-password) change a stored user's password, from release 0.236.0. The user is found by email or username on `Username-Password-Authentication`. A user without a password gets one.
+With `LOGIN_PAGE=true`, the [password reset pages](/auth0-mock/guides/login-flows/#reset-a-password) change a stored user's password, from release 0.236.0. The user is found by email or username on `Username-Password-Authentication`. A user without a password gets one. The user must exist when the link is requested.
 
 - The next login needs the new password.
 - The user's login sessions end. Refresh tokens and access tokens keep working.
@@ -175,7 +175,7 @@ The answer is `201`:
 {"ticket":"https://localhost:8443/u/reset-verify?ticket=<id>"}
 ```
 
-The link starts with `ISSUER_URL`, by default `https://localhost:8443/`. If your browser reaches the mock at another address, set `ISSUER_URL` to that address. Opening the link shows the "Change Your Password" page.
+The link starts with `ISSUER_URL`, by default `https://localhost:8443/`. If your browser reaches the mock at another address, set `ISSUER_URL` to that address. With `ISSUER_URL=auto`, the link starts with the address the ticket request was sent to, so it opens in a browser that uses the same address. Opening the link shows the "Change Your Password" page.
 
 - Send `user_id`, or `connection_id` with `email` for a stored database connection. Send a JSON body; a form body is refused.
 - `ttl_sec` sets how long the link works; the default is 5 days (432000 seconds).
