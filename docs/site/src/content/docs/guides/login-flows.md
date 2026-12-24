@@ -197,7 +197,7 @@ From release 0.236.0, with `LOGIN_PAGE=true`, the login page has a "Forgot passw
 1. `u/reset-password/request?state=<id>` asks for an email address.
 2. "Check Your Email", with the link "Open the reset link."
 3. `u/reset-verify?ticket=<id>`, where the link leads, asks for the new password twice.
-4. "Password Changed!", with a "Back to <client_id>" link to the login page.
+4. "Password Changed!", with a "Back to <client_id>" link to the login page while that login is still open (10 minutes).
 
 The form fields to drive:
 
@@ -222,7 +222,7 @@ await page.click('button[name=action]');
 await page.click('text=Back to my-app'); // your client_id
 ```
 
-With `MGMT_STORE=true`, a reset for a stored user changes that user's password, see [Password reset in Stored data](/auth0-mock/guides/stored-data/#password-reset). For any other email address, and without `MGMT_STORE`, the pages work and nothing is remembered.
+With `MGMT_STORE=true`, a reset for a stored user on `Username-Password-Authentication` changes that user's password, see [Password reset in Stored data](/auth0-mock/guides/stored-data/#password-reset). For any other email address, and without `MGMT_STORE`, the pages work and nothing is remembered.
 
 A link works once, and a newer link for the same user cancels the older one. It lasts 5 days on the mock's [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps).
 

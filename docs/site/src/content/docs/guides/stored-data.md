@@ -160,7 +160,7 @@ With `LOGIN_PAGE=true`, the [password reset pages](/auth0-mock/guides/login-flow
 - A blocked user stays blocked.
 - Deleting the user cancels their reset link.
 
-A test can also ask the Management API for a link. This needs both `LOGIN_PAGE=true` and `MGMT_STORE=true`. `$TOKEN` is any Management API token from the mock:
+A test can also ask the Management API for a link. This needs both `LOGIN_PAGE=true` and `MGMT_STORE=true`. `$TOKEN` is a Management API token with `create:user_tickets` (a plain `client_credentials` token has it):
 
 ```bash
 curl -s -X POST http://localhost:8080/api/v2/tickets/password-change \
@@ -186,8 +186,8 @@ The link starts with `ISSUER_URL`, by default `https://localhost:8443/`. If your
 | Case | Answer |
 |---|---|
 | No stored user matches | `404` `User not found.` |
-| The stored user's `user_id` does not start with `auth0\|` | `400` `The user's main connection does not support this operation.` |
-| `connection_id` is not a stored connection | `400` `The connection with id <id> does not exist.` |
+| `user_id` sent, and the stored one does not start with `auth0\|` | `400` `The user's main connection does not support this operation.` |
+| A well-formed `connection_id` that is not stored | `400` `The connection with id <id> does not exist.` |
 | The connection is not a database connection | `400` `The user's main connection does not support this operation.` |
 | The user has no email address | `400` `The user does not have an email address.` |
 | `user_id` together with `connection_id` or `email` | `400` `Payload validation error: 'user_id' cannot be combined with 'connection_id' or 'email'.` |
