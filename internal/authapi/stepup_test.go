@@ -513,6 +513,37 @@ func TestStepUp_PasswordAfterLogout(t *testing.T) {
 	requireMFAClaims(t, claims)
 }
 
+// Deleting the user ends their session, even if the same id is created again:
+// the open MFA page asks for the password.
+func TestStepUp_UserDeletedMeanwhile(t *testing.T) {
+	for name, recreated := range map[string]bool{"deleted": false, "created again": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newStoreFixture(t)
+			f.create(storedAlice)
+			_, cookie := f.pageLogin(t)
+			page, id := stepUpPage(t, loginPageAuthorize(f.r, cookie, stepUpQuery()))
+			w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice", "")
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			if recreated {
+				f.create(storedAlice)
+			}
+
+			requireBackAtPassword(t, mfaPostAs(f.r, cookie, page, id), id)
+
+			w = f.pagePost(id, "alice@example.com", "Sup3r-secret!")
+			if !recreated {
+				assert.Empty(t, w.Header().Get("Location"))
+				assert.Contains(t, w.Body.String(), errWrongCredentials)
+				return
+			}
+			w = mfaPost(f.r, nextPage(t, w, id), id, otpForm(mfa.AcceptedOTP))
+			claims := jwtClaims(t, f.exchange(t, w).IDToken)
+			assert.Equal(t, "auth0|alice", claims["sub"])
+			requireMFAClaims(t, claims)
+		})
+	}
+}
+
 func TestStepUp_SessionEndsMeanwhile(t *testing.T) {
 	r, _, sessions, clk := newMFAPageRouter(t)
 	reads := 0
