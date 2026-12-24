@@ -74,7 +74,6 @@ const (
 // failure rule matches the typed username. It then finishes the login, or asks
 // for an MFA code first.
 func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
-	a := h.Authorize
 	if err := r.ParseForm(); err != nil {
 		renderLoginError(w, http.StatusBadRequest, errInvalidLogin)
 		return
@@ -94,35 +93,56 @@ func (h *LoginPageHandler) post(w http.ResponseWriter, r *http.Request) {
 		renderLoginPage(w, http.StatusBadRequest, id, client, username, errPasswordRequired)
 		return
 	}
-	if a.Errors != nil {
-		withUser := maps.Clone(q)
-		withUser.Set("username", username)
-		if rule := a.Errors.Find(withUser); rule != nil {
-			msg := rule.ErrorDescription
-			if msg == "" {
-				msg = errWrongLogin
-			}
-			renderLoginPage(w, http.StatusBadRequest, id, client, username, msg)
-			return
-		}
+	if msg := h.ruleError(q, username, errWrongLogin); msg != "" {
+		renderLoginPage(w, http.StatusBadRequest, id, client, username, msg)
+		return
 	}
+	u, refusal := h.checkPassword(username, r.PostFormValue("password"))
+	if refusal != "" {
+		renderLoginPage(w, http.StatusOK, id, client, username, refusal)
+		return
+	}
+	h.passed(w, r, id, q, u)
+}
+
+// ruleError is the text of the failure rule that matches q with username,
+// fallback when the rule has none, or "" when no rule matches.
+func (h *LoginPageHandler) ruleError(q url.Values, username, fallback string) string {
+	a := h.Authorize
+	if a.Errors == nil {
+		return ""
+	}
+	withUser := maps.Clone(q)
+	withUser.Set("username", username)
+	rule := a.Errors.Find(withUser)
+	if rule == nil {
+		return ""
+	}
+	if rule.ErrorDescription == "" {
+		return fallback
+	}
+	return rule.ErrorDescription
+}
+
+// checkPassword checks username and password against the stored users. It
+// returns who passed, or the text that refuses them.
+func (h *LoginPageHandler) checkPassword(username, password string) (u session.PendingUser, refusal string) {
+	a := h.Authorize
 	subject := username
 	var stored *mgmtstore.LoginUser
 	if a.Token != nil {
-		u, found, failure := a.Token.storedLogin(passwordConnection, username, r.PostFormValue("password"))
+		su, found, failure := a.Token.storedLogin(passwordConnection, username, password)
 		if failure != nil {
-			renderLoginPage(w, http.StatusOK, id, client, username, failure.desc)
-			return
+			return u, failure.desc
 		}
 		if found {
-			subject, stored = u.UserID, &u
+			subject, stored = su.UserID, &su
 		}
 	}
-	u := session.PendingUser{
+	return session.PendingUser{
 		Subject: subject, Login: username,
 		Stored: stored != nil, Gen: a.Token.loginGen(subject, stored),
-	}
-	h.passed(w, r, id, q, u)
+	}, ""
 }
 
 // passed goes on for u, who passed the password of the login id with the

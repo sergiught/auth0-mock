@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/api"
+	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/mfa"
@@ -43,6 +44,7 @@ type storeFixture struct {
 	claims   *claims.Store
 	perms    *permissions.Store
 	pkce     *pkce.Store
+	errs     *authorizeerr.Store
 	keys     *jwks.KeySet
 	create   func(body string)
 	serve    func(method, path, body string) *httptest.ResponseRecorder
@@ -84,7 +86,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	t.Helper()
 	openapi, v := sharedSpec(t)
 	store := mgmtstore.NewEngine(openapi, v).NewStore(func() time.Time { return time.Unix(0, 0) }).WithLogger(log)
-	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore()}
+	f := &storeFixture{store: store, mfa: mfa.NewStore(), sessions: session.NewStore(), claims: claims.NewStore(), perms: permissions.NewStore(), pkce: pkce.NewStore(), errs: authorizeerr.NewStore()}
 	now := func() time.Time {
 		if f.onRead != nil {
 			f.onRead()
@@ -101,7 +103,7 @@ func newStoreFixtureLogged(t *testing.T, strict bool, log zerolog.Logger, dump i
 	Mount(Deps{
 		Router: f.r, Keys: ks, Issuer: "https://mock/", DefaultAudience: "https://mock/api/v2/",
 		Log: log, Mgmt: store, MFA: f.mfa, Sessions: f.sessions, Claims: f.claims, Permissions: f.perms,
-		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict,
+		LoginPage: true, PKCE: f.pkce, TokenEndpointStrict: strict, AuthorizeErrors: f.errs,
 	})
 	f.serve = func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

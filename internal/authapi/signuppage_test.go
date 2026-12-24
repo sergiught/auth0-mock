@@ -1,6 +1,9 @@
 package authapi
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sergiught/auth0-mock/internal/authorizeerr"
+	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 )
 
 func getSignupPage(r chi.Router, id string) *httptest.ResponseRecorder {
@@ -169,4 +175,198 @@ func TestSignupPage_Escapes(t *testing.T) {
 func TestSignupPage_OffNotMounted(t *testing.T) {
 	r, _, _, _ := newLoginPageRouter(t, false)
 	assert.Equal(t, http.StatusNotFound, getSignupPage(r, "x").Code)
+}
+
+// startSignup starts a sign-up with PKCE and returns the login transaction id.
+func startSignup(t *testing.T, r chi.Router, extra url.Values) string {
+	t.Helper()
+	q := codeQuery(url.Values{"screen_hint": {"signup"}})
+	for k, v := range extra {
+		q[k] = v
+	}
+	return signupID(t, loginPageAuthorize(r, nil, q))
+}
+
+// storeSignup starts a sign-up without PKCE, as storeFixture.exchange expects.
+func (f *storeFixture) storeSignup(t *testing.T, extra url.Values) string {
+	t.Helper()
+	q := url.Values{"screen_hint": {"signup"}}
+	for k, v := range extra {
+		q[k] = v
+	}
+	return signupID(t, loginPageAuthorize(f.r, nil, q))
+}
+
+func (f *storeFixture) users(t *testing.T) []map[string]any {
+	t.Helper()
+	w := f.serve(http.MethodGet, "/api/v2/users", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var users []map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &users))
+	return users
+}
+
+func assertSignupRefused(t *testing.T, w *httptest.ResponseRecorder, text string) {
+	t.Helper()
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	body := html.UnescapeString(w.Body.String())
+	assert.Contains(t, body, "<h1>Sign up</h1>")
+	assert.Contains(t, body, text)
+	assert.NotContains(t, body, "s3cret-pw")
+	assert.Empty(t, w.Result().Cookies())
+}
+
+func TestSignupPage_NoStore(t *testing.T) {
+	r, _, _, _ := newLoginPageRouter(t, true)
+	for range 2 {
+		w := postSignup(r, startSignup(t, r, nil), " jane@example.com ", "x")
+		access, idToken := loginExchange(t, r, redirectCode(t, w))
+		assert.Equal(t, "jane@example.com", access["sub"])
+		assert.Equal(t, "jane@example.com", idToken["sub"])
+		require.Len(t, w.Result().Cookies(), 1)
+		assert.Equal(t, loginCookieName, w.Result().Cookies()[0].Name)
+	}
+}
+
+func TestSignupPage_Errors(t *testing.T) {
+	tests := []struct{ name, email, password, want string }{
+		{"empty email", "", "s3cret-pw", "Please enter an email address"},
+		{"only spaces", "   ", "s3cret-pw", "Please enter an email address"},
+		{"no at sign", "jane", "s3cret-pw", "Email is not valid."},
+		{"with a name", "Jane <jane@example.com>", "s3cret-pw", "Email is not valid."},
+		{"two addresses", "a@x.io, b@x.io", "s3cret-pw", "Email is not valid."},
+		{"both missing", "", "", "Please enter an email address"},
+		{"empty password", "jane@example.com", "", "Password is required"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, _, _ := newLoginPageRouter(t, true)
+			id := startSignup(t, r, nil)
+			w := postSignup(r, id, tc.email, tc.password)
+			assertSignupRefused(t, w, tc.want)
+			typed := `name="email" type="text" value="` + strings.TrimSpace(tc.email) + `"`
+			assert.Contains(t, html.UnescapeString(w.Body.String()), typed)
+
+			access, _ := loginExchange(t, r, redirectCode(t, postSignup(r, id, "jane@example.com", "s3cret-pw")))
+			assert.Equal(t, "jane@example.com", access["sub"])
+		})
+	}
+}
+
+func TestSignupPage_FailureRule(t *testing.T) {
+	const blocked = "blocked@example.com"
+	for name, tc := range map[string]struct{ description, want string }{
+		"with description":    {"No new accounts", "No new accounts"},
+		"without description": {"", "Something went wrong, please try again later"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, _, errs := newLoginPageRouter(t, true)
+			errs.Add(authorizeerr.Rule{
+				Match: map[string]string{"username": blocked}, Error: "access_denied", ErrorDescription: tc.description,
+			})
+			assertSignupRefused(t, postSignup(r, startSignup(t, r, nil), blocked, "s3cret-pw"), tc.want)
+		})
+	}
+	t.Run("on screen_hint", func(t *testing.T) {
+		r, _, _, errs := newLoginPageRouter(t, true)
+		id := startSignup(t, r, nil)
+		login := pageID(t, loginPageAuthorize(r, nil, codeQuery(nil)))
+		// Added after /authorize, which the rule would otherwise match only with a username.
+		errs.Add(authorizeerr.Rule{
+			Match: map[string]string{"screen_hint": "signup", "username": blocked}, Error: "access_denied",
+		})
+		assertSignupRefused(t, postSignup(r, id, blocked, "s3cret-pw"), "Something went wrong")
+		redirectCode(t, postLogin(r, login, blocked, "s3cret-pw"))
+	})
+}
+
+func TestSignupPage_Store(t *testing.T) {
+	f := newStoreFixture(t)
+	const email = "jane@example.com"
+
+	tokens := f.exchange(t, postSignup(f.r, f.storeSignup(t, nil), email, "s3cret-pw"))
+	sub := jwtSub(t, tokens.AccessToken)
+	assert.True(t, strings.HasPrefix(sub, "auth0|"), sub)
+	idToken := jwtClaims(t, tokens.IDToken)
+	assert.Equal(t, email, idToken["email"])
+	assert.Equal(t, false, idToken["email_verified"])
+
+	w := f.serve(http.MethodGet, "/api/v2/users/"+url.PathEscape(sub), "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var user map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &user))
+	assert.Equal(t, email, user["email"])
+	assert.Equal(t, false, user["email_verified"])
+	assert.EqualValues(t, 1, user["logins_count"])
+	assert.NotContains(t, user, "password")
+	identities, ok := user["identities"].([]any)
+	require.True(t, ok, w.Body.String())
+	require.Len(t, identities, 1)
+	assert.Equal(t, storeConn, identities[0].(map[string]any)["connection"])
+
+	id := f.authorizePage(t, nil)
+	assert.Contains(t, f.pagePost(id, email, "other").Body.String(), "Wrong email or password.")
+	assert.Equal(t, sub, jwtSub(t, f.exchange(t, f.pagePost(id, email, "s3cret-pw")).AccessToken))
+
+	id = f.storeSignup(t, nil)
+	assertSignupRefused(t, postSignup(f.r, id, " JANE@example.com ", "s3cret-pw"), "The user already exists.")
+	assert.Len(t, f.users(t), 1)
+	assert.Equal(t, sub, jwtSub(t, f.exchange(t, f.pagePost(id, email, "s3cret-pw")).AccessToken))
+}
+
+func TestSignupPage_RuleCreatesNobody(t *testing.T) {
+	f := newStoreFixture(t)
+	f.errs.Add(authorizeerr.Rule{Match: map[string]string{"username": "jane@example.com"}, Error: "access_denied"})
+	w := postSignup(f.r, f.storeSignup(t, nil), "jane@example.com", "s3cret-pw")
+	assertSignupRefused(t, w, "Something went wrong, please try again later")
+	assert.Empty(t, f.users(t))
+}
+
+func TestSignupPage_DeletedUser(t *testing.T) {
+	f := newStoreFixture(t)
+	f.create(storedAlice)
+	w := f.serve(http.MethodDelete, "/api/v2/users/auth0%7Calice", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	refused := f.pagePost(f.authorizePage(t, nil), "alice@example.com", "Sup3r-secret!")
+	assert.Contains(t, refused.Body.String(), "Wrong email or password.")
+	assert.Empty(t, refused.Header().Get("Location"))
+
+	tokens := f.exchange(t, postSignup(f.r, f.storeSignup(t, nil), "alice@example.com", "s3cret-pw"))
+	assert.NotEqual(t, "auth0|alice", jwtSub(t, tokens.AccessToken))
+}
+
+func TestSignupPage_MFA(t *testing.T) {
+	r, factors, _, _ := newMFAPageRouter(t)
+	factors.SetRequired(true)
+	id := startSignup(t, r, nil)
+
+	w := postSignup(r, id, "jane@example.com", "s3cret-pw")
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	assert.Equal(t, "mfa-otp-challenge?state="+url.QueryEscape(id), w.Header().Get("Location"))
+	assert.Empty(t, w.Result().Cookies())
+
+	redirectCode(t, mfaPost(r, pageOTP, id, otpForm("123456")))
+}
+
+func TestSignupPage_Organization(t *testing.T) {
+	f := newStoreFixture(t)
+	f.post(t, "/api/v2/organizations", `{"name":"acme"}`)
+	id := f.storeSignup(t, url.Values{"organization": {"acme"}})
+
+	w := postSignup(f.r, id, "jane@example.com", "s3cret-pw")
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	assert.Equal(t, "app", loc.Host)
+	assert.Equal(t, "access_denied", loc.Query().Get("error"))
+	assert.Equal(t, "the user is not a member of the organization", loc.Query().Get("error_description"))
+	assert.Len(t, f.users(t), 1)
+}
+
+func TestSignupErrText(t *testing.T) {
+	for _, err := range []error{mgmtstore.ErrUserExists, fmt.Errorf("signup: %w", mgmtstore.ErrUserExists)} {
+		assert.Equal(t, "The user already exists.", signupErrText(err))
+	}
+	assert.Equal(t, "Something went wrong, please try again later", signupErrText(errors.New("boom")))
 }
