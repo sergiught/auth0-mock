@@ -57,6 +57,7 @@ func TestSignupPage_WhenShown(t *testing.T) {
 		{name: "live session", session: true, want: "https://app/cb?code="},
 		{name: "live session, prompt=login", session: true, query: url.Values{"prompt": {"login"}}, want: "u/signup?state="},
 		{name: "live session, other login_hint", session: true, query: url.Values{"login_hint": {"bob@example.com"}}, want: "u/signup?state="},
+		{name: "live session, max_age=0", session: true, query: url.Values{"max_age": {"0"}}, want: "u/signup?state="},
 		{name: "prompt=none", query: url.Values{"prompt": {"none"}}, want: "error=login_required"},
 		{name: "other value", query: url.Values{"screen_hint": {"login"}}, want: "u/login?state="},
 		{name: "no value", query: url.Values{"screen_hint": nil}, want: "u/login?state="},

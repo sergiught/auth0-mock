@@ -175,7 +175,7 @@ await page.fill('#password', 'x');
 await page.click('button[name=action]');
 ```
 
-Signing up logs in with the email you typed, then goes on as after the password on the login page, MFA included. Without `MGMT_STORE`, any email address and password work and nothing is remembered. With `MGMT_STORE=true`, it creates a user with that password, see [Signup in Stored data](/auth0-mock/guides/stored-data/#signup). With `MGMT_STORE=true`, use a new email for each run or call `POST /admin0/reset` first, because an email can sign up only once. A user from the [seed file](/auth0-mock/guides/seed-file/) comes back after a reset, so their email stays taken.
+Signing up logs in with the email you typed, then goes on as after the password on the login page, MFA included. Without `MGMT_STORE`, any email address and password work and nothing is remembered. With `MGMT_STORE=true`, it creates a user with that password, see [Signup in Stored data](/auth0-mock/guides/stored-data/#signup). With `MGMT_STORE=true`, use a new email for each run or call `POST /admin0/reset` first, because an email can sign up only once. A user from the [seed file](/auth0-mock/guides/seed-file/) comes back after a reset, so their email can stay taken.
 
 `login_hint` fills in the email. The sign-up page has a "Log in" link and the login page has a "Sign up" link, and both keep the same login.
 
