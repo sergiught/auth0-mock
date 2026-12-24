@@ -96,3 +96,22 @@ func TestAuthorize_SocialSession(t *testing.T) {
 		requireProfile(t, exchangedIDClaims(t, r, appCode(t, done)), "Alice@Example.com", "Alice")
 	})
 }
+
+func TestActivate_SocialSession(t *testing.T) {
+	r, _, cookie := socialSession(t, "google-oauth2")
+	web := decodeToken(t, exchangeCode(r, appCode(t, loginPageAuthorize(r, cookie, nil)), ""))
+
+	dc, uc := startDevice(t, r, url.Values{"client_id": {"app"}, "scope": {"openid offline_access"}})
+	confirm := postActivate(r, cookie, url.Values{"code": {uc}, "action": {"default"}})
+	require.Equal(t, http.StatusOK, confirm.Code, confirm.Body.String())
+	w := postActivate(r, cookie, url.Values{"state": {stateOf(t, confirm)}, "action": {"confirm"}})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	device := decodeToken(t, pollDevice(r, dc, "app"))
+	requireProfile(t, jwtClaims(t, device.IDToken), "Alice@Example.com", "Alice")
+	requireProfile(t, getUserinfo(t, r, device.AccessToken), "Alice@Example.com", "Alice")
+	requireProfile(t, getUserinfo(t, r, web.AccessToken), "Alice@Example.com", "Alice")
+
+	refreshed := decodeToken(t, refreshWith(r, device.RefreshToken, url.Values{"client_id": {"app"}}))
+	requireProfile(t, jwtClaims(t, refreshed.IDToken), "Alice@Example.com", "Alice")
+}
