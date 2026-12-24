@@ -172,6 +172,11 @@ func TestEndLogins(t *testing.T) {
 		other := s.StartPending(url.Values{}, expires)
 		require.True(t, s.SetPendingUser(other, mfaUser("u2"), now))
 		kept := pendingState(t, s, other, now)
+		newer := s.StartPending(url.Values{}, expires)
+		user := mfaUser("u1")
+		user.Gen = 4
+		require.True(t, s.SetPendingUser(newer, user, now))
+		keptNewer := pendingState(t, s, newer, now)
 
 		s.EndLogins("u1", 3)
 
@@ -184,6 +189,7 @@ func TestEndLogins(t *testing.T) {
 		_, ok := s.FinishPending(id, 1, now, accepted)
 		assert.False(t, ok)
 		assert.Equal(t, kept, pendingState(t, s, other, now))
+		assert.Equal(t, keptNewer, pendingState(t, s, newer, now))
 	})
 
 	t.Run("device login is dropped", func(t *testing.T) {

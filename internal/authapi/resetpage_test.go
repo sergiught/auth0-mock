@@ -186,6 +186,7 @@ func TestResetPage_Store(t *testing.T) {
 
 	assert.NotEqual(t, before, f.storedUpdatedAt(t))
 	user := f.serve(http.MethodGet, "/api/v2/users/auth0%7Calice", "")
+	require.Equal(t, http.StatusOK, user.Code)
 	assert.NotContains(t, user.Body.String(), `"email_verified":true`)
 
 	refused := f.pagePost(id, "alice@example.com", "Sup3r-secret!")
