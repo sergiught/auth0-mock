@@ -255,8 +255,9 @@ paths:
       description: >-
         Any non-empty email and password logs in as that email. A matching
         authorize-error rule, or empty fields, re-renders the form with 400.
-        When MFA is on for the user, the answer is a `302` to an MFA page
-        (`/u/mfa-*`), with no session cookie and no code yet.
+        When MFA is on for the user, or the `/authorize` request asked for it in
+        `acr_values`, the answer is a `302` to an MFA page (`/u/mfa-*`), with no
+        session cookie and no code yet.
       parameters:
         - { name: state, in: query, required: true, schema: { type: string } }
       requestBody:
@@ -271,7 +272,7 @@ paths:
                 action:   { type: string, example: default }
       responses:
         "302":
-          description: Redirect to `redirect_uri` with the result, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when MFA is on for the user.
+          description: Redirect to `redirect_uri` with the result, as `/authorize` does, or to an MFA page (`/u/mfa-*`) when the user must pass MFA.
         "200":
           description: "form_post: auto-submitting form to `redirect_uri`; web_message: page that posts the response to `window.opener` or `window.parent`"
           content:
@@ -288,8 +289,10 @@ paths:
       summary: Show an MFA page (only with `LOGIN_PAGE` on).
       description: >-
         The login page and `/activate` send the browser here after the password
-        when MFA is on for the user. A user with no active MFA method is sent to
-        set one up, starting at `mfa-begin-enroll-options`.
+        when MFA is on for the user. An `/authorize` request that asks for MFA in
+        `acr_values` leads here too, without the password when a live session is
+        reused. A user with no active MFA method is sent to set one up, starting
+        at `mfa-begin-enroll-options`.
       parameters:
         - &mfaPage
           name: page
