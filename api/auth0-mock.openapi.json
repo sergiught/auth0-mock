@@ -84851,7 +84851,7 @@
                 }
               }
             },
-            "description": "Unknown or expired code or step, an empty field, or a failure rule; the page shows the error."
+            "description": "Unknown or expired code or step, an empty field, or an authorize error rule; the page shows the error."
           }
         },
         "summary": "Run a step of the device activation (only with `LOGIN_PAGE` on).",
@@ -117500,7 +117500,7 @@
                 }
               }
             },
-            "description": "Unknown or expired `state`, an empty field, or a failure rule; the page shows the error."
+            "description": "Unknown or expired `state`, an empty field, or an authorize error rule; the page shows the error."
           }
         },
         "summary": "Submit the login form and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
@@ -117816,7 +117816,7 @@
                 }
               }
             },
-            "description": "Unknown or expired `state`, an empty or invalid email, an empty password, a failure rule, a taken email or a full store; the page shows the error."
+            "description": "Unknown or expired `state`, an empty or invalid email, an empty password, an authorize error rule, a taken email or a full store; the page shows the error."
           }
         },
         "summary": "Submit the sign-up form and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",
@@ -117938,7 +117938,7 @@
                 }
               }
             },
-            "description": "Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a user the store cannot create; the page shows the error."
+            "description": "Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, an authorize error rule or a user the store cannot create; the page shows the error."
           }
         },
         "summary": "Submit the provider stand-in page and finish the stored `/authorize` (only with `LOGIN_PAGE` on).",

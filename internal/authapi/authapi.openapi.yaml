@@ -288,7 +288,7 @@ paths:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown or expired `state`, an empty field, or a failure rule; the page shows the error.
+          description: Unknown or expired `state`, an empty field, or an authorize error rule; the page shows the error.
           content:
             text/html:
               schema: { type: string }
@@ -340,7 +340,7 @@ paths:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown or expired `state`, an empty or invalid email, an empty password, a failure rule, a taken email or a full store; the page shows the error.
+          description: Unknown or expired `state`, an empty or invalid email, an empty password, an authorize error rule, a taken email or a full store; the page shows the error.
           content:
             text/html:
               schema: { type: string }
@@ -395,7 +395,7 @@ paths:
             text/html:
               schema: { type: string }
         "400":
-          description: Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, a failure rule or a user the store cannot create; the page shows the error.
+          description: Unknown or expired `state`, a `connection` that is not social or enterprise, an empty or invalid email, an authorize error rule or a user the store cannot create; the page shows the error.
           content:
             text/html:
               schema: { type: string }
@@ -684,7 +684,7 @@ paths:
         "302":
           description: Redirect to an MFA page after the password, when MFA is on for the user.
         "400":
-          description: Unknown or expired code or step, an empty field, or a failure rule; the page shows the error.
+          description: Unknown or expired code or step, an empty field, or an authorize error rule; the page shows the error.
           content:
             text/html:
               schema: { type: string }

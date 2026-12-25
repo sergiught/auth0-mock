@@ -105,7 +105,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e LOGIN_PAGE=
 
 With `LOGIN_PAGE=true`, a logged-out `/authorize` answers `302` to `u/login?state=<id>`. That is also the case with `prompt=login`, a session older than [`max_age`](#ask-for-a-new-login-with-max_age), or a `login_hint` that differs from the session user. `prompt=none` never shows the page, and other requests with a live session work as before. The exception is a request that asks for MFA with `acr_values`, see [Step-up MFA](/auth0-mock/guides/mfa/#step-up-mfa). With `screen_hint=signup` the redirect goes to the sign-up page instead, see [Sign up](#sign-up). With a social or company `connection` it goes to a stand-in page, and a live session counts only if it came from that connection, see [Social login](#social-login).
 
-By default the login page takes **any email and password**. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and failure rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
+By default the login page takes **any email and password**. The login completes as the email you typed (it becomes the `sub`), then goes on to your `redirect_uri` as `/authorize` does, including `form_post` and `web_message`. Empty fields show "Email is required" or "Password is required". Claim mappings and authorize error rules see the original `/authorize` query, so a mapping keyed on `login_hint` won't see the typed email.
 
 With `MGMT_STORE=true`, a stored user who has a password must log in with it, and the `sub` is their `user_id`. An email the store does not know still logs in with any password. See [Stored data](/auth0-mock/guides/stored-data/#logins).
 
@@ -132,7 +132,7 @@ If MFA is on for the user, the page asks for a second factor after the password,
 
 ### Fail a login
 
-A failure rule that matches the `/authorize` query, plus `username`, makes the page show an error with status `400` instead of signing in:
+An authorize error rule that matches the `/authorize` query, plus `username`, makes the page show an error with status `400` instead of signing in:
 
 ```bash
 curl -s -X POST http://localhost:8080/admin0/authorize-errors \
@@ -188,7 +188,7 @@ A refused sign-up shows the form again with status `400`. The email stays filled
 | Empty email | `Please enter an email address` |
 | Not an email address | `Email is not valid.` |
 | Empty password | `Password is required` |
-| A [failure rule](#fail-a-login) matches | The rule's `error_description`, or `Something went wrong, please try again later` |
+| An [authorize error rule](#fail-a-login) matches | The rule's `error_description`, or `Something went wrong, please try again later` |
 | The email is taken (`MGMT_STORE`) | `The user already exists.` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
 
@@ -311,7 +311,7 @@ A refused email shows the form again with status `400`:
 |---|---|
 | Empty email | `Please enter an email address` |
 | Not an email address | `Email is not valid.` |
-| A [failure rule](#fail-a-login) on `username` or `connection` matches | The rule's `error_description`, or `Something went wrong, please try again later` |
+| An [authorize error rule](#fail-a-login) on `username` or `connection` matches | The rule's `error_description`, or `Something went wrong, please try again later` |
 | A user of another connection already has the generated `user_id` (`MGMT_STORE`) | `The user already exists.` |
 | The store is full (`MGMT_STORE`) | `Too many users in the mock store` |
 

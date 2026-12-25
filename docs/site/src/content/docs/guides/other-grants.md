@@ -67,7 +67,7 @@ await page.click('button[name=action][value=default]');
 await page.click('button[name=action][value=confirm]');
 ```
 
-The pages show "Activate your device", "Device Confirmation", then "Congratulations, you're all set!" (or "Device activation cancelled"). A bad code or step gives status `400` and "Invalid or expired code". Empty fields and failure rules on `username` behave as on the login page.
+The pages show "Activate your device", "Device Confirmation", then "Congratulations, you're all set!" (or "Device activation cancelled"). A bad code or step gives status `400` and "Invalid or expired code". Empty fields and authorize error rules on `username` behave as on the login page.
 
 ### What a poll returns
 

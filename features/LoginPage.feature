@@ -42,7 +42,7 @@ Feature: Login page
     Then I receive a 200 response
     And the access_token claim "sub" equals "jane@example.com"
 
-  Scenario: A failure rule on username shows an error
+  Scenario: An authorize error rule on username shows an error
     Given the mock is running with LOGIN_PAGE
     And I POST "/admin0/authorize-errors" with body:
       """
