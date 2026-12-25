@@ -190,7 +190,7 @@ From release 0.237.0. In strict mode, the scope of a login decides what you get 
 | `profile` | `name`, `nickname`, `picture`, `updated_at` |
 | `phone` | `phone_number`, `phone_number_verified` |
 
-In strict mode, `scopes_supported` in `/.well-known/openid-configuration` lists `phone` too.
+The `address` scope is accepted too, but it adds no claim.
 
 A password login (`password` or `password-realm`) that asks for exactly `openid`, or for no scope, gets every standard scope, as at Auth0. Its scope becomes `openid profile email address phone`, in the response and in the access token. With any other scope, such as `openid offline_access`, the table applies.
 

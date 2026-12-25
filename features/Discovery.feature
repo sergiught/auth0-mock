@@ -42,7 +42,7 @@ Feature: OIDC discovery and JWKS publication
         "subject_types_supported":               ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
-        "scopes_supported":                      ["openid", "profile", "email", "offline_access"],
+        "scopes_supported":                      ["openid", "profile", "email", "address", "phone", "offline_access"],
         "grant_types_supported":                 [
           "client_credentials", "authorization_code", "refresh_token", "password", "implicit",
           "http://auth0.com/oauth/grant-type/password-realm",
