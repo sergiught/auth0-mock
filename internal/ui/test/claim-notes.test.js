@@ -107,6 +107,10 @@ test('a pasted access token without a scope can have auth_time set as a claim', 
 
   assert.equal(note({ globalClaims: { auth_time: 1, tier: 'free' } }, token), 'from global claims');
   assert.equal(note({ globalClaims: { tier: 'free' }, userClaims: [{ auth_time: 1 }] }, token), 'from global claims');
+  // A mapped request parameter is text; the mock's own auth_time is a number, also when a mapping exists.
+  const mapped = { globalClaims: { tier: 'free' }, mappings: { login_time: 'auth_time' } };
+  assert.equal(note(mapped, { ...token, auth_time: '1' }), 'from global claims');
+  assert.equal(note(mapped, token), '');
   // The auth_time of a real login is another value.
   assert.equal(note({ globalClaims: { auth_time: 1, tier: 'free' } }, { ...token, auth_time: 1766700000 }), '');
 });

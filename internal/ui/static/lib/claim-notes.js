@@ -29,12 +29,14 @@ const holds = (claims, name, value) => Object.hasOwn(claims, name) && JSON.strin
 
 // pastedCtx picks what the notes of a pasted token need. ctx is for an access token, and ctx.idToken holds what
 // differs for an ID token. The mock puts auth_time in every ID token, and only an access token gets gty and scope
-// from it. A value that is set as a claim for the other kind of token says nothing.
+// from it. A value that is set as a claim for the other kind of token says nothing, and neither does an auth_time
+// that is text: a claim mapping copied it from the request into an access token.
 export function pastedCtx(ctx, payload) {
   const id = ctx.idToken || {};
   const fromMock = (name, ...set) => Object.hasOwn(payload, name) && !set.some((c) => holds(c || {}, name, payload[name]));
   const idSet = [id.idTokenClaims, ...(id.userClaims || [])];
-  const isID = fromMock('auth_time', ctx.globalClaims, ...(ctx.userClaims || [])) && !fromMock('gty', ...idSet) && !fromMock('scope', ...idSet);
+  const mapped = typeof payload.auth_time === 'string' && Object.values(ctx.mappings || {}).includes('auth_time');
+  const isID = !mapped && fromMock('auth_time', ctx.globalClaims, ...(ctx.userClaims || [])) && !fromMock('gty', ...idSet) && !fromMock('scope', ...idSet);
   return isID ? { ...ctx, ...id } : ctx;
 }
 
