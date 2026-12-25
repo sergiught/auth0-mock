@@ -794,3 +794,40 @@ func TestMiddleware_RecordsTheBodyAfterAnInformationalStatus(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.JSONEq(t, `"a"`, string(es[0].ResponseBody))
 }
+
+func TestMiddleware_UnflushedEventStreamArrivesComplete(t *testing.T) {
+	l := traffic.New(10)
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: one\n\n")
+	})))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	got, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, "data: one\n\n", string(got))
+}
+
+// The largest answer that is still held back.
+func TestMiddleware_AnswerOfMaxBodyIsLoggedBeforeItIsRead(t *testing.T) {
+	l := traffic.New(10)
+	body := strings.Repeat("a", traffic.MaxBody)
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, body)
+	})))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	got, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	es := l.List(traffic.Filter{}, 0, 0)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, body, string(got))
+	require.Len(t, es, 1)
+	assert.False(t, es[0].ResponseBodyTruncated)
+}
