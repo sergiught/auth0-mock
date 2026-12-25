@@ -48,7 +48,7 @@ What's covered:
 | Resource | Read | Write | Wipe | Verify |
 |---|---|---|---|---|
 | `Expectations` | `List` | `Add`, fluent `ExpectGet/Post/Put/Patch/Delete(...).Respond(...).JSON(...).Then(...).Apply(ctx)` | `Clear`, `ClearOp(method, path)` | `Verify(ctx)`; per-stub: `Hits(ctx)`, `Times(n)`, `AtLeast(n)`, `AtMost(n)`, `AnyTimes()` |
-| `Claims` | `Get` | `Set` | `Clear` | — |
+| `Claims` | `Get`; from release 0.237.0 also `IDToken.Get`, `GetUser`, `ListUsers` (see [one user's claims](/auth0-mock/guides/tokens-and-claims/#give-one-user-their-own-claims)) | `Set`, `IDToken.Set`, `SetUser` | `Clear` (access token claims only), `IDToken.Clear`, `DeleteUser`; top-level `Reset` clears all | — |
 | `Permissions` | `All`, `Get(audience)` | `Set(audience, perms)` | `Clear`, `Delete(audience)` | — |
 | `MFA` | `Get`, `GetUser`, `ListUsers` | `Set`, `SetUser` | `DeleteUser` (global: use `Set(ctx, false)`) | — |
 | `AuthorizeErrors` | `List` | `Add` | `Clear`, `Delete(id)` | — |

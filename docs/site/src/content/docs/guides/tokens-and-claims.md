@@ -30,7 +30,7 @@ Different audiences get different permission sets. Tokens minted for unregistere
 
 ## Inject a custom claim into every minted access token
 
-Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map. The claims go into access tokens only; ID tokens never carry them.
+Tests that exercise claim-gated behaviour (e.g. "if `claim.role == admin` then ...") can set a process-wide claim map. These claims go into access tokens only. For ID tokens, see [Put a claim in the ID token](#put-a-claim-in-the-id-token).
 
 ```bash
 curl -X PUT http://localhost:8080/admin0/claims \
@@ -47,9 +47,109 @@ echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq '.role, .org_id'
 # => "o-42"
 ```
 
-**Organization claims.** A login, `client_credentials` or token-exchange request with `organization` adds `org_id` (and `org_name` when a name was given) to the access token (and the ID token, when the flow returns one); see [Organizations](/auth0-mock/guides/login-flows/#organizations). Global claims and claim mappings can override them on access tokens only; ID-token org claims stay as minted.
+**Organization claims.** A login, `client_credentials` or token-exchange request with `organization` adds `org_id` (and `org_name` when a name was given) to the access token (and the ID token, when the flow returns one); see [Organizations](/auth0-mock/guides/login-flows/#organizations). Global claims and claim mappings can override them on access tokens. On the ID token, [ID token claims](#put-a-claim-in-the-id-token) can, and [a user's claims](#give-one-user-their-own-claims) can override them on either token.
 
 **Custom claims overwrite reserved claims** (`gty`, `azp`, `permissions`, etc.) on purpose, so tests can override anything they need.
+
+## Put a claim in the ID token
+
+From release 0.237.0. `PUT /admin0/claims/id-token` sets claims that go into every ID token. It stands in for an Auth0 Action that calls `api.idToken.setCustomClaim`.
+
+```bash
+curl -X PUT http://localhost:8080/admin0/claims/id-token \
+  -H 'Content-Type: application/json' \
+  -d '{"https://app/roles":["admin"]}'
+
+LOGIN=$(curl -s -X POST http://localhost:8080/oauth/token \
+  -d 'grant_type=password&client_id=my-app&username=jane@example.com&password=x&scope=openid')
+
+echo "$LOGIN" | jq -r .id_token | cut -d. -f2 | base64 -d 2>/dev/null | jq -c '."https://app/roles"'
+# => ["admin"]
+
+curl -s http://localhost:8080/userinfo \
+  -H "Authorization: Bearer $(echo "$LOGIN" | jq -r .access_token)" \
+  | jq -c '."https://app/roles"'
+# => ["admin"]
+```
+
+`/userinfo` returns these claims too, except the fields about the token itself, such as `iss`, `sub`, `aud`, `exp` and `nonce`. A `client_credentials` token has no user, so `/userinfo` adds none for it.
+
+A `PUT` replaces the whole set, `GET` reads it and `DELETE` removes it. A refresh uses the claims set at that moment. A `null` value is sent as `null`; it does not remove a claim. `POST /admin0/reset` removes the claims and puts back those of the [seed file](/auth0-mock/guides/seed-file/).
+
+From Go tests:
+
+```go
+err := c.Claims.IDToken.Set(ctx, map[string]any{"https://app/roles": []string{"admin"}})
+```
+
+## Give one user their own claims
+
+From release 0.237.0. `PUT /admin0/claims/users/{user}` sets the claims of one user, under `id_token`, `access_token` or both. `{user}` is the user ID (`sub`), or the `email` or `phone_number` the mock gives that user. `sub` is compared exactly and tried first. Then `email` and `phone_number` are tried, ignoring case and surrounding space. URL-encode a user ID that holds a `/`.
+
+```bash
+# Every user is a plain user ...
+curl -X PUT http://localhost:8080/admin0/claims/id-token \
+  -H 'Content-Type: application/json' \
+  -d '{"https://app/roles":["user"]}'
+
+# ... except the admin.
+curl -X PUT http://localhost:8080/admin0/claims/users/admin@example.com \
+  -H 'Content-Type: application/json' \
+  -d '{"id_token":{"https://app/roles":["admin"]},"access_token":{"https://app/tier":"gold"}}'
+
+login() {
+  curl -s -X POST http://localhost:8080/oauth/token \
+    -d "grant_type=password&client_id=my-app&username=$1&password=x&scope=openid&audience=http://api/"
+}
+claims() { cut -d. -f2 | base64 -d 2>/dev/null; }
+
+for user in admin@example.com jane@example.com; do
+  TOKENS=$(login $user)
+  echo "$TOKENS" | jq -r .id_token | claims | jq -c '."https://app/roles"'
+  echo "$TOKENS" | jq -r .access_token | claims | jq -c '."https://app/tier"'
+done
+# => ["admin"]
+# => "gold"
+# => ["user"]
+# => null
+```
+
+When the same claim is set in more than one place, the later one in this order wins:
+
+- **ID token:** the mock's own claims, `/admin0/claims/id-token`, the user's `id_token` claims.
+- **Access token:** the grant's own claims, `permissions`, `/admin0/claims`, the user's `access_token` claims, [claim mappings](#mint-per-request-claims-from-token-request-parameters).
+
+The user's `id_token` claims show in `/userinfo` as the ID token claims do. A `client_credentials` token has no user, so it gets none of a user's claims.
+
+A `PUT` replaces everything set for that user. `GET` reads it and `DELETE` removes it; both answer `404` with `unknown_user` when nothing is set. `GET /admin0/claims/users` lists every user with claims.
+
+From Go tests:
+
+```go
+err := c.Claims.SetUser(ctx, "admin@example.com", auth0mock.UserClaims{
+	IDToken: map[string]any{"https://app/roles": []string{"admin"}},
+})
+```
+
+## Check that your app refuses a bad ID token
+
+From release 0.237.0. A claim you set replaces the mock's own claim of the same name, also `nonce`, `aud` or `exp`. The token is still signed with the mock's key, so your app has to notice the wrong value itself.
+
+```bash
+curl -X PUT http://localhost:8080/admin0/claims/id-token \
+  -H 'Content-Type: application/json' \
+  -d '{"aud":"another-app"}'
+
+curl -s -X POST http://localhost:8080/oauth/token \
+  -d 'grant_type=password&client_id=my-app&username=jane@example.com&password=x&scope=openid' \
+  | jq -r .id_token | cut -d. -f2 | base64 -d 2>/dev/null | jq -c .aud
+# => "another-app"
+
+# Your app should refuse this login. Then put the mock back:
+curl -X DELETE http://localhost:8080/admin0/claims/id-token
+```
+
+While the claim is set, every ID token from this mock is bad. If other tests run at the same time, set it for [one user](#give-one-user-their-own-claims) or in a [namespace](/auth0-mock/guides/parallel-tests/).
 
 ## Mint per-request claims from token-request parameters
 

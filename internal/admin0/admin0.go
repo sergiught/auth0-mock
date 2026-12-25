@@ -185,10 +185,11 @@ func Mount(r chi.Router, d Deps) {
 }
 
 // ResetHandler wipes every store admin0 governs: registered matches, custom
-// claims (of access tokens, ID tokens and single users), claim mappings, remembered user sessions, authorize error rules,
-// failure rules, per-audience permissions, and the MFA flag; it also restores
-// the clock to real mode, goes back to the boot signing key and resets the SSE
-// events hub (drains subscribers, clears the replay buffer, zeroes counters).
+// claims (of access tokens, ID tokens and single users), claim mappings,
+// remembered user sessions, authorize error rules, failure rules, per-audience
+// permissions, and the MFA flag; it also restores the clock to real mode, goes
+// back to the boot signing key and resets the SSE events hub (drains
+// subscribers, clears the replay buffer, zeroes counters).
 type ResetHandler struct {
 	Deps Deps
 }

@@ -143,7 +143,7 @@ The output, `api/auth0-mock.openapi.json`, is committed, `//go:embed`ed as `api.
 | Store | Owns | Mutated by | Consulted by |
 |---|---|---|---|
 | [`internal/matches/`](https://github.com/sergiught/auth0-mock/blob/main/internal/matches/) | Ordered list of `Expectation` records per `(method, path)` key; each `Expectation` is an optional `RequestMatcher` (subset-matched `query` + `body`; a query value is a string or a list of strings) plus a `ResponseDef` (`status`, `headers`, `body`) and an optional `then` list of further `ResponseDef`s served in order by hit count. `Find` applies a 4-tier precedence: exact-path + matcher, exact-path + catch-all, template-path + matcher, template-path + catch-all — newest-wins within each tier. | `POST /admin0/expectations`, `DELETE /admin0/expectations`, `POST /admin0/reset` | `GenericHandler` |
-| [`internal/claims/`](https://github.com/sergiught/auth0-mock/blob/main/internal/claims/) | Per-process map of custom JWT claims (`Store`), plus the request-parameter → claim-name projection map (`MappingStore`) | `PUT/DELETE /admin0/claims`, `PUT/DELETE /admin0/claims/mappings`, `POST /admin0/reset` | `TokenHandler.augmentExtra` |
+| [`internal/claims/`](https://github.com/sergiught/auth0-mock/blob/main/internal/claims/) | Custom JWT claims for every access token, for every ID token and for single users (`Store`), plus the request-parameter → claim-name projection map (`MappingStore`) | `PUT/DELETE /admin0/claims`, `PUT/DELETE /admin0/claims/id-token`, `PUT/DELETE /admin0/claims/users/{user}`, `PUT/DELETE /admin0/claims/mappings`, `POST /admin0/reset` | `TokenHandler.augmentExtra`, `TokenHandler.mintID`, `/userinfo` |
 | [`internal/permissions/`](https://github.com/sergiught/auth0-mock/blob/main/internal/permissions/) | `map[audience] → []permission` for RBAC claim injection | `PUT/DELETE /admin0/permissions[/{audience}]`, `POST /admin0/reset` | `TokenHandler.augmentExtra` (looks up by audience); `TokenHandler.clientCredentialsScope` (default `client_credentials` scope) |
 | [`internal/authorizeerr/`](https://github.com/sergiught/auth0-mock/blob/main/internal/authorizeerr/) | Ordered authorize error rules (optional `/authorize` query match + `error` / `error_description`); newest matching rule wins | `POST/DELETE /admin0/authorize-errors[/{id}]`, `POST /admin0/reset` | `AuthorizeHandler` |
 | [`internal/faults/`](https://github.com/sergiught/auth0-mock/blob/main/internal/faults/) | Ordered failure rules (method, path, optional query or body match, and a status, delay or drop); newest matching rule wins | `POST/DELETE /admin0/faults[/{id}]`, calls that use up `times`, `POST /admin0/reset` | `faults.Middleware` |
@@ -164,7 +164,7 @@ There are also **almost no per-store size caps** — the session store is the ex
 
 ## Token claim composition
 
-When `/oauth/token` mints a token, the payload is built in this order, **last write wins**:
+When `/oauth/token` mints an access token, the payload is built in this order, **last write wins**:
 
 1. **Reserved claims** built by the grant handler:
    - `iss` (issuer from config)
@@ -175,23 +175,29 @@ When `/oauth/token` mints a token, the payload is built in this order, **last wr
    - `azp` (client_id)
    - `gty` (grant type, e.g. `client-credentials`, `password-realm`, `mfa-otp`)
 2. **`permissions` claim**: added if `permissions.Store.Get(audience)` returns a non-empty slice. Skipped silently otherwise.
-3. **Custom claims** from `claims.Store`: merged in. These overwrite everything above. Tests can override `gty`, `azp`, `permissions`, anything.
-4. **Mapped request parameters** from `claims.MappingStore` (`PUT /admin0/claims/mappings`): each allowlisted token-request body parameter present in the request is projected under its mapped claim name. **These take final precedence** — a per-request value beats even the custom-claim overlay, so one scenario can hold a global default and still mint differently-scoped tokens per request. Parameters apply in lexicographic order, keeping same-claim collisions deterministic.
+3. **Custom claims** of every access token (`PUT /admin0/claims`): merged in. These overwrite everything above. Tests can override `gty`, `azp`, `permissions`, anything.
+4. **The user's `access_token` claims** (`PUT /admin0/claims/users/{user}`): merged in when the token has a user. Steps 3 and 4 are one call, `claims.Store.MergeAccessToken`.
+5. **Mapped request parameters** from `claims.MappingStore` (`PUT /admin0/claims/mappings`): each allowlisted token-request body parameter present in the request is projected under its mapped claim name. **These take final precedence** — a per-request value beats both kinds of custom claims, so one scenario can hold a global default and still mint differently-scoped tokens per request. Parameters apply in lexicographic order, keeping same-claim collisions deterministic.
 
-All of this is encapsulated in `TokenHandler.augmentExtra`:
+All of this is encapsulated in `TokenHandler.augmentExtraFor`. `augmentExtra` calls it for a token with no user. For a user stored in the Management API, step 2 takes the permissions from their roles:
 
 ```go
-func (h *TokenHandler) augmentExtra(extra map[string]any, audience string, params map[string]any) map[string]any {
+func (h *TokenHandler) augmentExtraFor(userID string, user claims.User, extra map[string]any, audience string, params map[string]any) map[string]any {
     if extra == nil {
         extra = make(map[string]any)
     }
     if h.Permissions != nil {
-        if perms := h.Permissions.Get(audience); len(perms) > 0 {
+        perms := h.Permissions.Get(audience)
+        if userID != "" {
+            orgID, _ := extra["org_id"].(string)
+            perms = h.Mgmt.EffectivePermissions(userID, audience, orgID)
+        }
+        if len(perms) > 0 {
             extra["permissions"] = perms
         }
     }
     if h.Claims != nil {
-        h.Claims.MergeInto(extra)
+        h.Claims.MergeAccessToken(extra, user)
     }
     if h.ClaimMappings != nil {
         h.ClaimMappings.Project(params, extra)
@@ -199,6 +205,10 @@ func (h *TokenHandler) augmentExtra(extra map[string]any, audience string, param
     return extra
 }
 ```
+
+### ID token
+
+`TokenHandler.mintID` builds the ID token. It starts from the mock's own claims, then `claims.Store.MergeIDToken` adds the claims of every ID token (`PUT /admin0/claims/id-token`) and then the user's `id_token` claims; the last write wins. These change the token only: the profile remembered for `/userinfo` keeps the mock's own values. `/userinfo` adds the same claims when it answers, except those about the token itself (`tokenFields`), and adds none for a `client_credentials` token.
 
 ## MFA challenge dance
 

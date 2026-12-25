@@ -41,6 +41,14 @@ expectations:
         email: seed@example.test
 claims:
   tier: gold
+id_token_claims:
+  "https://app/roles": ["user"]
+user_claims:
+  admin@example.com:
+    id_token:
+      "https://app/roles": ["admin"]
+    access_token:
+      "https://app/tier": gold
 permissions:
   "https://api.example.test/":
     - read:things
@@ -69,6 +77,8 @@ The file is YAML. JSON works too, because JSON is valid YAML. All keys are optio
 |---|---|
 | `expectations` | A list. Each item is the body you would send to `POST /admin0/expectations` (see [Stubbing](/auth0-mock/guides/stubbing/)) |
 | `claims` | Custom claims, as for `PUT /admin0/claims` |
+| `id_token_claims` | From release 0.237.0. Claims of every ID token, as for [`PUT /admin0/claims/id-token`](/auth0-mock/guides/tokens-and-claims/#put-a-claim-in-the-id-token) |
+| `user_claims` | From release 0.237.0. A map of user to `{id_token, access_token}`. See [Give one user their own claims](/auth0-mock/guides/tokens-and-claims/#give-one-user-their-own-claims). Quote a phone-number key, as for `mfa_users` |
 | `claim_mappings` | Request-parameter to claim-name map, as for `PUT /admin0/claims/mappings` |
 | `permissions` | Audience mapped to a list of permissions |
 | `management` | Data for the [stored Management API](/auth0-mock/guides/stored-data/). A map from a path without `/api/v2/`, such as `roles` or `organizations/org_1/invitations`, to a list of objects (collections) or one object (settings paths such as `tenants/settings`) |

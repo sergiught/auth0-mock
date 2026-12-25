@@ -13,6 +13,11 @@ curl -X PUT http://localhost:8080/admin0/claims \
   -H 'Content-Type: application/json' \
   -d '{"role":"admin","org_id":"o-42"}'
 
+# From release 0.237.0: put a claim in every ID token
+curl -X PUT http://localhost:8080/admin0/claims/id-token \
+  -H 'Content-Type: application/json' \
+  -d '{"https://app/roles":["admin"]}'
+
 # Project a token-request parameter into the minted claims (per request,
 # no global-state race): map it once, then every /oauth/token call that
 # carries `resource` mints it under the namespaced claim

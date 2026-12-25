@@ -34,10 +34,10 @@ tags:
       Request-parameter → claim-name projection. When a mapping is registered,
       `/oauth/token` copies the value of the named request-body parameter into
       the minted access token under the mapped claim name — per request, with
-      precedence over the global claims overlay. Emulates Authorization
-      Servers that issue request-scoped tokens (e.g. an RFC 8707-style
-      `resource` parameter stamped into a namespaced claim). Empty map
-      (the default) turns the projection off.
+      precedence over the global claims and over one user's `access_token`
+      claims. Emulates Authorization Servers that issue request-scoped tokens
+      (e.g. an RFC 8707-style `resource` parameter stamped into a namespaced
+      claim). Empty map (the default) turns the projection off.
 
       Despite living under the `/admin0/claims` path, this is an
       independent store: `DELETE /admin0/claims` leaves the mappings in
@@ -116,7 +116,7 @@ paths:
   /admin0/reset:
     post:
       tags: [Expectations]
-      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, failure rules, permissions, mfa-required, clock, signing key, events, journal).
+      summary: Wipe every store admin0 governs (expectations, claims, ID token and user claims, claims/mappings, authorize error rules, failure rules, permissions, mfa-required, clock, signing key, events, journal).
       description: |
         When the mock runs with `SEED_FILE`, the reset then re-applies the
         seed file. Pass `keep_seed=false` to wipe everything, the seed
@@ -172,7 +172,7 @@ paths:
   /admin0/export:
     get:
       tags: [Expectations]
-      summary: Dump the expectations, claims, claim mappings, permissions, the MFA flag and stored Management data in the seed file format.
+      summary: Dump the expectations, claims (also of ID tokens and single users), claim mappings, permissions, the MFA flag and stored Management data in the seed file format.
       description: |
         The body can be saved as a seed file and loaded with `SEED_FILE`.
         Empty sections are left out, keys are sorted, and exporting a
