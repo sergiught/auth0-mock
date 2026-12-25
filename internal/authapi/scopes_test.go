@@ -204,8 +204,27 @@ func TestStrictScopes_RefreshNarrower(t *testing.T) {
 		narrow := refresh(t, f, first.RefreshToken, "openid")
 		assert.NotContains(t, jwtClaims(t, narrow.IDToken), "email")
 		assert.Equal(t, "openid", narrow.Scope)
+		assertKeys(t, getUserinfo(t, f.r, narrow.AccessToken), nil)
 		wide := refresh(t, f, narrow.RefreshToken, full)
 		assert.Equal(t, "alice@example.com", jwtClaims(t, wide.IDToken)["email"])
+		assertKeys(t, getUserinfo(t, f.r, wide.AccessToken), scopedKeys)
+	})
+	t.Run("without openid", func(t *testing.T) {
+		f := newScopeFixture(t, true)
+		first := passwordLogin(t, f.r, url.Values{"scope": {full}})
+		got := refresh(t, f, first.RefreshToken, "email")
+		assert.Equal(t, "email", got.Scope)
+		assert.Empty(t, got.IDToken)
+		assert.Empty(t, getUserinfo(t, f.r, got.AccessToken))
+	})
+	t.Run("login without an audience", func(t *testing.T) {
+		f := newScopeFixture(t, true)
+		first := passwordLogin(t, f.r, url.Values{"audience": {""}, "scope": {full}})
+		got := refresh(t, f, first.RefreshToken, "openid email read:x")
+		assert.Equal(t, "openid email", got.Scope)
+		want := []string{"email", "email_verified"}
+		assertKeys(t, jwtClaims(t, got.IDToken), want)
+		assertKeys(t, getUserinfo(t, f.r, got.AccessToken), want)
 	})
 	t.Run("narrow then none", func(t *testing.T) {
 		f := newScopeFixture(t, true)
@@ -264,6 +283,9 @@ func TestStrictScopes_RefreshAudience(t *testing.T) {
 			access := jwtClaims(t, got.AccessToken)
 			assert.Equal(t, []any{tc.audience}, access["aud"])
 			assert.Equal(t, tc.want, access["scope"])
+			openid := strings.Contains(tc.want, "openid")
+			assert.Equal(t, openid, got.IDToken != "")
+			assert.Equal(t, openid, len(getUserinfo(t, f.r, got.AccessToken)) > 0)
 
 			next := jwtClaims(t, decodeToken(t, refreshWith(f.r, got.RefreshToken, nil)).AccessToken)
 			assert.Equal(t, []any{"https://api/"}, next["aud"])
