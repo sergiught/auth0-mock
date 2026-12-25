@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -139,10 +140,10 @@ func (h *TokenHandler) issueRefreshToken(g session.Grant, idExtra map[string]any
 	return token
 }
 
-// refuseExpired answers 403 invalid_grant and reports true when the refresh
-// token of g has expired.
-func (h *TokenHandler) refuseExpired(w http.ResponseWriter, g session.Grant) bool {
-	if g.ExpiresAt.IsZero() || h.Keys.Cfg().Now().Before(g.ExpiresAt) {
+// refuseExpired answers 403 invalid_grant and reports true when a refresh
+// token that ends at expires (zero: never) has expired.
+func (h *TokenHandler) refuseExpired(w http.ResponseWriter, expires time.Time) bool {
+	if expires.IsZero() || h.Keys.Cfg().Now().Before(expires) {
 		return false
 	}
 	httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
@@ -153,7 +154,25 @@ func (h *TokenHandler) refuseExpired(w http.ResponseWriter, g session.Grant) boo
 // the id_token claims idExtra.
 func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.Grant) {
 	g.Profile = profileOf(idExtra)
-	return newToken(g.Gen != 0), g
+	token := newToken(g.Gen != 0)
+	if !g.ExpiresAt.IsZero() {
+		token += expiryMark + strconv.FormatInt(g.ExpiresAt.Unix(), 10)
+	}
+	return token, g
+}
+
+// expiryMark comes before the expiry at the end of a refresh token, so that the
+// default mode refuses an expired one even when it is no longer stored.
+const expiryMark = ".expires."
+
+// expiryOf returns the expiry in a refresh token, or zero when it has none.
+func expiryOf(token string) time.Time {
+	_, after, _ := strings.Cut(token, expiryMark)
+	unix, err := strconv.ParseInt(after, 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(unix, 0)
 }
 
 // storedUserMark starts every refresh token and authorization code the mock
@@ -761,6 +780,9 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
 			return
 		}
+		if h.refuseExpired(w, expiryOf(req.RefreshToken)) {
+			return
+		}
 		h.respondUnknownRefreshToken(w, r, req, aud)
 		return
 	}
@@ -768,7 +790,7 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 		writeUnauthorizedClient(w)
 		return
 	}
-	if h.refuseExpired(w, grant) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
+	if h.refuseExpired(w, grant.ExpiresAt) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 		return
 	}
 	h.mintRefreshGrant(w, r, req, aud, grant, h.issueRefreshToken)
@@ -798,7 +820,7 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 		// so the refusal does not burn it.
 		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
 		if result == session.RedeemOK {
-			if h.refuseExpired(w, grant) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
+			if h.refuseExpired(w, grant.ExpiresAt) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 				return
 			}
 			grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)

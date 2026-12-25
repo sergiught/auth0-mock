@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -149,4 +150,49 @@ func TestRefreshTokenTTL_RefreshDoesNotExtendIt(t *testing.T) {
 			requireInvalidRefresh(t, refreshWith(r, next, nil))
 		})
 	}
+}
+
+// The store keeps session.MaxEntries refresh tokens. One it dropped still ends at its limit in default mode.
+func TestRefreshTokenTTL_DroppedToken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		age  time.Duration
+		live bool
+	}{
+		"before the limit": {time.Hour - time.Second, true},
+		"at the limit":     {time.Hour, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sessions := session.NewStore()
+			r, _, clk := newExpiryRouter(t, func(d *Deps) { d.RefreshTokenTTL, d.Sessions = time.Hour, sessions })
+			token := passwordLogin(t, r, nil).RefreshToken
+			for i := range session.MaxEntries {
+				sessions.RememberRefresh(strconv.Itoa(i), session.Grant{})
+			}
+			_, known := sessions.Refresh(token)
+			require.False(t, known)
+			clk.Advance(tc.age)
+
+			w := refreshWith(r, token, nil)
+			if tc.live {
+				decodeToken(t, w)
+				return
+			}
+			requireInvalidRefresh(t, w)
+			decodeToken(t, refreshWith(r, "never-issued", nil))
+		})
+	}
+}
+
+func TestMount_CreatesSessionsForTTLs(t *testing.T) {
+	t.Run("SessionTTL", func(t *testing.T) {
+		r, ks, _ := newExpiryRouter(t, func(d *Deps) { d.SessionTTL, d.Sessions = time.Hour, nil })
+		w := silentAuthorize(r, aliceLogin(t, r), url.Values{"prompt": {"none"}})
+		assert.Equal(t, "auth0|alice", fragmentIDClaims(t, ks, w).Subject)
+	})
+	t.Run("RefreshTokenTTL", func(t *testing.T) {
+		r, _, clk := newExpiryRouter(t, func(d *Deps) { d.RefreshTokenTTL, d.Sessions = time.Hour, nil })
+		w := passwordLogin(t, r, nil)
+		clk.Advance(time.Hour)
+		requireInvalidRefresh(t, refreshWith(r, w.RefreshToken, nil))
+	})
 }
