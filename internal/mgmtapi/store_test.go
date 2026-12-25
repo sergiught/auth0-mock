@@ -17,6 +17,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/spec"
 	"github.com/sergiught/auth0-mock/internal/testkit"
 )
 
@@ -120,6 +121,21 @@ func TestStoreDoesNotWarnWhenNoStubMatches(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Empty(t, entries[0].NearMisses)
 	assert.NotContains(t, logs.String(), `"level":"warn"`)
+}
+
+// An override stub can be registered after the override lookup missed and
+// before the store answers. It does not lack override, so it is no near miss.
+func TestSkippedStubIgnoresAnOverrideStub(t *testing.T) {
+	var logs strings.Builder
+	stubs := matches.NewStore()
+	stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/roles", Kind: matches.KindExact, Override: true,
+		Response: matches.ResponseDef{Status: 429, Body: []byte(`{}`)}})
+	h := &GenericHandler{Store: stubs, Op: spec.Operation{Method: "GET", Template: "/api/v2/roles"}, Log: zerolog.New(&logs)}
+
+	got := h.skippedStub(httptest.NewRequest(http.MethodGet, "/api/v2/roles", nil), matches.MatchableRequest{})
+
+	assert.Empty(t, got)
+	assert.Empty(t, logs.String())
 }
 
 func TestStoreUnhandledUsesStubs(t *testing.T) {

@@ -129,7 +129,8 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // nil when no stub matches.
 func (h *GenericHandler) skippedStub(r *http.Request, req matches.MatchableRequest) []matches.NearMiss {
 	exp := h.Store.Peek(r.Method, r.URL.Path, h.Op.Template, req)
-	if exp == nil {
+	// An override stub here was registered after FindOverride looked.
+	if exp == nil || exp.Override {
 		return nil
 	}
 
