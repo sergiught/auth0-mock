@@ -177,7 +177,7 @@ A client mismatch returns `403` with this description:
 
 With `MGMT_STORE=true`, when the token belongs to a [stored client](/auth0-mock/guides/stored-data/#clients), the request must also carry that client's secret. Without it the request gets `401` `access_denied` `Unauthorized` before the mismatch check, and the token stays usable.
 
-With strict mode off, `/oauth/revoke` does nothing and any refresh token is accepted.
+With strict mode off, `/oauth/revoke` does nothing and any refresh token is accepted, except one that has [expired](/auth0-mock/guides/login-flows/#test-an-expired-login).
 
 ### Scopes in strict mode
 

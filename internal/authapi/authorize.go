@@ -46,6 +46,10 @@ type AuthorizeHandler struct {
 	// Token.MFA for the MFA pages.
 	LoginPage bool
 
+	// SessionTTL ends a login session that long after its login; zero means
+	// never.
+	SessionTTL time.Duration
+
 	// A login holds it for reading from the check of the password or of the
 	// pending login until the login is saved, and a password reset for writing:
 	// a login is either ended by the reset or starts after it. /authorize needs
@@ -343,11 +347,13 @@ func (h *AuthorizeHandler) resolveAged(login session.Login, live, old, silent bo
 	return who, reuse, ok
 }
 
-// liveLogin is currentLogin, except that a session whose user was deleted, or
-// deleted and created again, since it started is not live.
+// liveLogin is currentLogin, except that a session older than SessionTTL, or
+// whose user was deleted, or deleted and created again, since it started is not
+// live.
 func (h *AuthorizeHandler) liveLogin(r *http.Request) (string, session.Login, bool) {
 	id, login, live := currentLogin(r, h.Sessions)
-	if live && !h.Token.current(login.Subject, login.Gen) {
+	expired := h.SessionTTL > 0 && !h.now().Before(login.AuthTime.Add(h.SessionTTL))
+	if live && (expired || !h.Token.current(login.Subject, login.Gen)) {
 		return id, session.Login{}, false
 	}
 	return id, login, live

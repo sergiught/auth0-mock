@@ -52,7 +52,7 @@ func (h *LoginMFAHandler) page(name string) http.HandlerFunc {
 		}
 		// A step-up is only for the browser that holds its session.
 		if st.User != nil && st.User.Session != "" {
-			if sid, _, _ := currentLogin(r, h.Authorize.Sessions); sid != st.User.Session {
+			if sid, _, live := h.Authorize.liveLogin(r); !live || sid != st.User.Session {
 				st.User = nil
 			}
 		}

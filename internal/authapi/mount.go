@@ -60,11 +60,17 @@ type Deps struct {
 	// /u/social, and mounts the password reset pages.
 	// Like TokenEndpointStrict it makes Mount create Sessions when nil.
 	LoginPage bool
+
+	// SessionTTL ends a login session that long after its login, and
+	// RefreshTokenTTL a refresh token and the ones refreshed from it that long
+	// after the first was issued. Zero means never. Like TokenEndpointStrict
+	// they make Mount create Sessions when nil.
+	SessionTTL, RefreshTokenTTL time.Duration
 }
 
 // Mount registers all Auth API endpoints on d.Router.
 func Mount(d Deps) {
-	if (d.TokenEndpointStrict || d.LoginPage) && d.Sessions == nil {
+	if (d.TokenEndpointStrict || d.LoginPage || d.SessionTTL > 0 || d.RefreshTokenTTL > 0) && d.Sessions == nil {
 		// Strict refresh tokens are only valid once stored, so strict mode
 		// needs a session store to issue usable ones.
 		d.Sessions = session.NewStore()
@@ -112,6 +118,7 @@ func Mount(d Deps) {
 		UserGeneration:   d.UserGeneration,
 		Devices:          devices,
 		Strict:           d.TokenEndpointStrict,
+		RefreshTokenTTL:  d.RefreshTokenTTL,
 	}
 	d.Router.Method(http.MethodPost, "/oauth/token", tok)
 	d.Router.Method(http.MethodPost, "/oauth/device/code", &DeviceCodeHandler{Token: tok, Devices: devices, LoginPage: d.LoginPage})
@@ -127,6 +134,7 @@ func Mount(d Deps) {
 		Token:               tok,
 		Sessions:            d.Sessions,
 		LoginPage:           d.LoginPage,
+		SessionTTL:          d.SessionTTL,
 	}
 	d.Router.Method(http.MethodGet, "/authorize", authorizeHandler)
 	if d.LoginPage {

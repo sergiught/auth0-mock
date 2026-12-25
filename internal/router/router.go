@@ -91,6 +91,10 @@ type Deps struct {
 	// config.Config.LoginPage.
 	LoginPage bool
 
+	// SessionTTL and RefreshTokenTTL end login sessions and refresh tokens on
+	// each namespace's clock; zero means never. See config.Config.SessionTTL.
+	SessionTTL, RefreshTokenTTL time.Duration
+
 	// MgmtEngine builds each namespace's in-memory Management API store;
 	// nil means MGMT_STORE is off.
 	MgmtEngine *mgmtstore.Engine
@@ -333,6 +337,8 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		ManagementScopes:             d.Spec.ManagementScopes(),
 		TokenEndpointStrict:          d.TokenEndpointStrict,
 		LoginPage:                    d.LoginPage,
+		SessionTTL:                   d.SessionTTL,
+		RefreshTokenTTL:              d.RefreshTokenTTL,
 		Log:                          d.Log,
 		Claims:                       d.Claims,
 		ClaimMappings:                d.ClaimMappings,

@@ -29,6 +29,8 @@ From release 0.236.0, `auth0-mock -h` prints a short version of this list. The o
 | `DEFAULT_AUDIENCE` | `https://localhost:8443/api/v2/` | Default `aud` if request doesn't supply one; blank or whitespace means no default audience, as on a tenant without one: user logins then get opaque access tokens that only `/userinfo` accepts, and `client_credentials` without an `audience` gets 403 `access_denied` |
 | `ACCESS_TOKEN_TTL` | `24h` | Minted access token lifetime |
 | `ID_TOKEN_TTL` | `24h` | Minted ID token lifetime |
+| `SESSION_TTL` | `0s` (never) | From release 0.237.0. How long a login session lasts, counted from the login. Using the session does not extend it. See [Test an expired login](/auth0-mock/guides/login-flows/#test-an-expired-login) |
+| `REFRESH_TOKEN_TTL` | `0s` (never) | From release 0.237.0. How long a refresh token works, counted from when it was issued. The tokens that a refresh returns end at the same time as the first one. See [Test an expired login](/auth0-mock/guides/login-flows/#test-an-expired-login) |
 | `TOKEN_LEEWAY` | `0s` | Clock-skew grace on JWT exp, nbf and iat checks. `0s` means a token expires exactly when its lifetime ends; set e.g. `60s` for CI runners with skewed clocks |
 
 Tokens expire exactly when their lifetime ends, so moving `/admin0/clock` past the TTL gives a 401 at once. Set `TOKEN_LEEWAY=60s` to allow for clock skew.

@@ -86,6 +86,8 @@ type bootOptions struct {
 	loginPage bool
 	// mgmtStore sets MGMT_STORE.
 	mgmtStore bool
+	// sessionTTL and refreshTokenTTL set SESSION_TTL and REFRESH_TOKEN_TTL.
+	sessionTTL, refreshTokenTTL time.Duration
 }
 
 // nonFollowingClient is used by all step requests so the tests can assert on
@@ -174,6 +176,17 @@ func (c *Context) RestartLoginPage() {
 	c.mustBoot(bootOptions{
 		issuerFor: func(addr string) string { return "http://" + addr + "/" },
 		loginPage: true,
+	})
+}
+
+// RestartLoginTTLs stops the scenario's server and boots a fresh one with
+// SESSION_TTL and REFRESH_TOKEN_TTL set.
+func (c *Context) RestartLoginTTLs(session, refreshToken time.Duration) {
+	c.shutdown()
+	c.mustBoot(bootOptions{
+		issuerFor:       func(addr string) string { return "http://" + addr + "/" },
+		sessionTTL:      session,
+		refreshTokenTTL: refreshToken,
 	})
 }
 
@@ -337,6 +350,8 @@ func (c *Context) boot(o bootOptions) error {
 		BearerRequireScopes:  true, // the production default
 		TokenEndpointStrict:  o.tokenStrict,
 		LoginPage:            o.loginPage,
+		SessionTTL:           o.sessionTTL,
+		RefreshTokenTTL:      o.refreshTokenTTL,
 		MgmtEngine:           mgmtEngine,
 		Mgmt:                 mgmtStore,
 		MaxRequestBodyBytes:  1 << 20, // 1 MiB, matches the production default

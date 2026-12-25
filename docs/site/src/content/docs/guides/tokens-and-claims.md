@@ -268,6 +268,8 @@ trip is internally consistent — you can freeze at any point in time and
 mint tokens that look exactly like Auth0 would have issued at that
 moment.
 
+Login sessions and refresh tokens do not expire unless you set a lifetime for them. See [Test an expired login](/auth0-mock/guides/login-flows/#test-an-expired-login).
+
 From Go tests, use `c.Clock.Freeze(ctx, t)` and `c.Clock.Advance(ctx, d)`
 instead of `curl`. `auth0mocktest.Bracket(t, c)` automatically resets
 the clock on cleanup along with every other admin store.

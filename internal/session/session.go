@@ -107,6 +107,9 @@ type Grant struct {
 	Gen uint64
 	// Stored marks a grant of a login that a stored Management API user passed.
 	Stored bool
+	// ExpiresAt is when the refresh token ends, or zero for never. The tokens
+	// refreshed from it keep it.
+	ExpiresAt time.Time
 }
 
 // NewStore returns an empty Store.

@@ -143,6 +143,8 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		BearerRequireAudience:        cfg.BearerRequireAudience,
 		TokenEndpointStrict:          cfg.TokenEndpointStrict,
 		LoginPage:                    cfg.LoginPage,
+		SessionTTL:                   cfg.SessionTTL,
+		RefreshTokenTTL:              cfg.RefreshTokenTTL,
 		MgmtEngine:                   mgmtEngine,
 		Mgmt:                         mgmtStore,
 		NamespaceMax:                 cfg.NamespaceMax,

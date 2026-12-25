@@ -29,6 +29,10 @@ type Specification struct {
 	DefaultAudience string         `env:"DEFAULT_AUDIENCE" envDefault:"https://localhost:8443/api/v2/"` // Blank: no default audience.
 	AccessTokenTTL  time.Duration  `env:"ACCESS_TOKEN_TTL" envDefault:"24h"`
 	IDTokenTTL      time.Duration  `env:"ID_TOKEN_TTL" envDefault:"24h"`
+	// SessionTTL and RefreshTokenTTL count from the login and from the first
+	// refresh token; using either does not extend it. Zero means never.
+	SessionTTL      time.Duration `env:"SESSION_TTL" envDefault:"0s"`
+	RefreshTokenTTL time.Duration `env:"REFRESH_TOKEN_TTL" envDefault:"0s"`
 	// AdminAllowRemote lets the mock listen on an address other machines can
 	// reach. Off by default because /admin0 is unauthenticated.
 	AdminAllowRemote bool `env:"ADMIN_ALLOW_REMOTE" envDefault:"false"`
@@ -225,6 +229,12 @@ func (s *Specification) Validate() error {
 	}
 	if s.IssuerURL != "" && !validIssuer(s.IssuerURL) {
 		return fmt.Errorf(`ISSUER_URL must be "auto" or a full http:// or https:// address without "?" or "#", such as http://localhost:8080/, got %q`, s.IssuerURL)
+	}
+	if s.SessionTTL < 0 {
+		return fmt.Errorf("SESSION_TTL must not be negative, got %s", s.SessionTTL)
+	}
+	if s.RefreshTokenTTL < 0 {
+		return fmt.Errorf("REFRESH_TOKEN_TTL must not be negative, got %s", s.RefreshTokenTTL)
 	}
 	if s.TokenLeeway < 0 {
 		return fmt.Errorf("TOKEN_LEEWAY must not be negative, got %s", s.TokenLeeway)
