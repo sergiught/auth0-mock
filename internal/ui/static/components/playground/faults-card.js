@@ -20,9 +20,9 @@ export function FaultsCard({ ns }) {
 
   const add = async (e) => {
     e.preventDefault();
-    const { rule, error: formError } = faultFromForm(form);
+    const { json, error: formError } = faultFromForm(form);
     if (formError) { setError(formError); return; }
-    if (await send('/admin0/faults', 'POST', rule)) setForm(BLANK);
+    if (await send('/admin0/faults', 'POST', json)) setForm(BLANK);
   };
   const removeOne = (r) => setAsk({
     title: 'Delete rule?', body: 'This removes the rule for ' + r.path + '.', label: 'Delete',

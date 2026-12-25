@@ -37,7 +37,7 @@ export function parsePermissionsInput(text) {
 // Turns the match rows into a { key: value } object. Fully blank rows are
 // skipped, but a half-filled row is an error so it is not silently dropped.
 export function matchFromPairs(pairs) {
-  const match = {};
+  const match = new Map();
   for (const p of pairs) {
     const k = p.k.trim();
     // The value is kept as typed, since a match may depend on exact spaces; it only counts as blank when it is all whitespace.
@@ -46,20 +46,20 @@ export function matchFromPairs(pairs) {
     if (!k && blank) continue;
     if (!k) return { match: {}, error: 'Match key required' };
     if (blank) return { match: {}, error: 'Match value required for ' + k };
-    if (Object.hasOwn(match, k)) return { match: {}, error: 'Duplicate match key ' + k };
-    match[k] = v;
+    if (match.has(k)) return { match: {}, error: 'Duplicate match key ' + k };
+    match.set(k, v);
   }
-  return { match, error: '' };
+  return { match: Object.fromEntries(match), error: '' };
 }
 
 function parseField(name, text) {
   try { return { value: JSON.parse(text), error: '' }; } catch (e) { return { error: name + ': invalid JSON: ' + e.message }; }
 }
 
-// faultFromForm turns the failing endpoints form into an /admin0/faults rule. It leaves out
-// blank fields. The mock checks the values, so only what cannot be sent is refused here.
+// faultFromForm turns the failing endpoints form into the JSON of an /admin0/faults rule. It
+// leaves out blank fields. The mock checks the values, so only what cannot be sent is refused here.
 export function faultFromForm(form) {
-  const fail = (error) => ({ rule: null, error });
+  const fail = (error) => ({ json: '', error });
   const path = form.path.trim();
   if (!path) return fail('Path is required');
   const rule = { path };
@@ -74,9 +74,8 @@ export function faultFromForm(form) {
     rule.headers = value;
   }
   if (form.body.trim()) {
-    const { value, error } = parseField('Body', form.body);
+    const { error } = parseField('Body', form.body);
     if (error) return fail(error);
-    rule.body = value;
   }
   if (form.delay.trim()) rule.delay = form.delay.trim();
   if (form.drop) rule.drop = true;
@@ -84,7 +83,10 @@ export function faultFromForm(form) {
   const { match, error } = matchFromPairs(form.pairs);
   if (error) return fail(error);
   if (Object.keys(match).length) rule.match = match;
-  return { rule, error: '' };
+  let json = JSON.stringify(rule);
+  // The body goes in as it was typed: JavaScript would round its large numbers.
+  if (form.body.trim()) json = json.slice(0, -1) + ',"body":' + form.body + '}';
+  return { json, error: '' };
 }
 
 // faultSummary says what a rule does. The mock counts `times` down, so it is what is left.

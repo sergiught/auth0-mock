@@ -51,6 +51,11 @@ test('matchFromPairs flags a duplicate key, including one that only differs by s
   assert.deepEqual(matchFromPairs([{ k: 'prompt', v: 'login' }, { k: ' prompt ', v: 'none' }]), { match: {}, error: 'Duplicate match key prompt' });
 });
 
+test('matchFromPairs keeps a parameter named __proto__', () => {
+  assert.equal(JSON.stringify(matchFromPairs([{ k: '__proto__', v: 'x' }]).match), '{"__proto__":"x"}');
+  assert.equal(matchFromPairs([{ k: '__proto__', v: 'x' }, { k: '__proto__', v: 'y' }]).error, 'Duplicate match key __proto__');
+});
+
 test('matchFromPairs keeps values exactly as typed', () => {
   assert.deepEqual(matchFromPairs([{ k: 'a', v: ' x y ' }]).match, { a: ' x y ' });
 });
@@ -58,26 +63,25 @@ test('matchFromPairs keeps values exactly as typed', () => {
 const blankFault = { path: '', method: '', status: '', headers: '', body: '', delay: '', drop: false, times: '', pairs: [{ k: '', v: '' }] };
 
 test('faultFromForm sends only the fields that were filled in', () => {
-  assert.deepEqual(faultFromForm({ ...blankFault, path: ' /oauth/token ', delay: ' 3s ' }), { rule: { path: '/oauth/token', delay: '3s' }, error: '' });
-  assert.deepEqual(faultFromForm({ ...blankFault, path: '/userinfo', drop: true }).rule, { path: '/userinfo', drop: true });
+  assert.deepEqual(faultFromForm({ ...blankFault, path: ' /oauth/token ', delay: ' 3s ' }), { json: '{"path":"/oauth/token","delay":"3s"}', error: '' });
+  assert.equal(faultFromForm({ ...blankFault, path: '/userinfo', drop: true }).json, '{"path":"/userinfo","drop":true}');
 });
 
 test('faultFromForm turns every field into its rule value', () => {
-  assert.deepEqual(faultFromForm({
+  const { json, error } = faultFromForm({
     path: '/oauth/token', method: 'post', status: '429', headers: '{"Retry-After":"1"}', body: '{"error":"too_many_requests"}',
     delay: '1s', drop: false, times: '2', pairs: [{ k: 'grant_type', v: 'refresh_token' }],
-  }), {
-    rule: {
-      path: '/oauth/token', method: 'post', status: 429, headers: { 'Retry-After': '1' }, body: { error: 'too_many_requests' },
-      delay: '1s', times: 2, match: { grant_type: 'refresh_token' },
-    },
-    error: '',
+  });
+  assert.equal(error, '');
+  assert.deepEqual(JSON.parse(json), {
+    path: '/oauth/token', method: 'post', status: 429, headers: { 'Retry-After': '1' }, body: { error: 'too_many_requests' },
+    delay: '1s', times: 2, match: { grant_type: 'refresh_token' },
   });
 });
 
-test('faultFromForm keeps a body that is null, false or zero', () => {
-  for (const [text, value] of [['null', null], ['false', false], ['0', 0]]) {
-    assert.deepEqual(faultFromForm({ ...blankFault, path: '/x', status: '500', body: text }).rule, { path: '/x', status: 500, body: value });
+test('faultFromForm sends the body as it was typed', () => {
+  for (const body of ['null', 'false', '0', '{"id":9007199254740993,"n":1.0}', '{\n  "a": 1\n}\n']) {
+    assert.equal(faultFromForm({ ...blankFault, path: '/x', status: '500', body }).json, '{"path":"/x","status":500,"body":' + body + '}');
   }
 });
 
