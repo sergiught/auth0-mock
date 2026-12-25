@@ -1,6 +1,6 @@
 ---
 title: Make a call fail, hang or drop
-description: Failure rules make an endpoint of auth0-mock answer with an error, wait, or close the connection, so you can test how your app copes.
+description: Failure rules make an endpoint of auth0-mock answer with an error, wait, or close the connection, so you can test how your app reacts.
 sidebar:
   order: 4
 ---
@@ -75,7 +75,9 @@ curl -s -o /dev/null -w '%{http_code} after %{time_total}s\n' http://localhost:8
 200 after 3.014684s
 ```
 
-The first command prints the rule, as above. A delay can be longer than `WRITE_TIMEOUT`. It does not end early when the mock shuts down: `SHUTDOWN_TIMEOUT` (default `5s`) bounds the wait.
+The first command prints the rule, as above. A delay can be longer than `WRITE_TIMEOUT`. It does not end early when the mock shuts down: `SHUTDOWN_TIMEOUT` (default `5s`) limits the wait.
+
+If your app gives up first, the endpoint never runs, the call still counts for `times`, and the traffic log shows `fault` with status 0.
 
 ## A dropped connection
 
@@ -105,7 +107,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/.well-known/jwks.
 
 ## One Management API operation
 
-A route template covers every ID. The rule answers before the mock checks the token, so this call needs none. It needs no stub either.
+A route template covers every ID. The rule answers before the mock checks the token, so this call needs none.
 
 ```bash
 curl -s -X POST http://localhost:8080/admin0/faults \
@@ -137,13 +139,13 @@ curl -s -X DELETE http://localhost:8080/admin0/faults
 | Field | Meaning |
 |---|---|
 | `path` | Required. A concrete path (`/oauth/token`, `/api/v2/users/auth0\|123`) or a route template as the mock serves it (`/api/v2/users/{id}`) |
-| `method` | One HTTP method. Left out, the rule covers every method |
+| `method` | One HTTP method. If you leave it out, the rule covers every method |
 | `match` | Query or body fields the call must carry, each with exactly this value. Body fields are read from a form, or from the top level of a JSON object |
 | `status` | From 200 to 599. Answered in place of the real response |
 | `headers`, `body` | Only with `status`. `body` is any JSON value. Without it the answer has an empty body |
 | `delay` | A Go duration above zero, such as `"3s"`. Without `status` or `drop` the normal answer follows |
 | `drop` | `true` closes the connection without an answer. Not together with `status`, `headers` or `body` |
-| `times` | How many calls the rule applies to. Left out or 0, it stays until you delete it or reset the mock |
+| `times` | How many calls the rule applies to. If you leave it out or set it to 0, the rule stays until you delete it or reset the mock |
 
 Set at least one of `status`, `delay` and `drop`. The mock sets `id`, and refuses a request that holds it or any unknown field.
 
@@ -238,7 +240,7 @@ The `token` helper stands in for your app. Point your app at the mock and let it
 
 ## See what a rule did
 
-A call that a rule answered or dropped has the outcome `fault` in the traffic log. Status 0 means no answer was sent. The [web UI](/auth0-mock/guides/web-ui/) shows such a call as "dropped". These are the three failed calls from the examples above:
+A call that a rule answered or dropped has the outcome `fault` in the traffic log. Status 0 means no answer was sent. The [web UI](/auth0-mock/guides/web-ui/) shows such a call as "dropped". Calls to `/healthz` and `/readyz` are never in the log. These are the three failed calls from the examples above:
 
 ```bash
 curl -s http://localhost:8080/admin0/traffic \
