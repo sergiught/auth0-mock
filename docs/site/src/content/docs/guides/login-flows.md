@@ -36,7 +36,7 @@ Both `S256` and `plain` are supported. `plain` is the default when `code_challen
 
 ## Test login errors
 
-Make `/authorize` send the user back to your app with an OAuth error, so you can test cancelled logins and failed silent auth.
+Make `/authorize` send the user back to your app with an OAuth error, so you can test cancelled logins and failed silent auth. To make `/oauth/token` or another endpoint fail, see [Make a call fail, hang or drop](/auth0-mock/guides/failures/).
 
 ```bash
 curl -s -X POST http://localhost:8080/admin0/authorize-errors \

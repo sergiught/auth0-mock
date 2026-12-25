@@ -52,6 +52,7 @@ What's covered:
 | `Permissions` | `All`, `Get(audience)` | `Set(audience, perms)` | `Clear`, `Delete(audience)` | — |
 | `MFA` | `Get`, `GetUser`, `ListUsers` | `Set`, `SetUser` | `DeleteUser` (global: use `Set(ctx, false)`) | — |
 | `AuthorizeErrors` | `List` | `Add` | `Clear`, `Delete(id)` | — |
+| `Faults` | `List` | `Add` ([failure rules](/auth0-mock/guides/failures/), from release 0.237.0) | `Clear`, `Delete(id)` | — |
 | `Clock` | `Get` | `Freeze(ctx, t)`, `Offset(ctx, d)`, `Advance(ctx, d)` | `Reset` | — |
 | `SigningKey` | — | `Rotate(ctx)`, `RotateAndRevoke(ctx)`, from release 0.237.0 (see [Test a signing key rotation](/auth0-mock/guides/tokens-and-claims/#test-a-signing-key-rotation)) | top-level `Reset` restores the first key | — |
 | `Events` | `Subscribers` (live + lifetime counts; `auth0mocktest.WaitForActiveSubscribers(t, c, want, timeout)` polls until it settles) | `Push(ctx, payload)` | `ExpireEvents` / `ExpireEventsBefore(ctx, cursor)` age out replay cursors so a resume gets `410 event_aged_out`; top-level `Reset` drains subscribers + replay buffer | — |
