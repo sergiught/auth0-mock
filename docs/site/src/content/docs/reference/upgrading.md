@@ -36,8 +36,8 @@ Read this when something behaves differently after you pull a newer image. Only 
 ### Escaped characters in a stub's path are unescaped
 
 - **Who:** a stub's `path` has a `%` followed by two hex digits, in a seed file or in `POST /admin0/expectations`. An example is `/api/v2/users/auth0%7C1`.
-- **What you see:** the stub answers for the user `auth0|1`. Before, it was read as an ID that contains the text `%7C`, so it did not answer for that user. If your seed file has both spellings of one path, the mock does not start. The error says that the two expectations `have the same method, path and request matcher`.
-- **What to do:** if the mock does not start, remove one of the two expectations that the error names. Keep stubs that differ in their method or request matcher. If an ID really contains a `%`, write it as `%25`. ([#213](https://github.com/sergiught/auth0-mock/pull/213))
+- **What you see:** the stub answers for the user `auth0|1`. Before, it was read as an ID that contains the text `%7C`, so it did not answer for that user. Two stubs that have the same method and request matcher, and differ only in how the path is spelled, are now duplicates. In a seed file, they stop the mock from starting. The error says that the two expectations `have the same method, path and request matcher`. With `POST /admin0/expectations`, the second one replaces the first without an error.
+- **What to do:** keep only one stub of each such pair. Stubs that differ in their method or request matcher are not duplicates, so keep those. If an ID really contains a `%`, write it as `%25`. ([#213](https://github.com/sergiught/auth0-mock/pull/213))
 
 ### Permissions for an escaped audience reach the token
 
