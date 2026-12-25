@@ -6,7 +6,11 @@ import (
 	"strings"
 )
 
+// standardScopes are the scopes about the user, in the order Auth0 lists them.
+const standardScopes = "openid profile email address phone"
+
 // profileClaimScopes is the scope that gives each profile claim in strict mode.
+// Its keys are all the profile claims.
 var profileClaimScopes = map[string]string{
 	"email":                 "email",
 	"email_verified":        "email",
@@ -39,7 +43,22 @@ func scopedClaims(claims map[string]any, scope string) map[string]any {
 // scope, or openid alone, gets every standard scope, as at Auth0.
 func (h *TokenHandler) passwordScope(scope string) string {
 	if fields := strings.Fields(scope); h.Strict && (len(fields) == 0 || slices.Equal(fields, []string{"openid"})) {
-		return "openid profile email address phone"
+		return standardScopes
 	}
 	return scope
+}
+
+// refreshScope is the requested scope of a refresh, or the login's when none is
+// requested. In strict mode it leaves out the standard scopes the login was not
+// granted. API scopes stay, as the refresh may name another audience.
+func (h *TokenHandler) refreshScope(requested, granted string) string {
+	if requested == "" {
+		return granted
+	}
+	if !h.Strict {
+		return requested
+	}
+	return strings.Join(slices.DeleteFunc(strings.Fields(requested), func(s string) bool {
+		return hasScope(standardScopes, s) && !hasScope(granted, s)
+	}), " ")
 }

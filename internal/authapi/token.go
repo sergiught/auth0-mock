@@ -820,10 +820,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	} else if grant.Audience != "" {
 		aud = grant.Audience
 	}
-	scope := req.Scope
-	if scope == "" {
-		scope = grant.Scope
-	}
+	scope := h.refreshScope(req.Scope, grant.Scope)
 	clientID := req.ClientID
 	if clientID == "" {
 		clientID = grant.ClientID

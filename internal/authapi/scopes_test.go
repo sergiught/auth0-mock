@@ -167,6 +167,29 @@ func TestStrictScopes_Phone(t *testing.T) {
 	}
 }
 
+func TestStrictScopes_OtherGrants(t *testing.T) {
+	for name, login := range map[string]func(*testing.T, claimsFixture) tokenResponse{
+		"device_code": func(t *testing.T, f claimsFixture) tokenResponse {
+			dc, _ := startDevice(t, f.r, url.Values{"client_id": {"app"}, "scope": {"openid email"}})
+			return decodeToken(t, pollDevice(f.r, dc, "app"))
+		},
+		"passwordless": func(t *testing.T, f claimsFixture) tokenResponse {
+			return decodeToken(t, postTokenForm(f.r, passwordlessForm(url.Values{"scope": {"openid email"}})))
+		},
+		"token-exchange": func(t *testing.T, f claimsFixture) tokenResponse {
+			return decodeToken(t, postTokenForm(f.r, exchangeForm("user-123", url.Values{"scope": {"openid email"}})))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newScopeFixture(t, true)
+			resp := login(t, f)
+			want := []string{"email", "email_verified"}
+			assertKeys(t, jwtClaims(t, resp.IDToken), want)
+			assertKeys(t, getUserinfo(t, f.r, resp.AccessToken), want)
+		})
+	}
+}
+
 func TestStrictScopes_RefreshNarrower(t *testing.T) {
 	const full = "openid profile email offline_access"
 	refresh := func(t *testing.T, f claimsFixture, rt, scope string) tokenResponse {
@@ -190,6 +213,34 @@ func TestStrictScopes_RefreshNarrower(t *testing.T) {
 		assert.Equal(t, full, next.Scope)
 		assert.Equal(t, "alice@example.com", jwtClaims(t, next.IDToken)["email"])
 	})
+}
+
+func TestStrictScopes_RefreshWider(t *testing.T) {
+	for _, tc := range []struct{ name, login, refresh, want string }{
+		{"profile and email", "openid offline_access", "openid profile email", "openid"},
+		{"openid", "offline_access read:x", "openid email read:x", "read:x"},
+		{"only extra scopes", "offline_access", "openid profile email address phone", ""},
+		{"an API scope", "openid offline_access", "openid read:x", "openid read:x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newScopeFixture(t, true)
+			first := passwordLogin(t, f.r, url.Values{"scope": {tc.login}})
+			got := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{"scope": {tc.refresh}}))
+			assert.Equal(t, tc.want, got.Scope)
+			access, _ := jwtClaims(t, got.AccessToken)["scope"].(string)
+			assert.Equal(t, tc.want, access)
+			info := getUserinfo(t, f.r, got.AccessToken)
+			assertKeys(t, info, nil)
+			if strings.Contains(tc.login, "openid") {
+				assertKeys(t, jwtClaims(t, got.IDToken), nil)
+			} else {
+				assert.Empty(t, got.IDToken)
+				assert.Empty(t, info)
+			}
+			next := decodeToken(t, refreshWith(f.r, got.RefreshToken, nil))
+			assert.Equal(t, tc.login, next.Scope)
+		})
+	}
 }
 
 func TestStrictScopes_SetClaimsStay(t *testing.T) {
@@ -230,6 +281,17 @@ func TestStrictScopes_AuthorizeIDToken(t *testing.T) {
 	assert.NotEmpty(t, id["sub"])
 	assert.Equal(t, "n", id["nonce"])
 	assert.NotContains(t, id, "email")
+
+	frag = fragmentOf(t, f.r, implicitBase+"nonce=n&response_type=id_token&scope=email")
+	assertKeys(t, jwtClaims(t, frag.Get("id_token")), []string{"email", "email_verified"})
+}
+
+func TestStrictScopes_ReplacedScopeClaim(t *testing.T) {
+	f := newScopeFixture(t, true)
+	f.store.Set(map[string]any{"scope": "openid email"})
+	resp := passwordLogin(t, f.r, url.Values{"scope": {"openid profile"}})
+	assertKeys(t, jwtClaims(t, resp.IDToken), []string{"name", "nickname", "picture"})
+	assertKeys(t, getUserinfo(t, f.r, resp.AccessToken), []string{"email", "email_verified"})
 }
 
 func TestStrictScopes_UpdatedAt(t *testing.T) {
