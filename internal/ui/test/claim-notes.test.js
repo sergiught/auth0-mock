@@ -42,3 +42,22 @@ test('two sent parameters mapping to one claim report the last in sorted order',
   assert.equal(claimNote('custom', 'v', { mappings: m, params: { a: '1' } }), 'from claim mappings (a)');
   assert.equal(claimNote('custom', 'v', { mappings: m }), 'from claim mappings (z)');
 });
+
+test('claims set for every ID token', () => {
+  assert.equal(claimNote('nonce', 'wrong', { idTokenClaims: { nonce: 'wrong' } }), 'from the ID token claims');
+});
+
+test('claims set for one user are only a possible source, and only when the value matches', () => {
+  const ctx = { globalClaims: { tier: 'free' }, userClaims: [{ other: 1 }, { tier: 'gold', roles: ['a', 'b'] }] };
+  assert.equal(claimNote('tier', 'gold', ctx), 'may come from the claims set for one user');
+  assert.equal(claimNote('tier', 'free', ctx), 'from global claims');
+  assert.equal(claimNote('roles', ['a', 'b'], ctx), 'may come from the claims set for one user');
+  assert.equal(claimNote('roles', ['a'], ctx), '');
+  assert.equal(claimNote('tier', 'gold', { ...ctx, idTokenClaims: { tier: 'x' }, globalClaims: {} }), 'may come from the claims set for one user');
+  assert.equal(claimNote('permissions', ['p'], { userClaims: [{ permissions: ['p'] }], overlayAudiences: ['a'], aud: 'a' }), 'may come from the claims set for one user');
+});
+
+test('a sent mapping beats the claims set for one user', () => {
+  const ctx = { userClaims: [{ res: 'v' }], mappings: { resource: 'res' }, params: { resource: 'v' } };
+  assert.equal(claimNote('res', 'v', ctx), 'from claim mappings (resource)');
+});

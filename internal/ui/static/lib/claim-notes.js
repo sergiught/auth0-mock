@@ -25,12 +25,17 @@ function lastParam(mappings, name, sent) {
   return Object.keys(mappings || {}).filter((p) => mappings[p] === name && sent(p)).sort().pop();
 }
 
-export function claimNote(name, _value, { globalClaims = {}, overlayAudiences = [], mappings = {}, aud, params } = {}) {
+const holds = (claims, name, value) => Object.hasOwn(claims, name) && JSON.stringify(claims[name]) === JSON.stringify(value);
+
+export function claimNote(name, value, { globalClaims = {}, idTokenClaims = {}, userClaims = [], overlayAudiences = [], mappings = {}, aud, params } = {}) {
   // Mappings are applied last by the token handler, so they win, but only for
   // request parameters that were actually sent.
   const sent = params ? lastParam(mappings, name, (p) => Object.hasOwn(params, p)) : undefined;
   if (sent !== undefined) return `from claim mappings (${sent})`;
+  // The page does not know which user's claims the mock picked, so this is only a possible source.
+  if (userClaims.some((c) => holds(c, name, value))) return 'may come from the claims set for one user';
   if (Object.hasOwn(globalClaims || {}, name)) return 'from global claims';
+  if (Object.hasOwn(idTokenClaims, name)) return 'from the ID token claims';
   if (name === 'permissions') {
     const auds = Array.isArray(aud) ? aud : [aud];
     if (auds.some((a) => overlayAudiences.includes(a))) return 'from the permissions overlay (or the stored user\'s roles when MGMT_STORE is on)';

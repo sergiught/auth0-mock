@@ -29,8 +29,11 @@ export function usePlaygroundData(ns) {
       getJson('/admin0/permissions', ns),
       getJson('/admin0/claims', ns),
       getJson('/admin0/claims/mappings', ns),
-    ]).then(([exp, perms, globalClaims, mappings]) => {
+      getJson('/admin0/claims/id-token', ns),
+      getJson('/admin0/claims/users', ns),
+    ]).then(([exp, perms, globalClaims, mappings, idTokenClaims, users]) => {
       if (gone) return;
+      const userClaims = (kind) => (Array.isArray(users) ? users.map((u) => u[kind]).filter(isObj) : []);
       const mgmt = exp?.management || {};
       const clients = Array.isArray(mgmt.clients) ? mgmt.clients : [];
       const servers = Array.isArray(mgmt['resource-servers']) ? mgmt['resource-servers'] : [];
@@ -47,6 +50,14 @@ export function usePlaygroundData(ns) {
           globalClaims: isObj(globalClaims) ? globalClaims : {},
           mappings: isObj(mappings) ? mappings : {},
           overlayAudiences: permKeys,
+          userClaims: userClaims('access_token'),
+          // What differs for an ID token.
+          idToken: {
+            globalClaims: {},
+            mappings: {},
+            idTokenClaims: isObj(idTokenClaims) ? idTokenClaims : {},
+            userClaims: userClaims('id_token'),
+          },
         },
       });
     });
