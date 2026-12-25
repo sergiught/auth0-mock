@@ -3,6 +3,8 @@ package router_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,4 +60,18 @@ func TestSigningKey_RotateRevokeReset(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "", "").Code)
 	assert.Equal(t, atStart, jwksBody(t, h, ""))
 	assert.Equal(t, http.StatusOK, status("/userinfo"))
+}
+
+func TestSigningKey_ResetWithSeedFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "seed.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("claims:\n  role: admin\n"), 0o600))
+	h := newNamespaceRouter(t, 0, path)
+	atStart := jwksBody(t, h, "")
+
+	rotate(t, h, "", "")
+	require.NotEqual(t, atStart, jwksBody(t, h, ""))
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "", "").Code)
+	assert.Equal(t, atStart, jwksBody(t, h, ""))
 }
