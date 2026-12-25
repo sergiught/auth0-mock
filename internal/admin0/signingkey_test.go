@@ -1,10 +1,13 @@
 package admin0
 
 import (
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -75,4 +78,22 @@ func TestRotateSigningKey_Rejects(t *testing.T) {
 			assert.Equal(t, boot, d.Keys.KeyID())
 		})
 	}
+}
+
+// Not parallel: it replaces the global random source.
+func TestRotateSigningKey_KeyGenerationFails(t *testing.T) {
+	d := signingKeyDeps(t)
+	boot := d.Keys.KeyID()
+	router := newRouter(d)
+	t.Setenv("GODEBUG", "cryptocustomrand=1") // Without it, Go 1.26 and newer ignore rand.Reader here.
+	source := rand.Reader
+	t.Cleanup(func() { rand.Reader = source })
+	rand.Reader = iotest.ErrReader(errors.New("no random data"))
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("POST", "/admin0/signing-key/rotate", nil))
+
+	require.Equal(t, 500, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "internal_error")
+	assert.Equal(t, boot, d.Keys.KeyID(), "the earlier key must keep signing")
 }

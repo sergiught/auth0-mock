@@ -66,3 +66,13 @@ func TestSigningKey_NamespaceAndReset(t *testing.T) {
 	require.NoError(t, ns.Reset(t.Context()))
 	assert.Equal(t, first, publishedKids(t, ns.BaseURL()))
 }
+
+func TestSigningKey_RotateError(t *testing.T) {
+	t.Parallel()
+	rec, c := newStub(t)
+	rec.respond = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
+
+	kid, err := c.SigningKey.Rotate(t.Context())
+	require.Error(t, err)
+	assert.Empty(t, kid)
+}
