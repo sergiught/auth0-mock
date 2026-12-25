@@ -77,9 +77,8 @@ type TrafficEntry struct {
 // It returns an error when the server has the log turned off, so that "no
 // calls" is never true only because nothing was recorded.
 //
-// A request is logged when the mock has finished its response. An app that
-// has read the whole response body will find it; one that only decodes the
-// start of a large body may list too early.
+// A request is in the log by the time its caller has the whole response, unless
+// the response body is over 16 KiB.
 func (t *TrafficClient) List(ctx context.Context, f TrafficFilter) ([]TrafficEntry, error) {
 	// Always sent: empty selects the calls outside any namespace, while leaving
 	// it out would select all namespaces.

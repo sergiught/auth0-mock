@@ -105,6 +105,11 @@ func (t *teeBody) Read(p []byte) (int, error) {
 
 // recorder captures status, headers and the start of the response body, and
 // calls commit at the first header write, write or flush.
+//
+// Unless the response is streaming, it also holds written bytes back while the
+// total is at most MaxBody, so that the entry can be added before the client has
+// the whole answer. A larger answer goes straight through and is logged after
+// the handler returns.
 type recorder struct {
 	http.ResponseWriter
 	once      sync.Once
@@ -114,6 +119,7 @@ type recorder struct {
 	body      []byte
 	total     int64
 	streaming bool
+	sent      int // How much of body has been written through.
 }
 
 func (rec *recorder) start(status int) {
@@ -133,22 +139,59 @@ func (rec *recorder) WriteHeader(status int) {
 func (rec *recorder) Write(b []byte) (int, error) {
 	rec.start(http.StatusOK)
 
+	if rec.streaming || !bodyAllowed(rec.status) {
+		return rec.ResponseWriter.Write(b)
+	}
+
+	// Body holds every byte of an answer this small, so it is the buffer too.
+	if rec.total+int64(len(b)) <= MaxBody {
+		rec.body = append(rec.body, b...)
+		rec.total += int64(len(b))
+
+		return len(b), nil
+	}
+
+	if err := rec.send(); err != nil {
+		return 0, err
+	}
+
 	n, err := rec.ResponseWriter.Write(b)
-	if !rec.streaming && n > 0 {
+	if n > 0 {
 		rec.total += int64(n)
 
 		if room := MaxBody - len(rec.body); room > 0 {
 			rec.body = append(rec.body, b[:min(n, room)]...)
 		}
+
+		// Nothing is held from here on.
+		rec.sent = len(rec.body)
 	}
 
 	return n, err
 }
 
-// Flush forwards to the wrapped writer so streaming responses are not
-// buffered.
+// send writes the held bytes through.
+func (rec *recorder) send() error {
+	if rec.sent == len(rec.body) {
+		return nil
+	}
+
+	n, err := rec.ResponseWriter.Write(rec.body[rec.sent:])
+	rec.sent += n
+
+	return err
+}
+
+// bodyAllowed reports whether net/http takes a body with this status.
+func bodyAllowed(status int) bool {
+	return status >= http.StatusOK && status != http.StatusNoContent && status != http.StatusNotModified
+}
+
+// Flush sends the held bytes and forwards to the wrapped writer, so streaming
+// responses are not buffered.
 func (rec *recorder) Flush() {
 	rec.start(http.StatusOK)
+	_ = rec.send() // A broken connection shows up at the next write.
 	_ = http.NewResponseController(rec.ResponseWriter).Flush()
 }
 
@@ -192,8 +235,9 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 
 			var rec *recorder
 
-			// Entries are ordered by completion time, not arrival: a response
-			// the client finishes reading may be added after a later request.
+			// Entries are ordered by completion time, not arrival. A response
+			// over MaxBody, or one the handler flushed, may be read by the
+			// client before it is added.
 			add := func() {
 				l.Add(l.build(r, tee, rec, sl, ns, path, rawPath, received))
 			}
@@ -209,6 +253,7 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 			if !rec.streaming {
 				rec.start(http.StatusOK)
 				add()
+				_ = rec.send() // The client is gone if this fails.
 			}
 		})
 	}

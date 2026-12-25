@@ -2,7 +2,6 @@ package auth0mock_test
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -59,8 +58,6 @@ func newTrafficServer(t *testing.T, size int) (*httptest.Server, *auth0mock.Clie
 }
 
 // postToken calls /oauth/token and returns the refresh token, if one came back.
-// It reads the body to its end, which mintToken does not: the server logs a
-// large response after its last byte of JSON but before the end of the body.
 func postToken(t *testing.T, base string, form url.Values) string {
 	t.Helper()
 	resp, err := http.PostForm(base+"/oauth/token", form)
@@ -70,9 +67,7 @@ func postToken(t *testing.T, base string, form url.Values) string {
 	var out struct {
 		RefreshToken string `json:"refresh_token"`
 	}
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(body, &out))
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
 	return out.RefreshToken
 }
 

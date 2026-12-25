@@ -626,3 +626,112 @@ func TestMiddleware_PaddedBasicAuthRecordsClientID(t *testing.T) {
 
 	assert.Equal(t, "my-client", l.List(traffic.Filter{}, 0, 0)[0].ClientID)
 }
+
+// A client may decode a JSON answer without reading to the end of the body, so
+// the entry has to be there before the last bytes are sent.
+func TestMiddleware_LoggedBeforeTheAnswerIsSent(t *testing.T) {
+	l := traffic.New(100)
+	body := `{"data":"` + strings.Repeat("a", 10<<10) + `"}`
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	})))
+	defer srv.Close()
+
+	for i := range 50 {
+		resp, err := http.Get(srv.URL + "/x")
+		require.NoError(t, err)
+
+		var out map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+		got := len(l.List(traffic.Filter{}, 0, 0))
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, i+1, got)
+	}
+}
+
+func TestMiddleware_LargeAnswerInPartsArrivesComplete(t *testing.T) {
+	l := traffic.New(10)
+	var want strings.Builder
+	parts := make([]string, 5)
+	for i := range parts {
+		parts[i] = strings.Repeat(string(rune('a'+i)), traffic.MaxBody/2)
+		want.WriteString(parts[i])
+	}
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		for _, p := range parts {
+			n, err := io.WriteString(w, p)
+			assert.NoError(t, err)
+			assert.Equal(t, len(p), n)
+		}
+	})))
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	got, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, want.String(), string(got))
+
+	// Close waits for the handler, which logs a large answer after it returns.
+	srv.Close()
+	es := l.List(traffic.Filter{}, 0, 0)
+	require.Len(t, es, 1)
+	assert.True(t, es[0].ResponseBodyTruncated)
+}
+
+func TestMiddleware_FlushSendsHeldBytes(t *testing.T) {
+	l := traffic.New(10)
+	release := make(chan struct{})
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "first ")
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = io.WriteString(w, "second")
+	})))
+	defer srv.Close()
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/x", http.NoBody)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	first := make([]byte, len("first "))
+	_, err = io.ReadFull(resp.Body, first)
+	require.NoError(t, err)
+	assert.Equal(t, "first ", string(first))
+
+	close(release)
+	rest, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "second", string(rest))
+}
+
+func TestMiddleware_BodylessStatusRefusesBytes(t *testing.T) {
+	l := traffic.New(10)
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+		_, err := io.WriteString(w, "x")
+		assert.ErrorIs(t, err, http.ErrBodyNotAllowed)
+	})))
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	srv.Close()
+	es := l.List(traffic.Filter{}, 0, 0)
+	require.Len(t, es, 1)
+	assert.Empty(t, es[0].ResponseBody)
+}
