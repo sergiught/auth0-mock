@@ -9,6 +9,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 ## From release 0.237.0
 
+### Text after the JSON in the other admin calls is rejected
+
+- **Who:** you set claims, claim mappings, permissions, MFA or the clock through `/admin0`, and the body does not end where its JSON ends. An example is a misplaced brace, as in `{"plan": "pro"}, "role": "admin"}`. Or you send `PUT /admin0/mfa-required` with a field other than `required`.
+- **What you see:** a `400` with a message such as `decode body: unexpected data after the JSON value`. Before, the mock ignored the rest of the body, or the unknown field.
+- **What to do:** fix the body so that it is one JSON value, with only the known fields. ([#217](https://github.com/sergiught/auth0-mock/pull/217))
+
 ### Unknown query parameters on the traffic list are rejected
 
 - **Who:** you call `GET /admin0/traffic` with a query parameter the mock does not know, or give one more than once. An example is `?granttype=refresh_token`.

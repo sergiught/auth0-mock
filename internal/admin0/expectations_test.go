@@ -203,7 +203,7 @@ func TestPostExpectation_RejectsTextAfterTheObject(t *testing.T) {
 		`{"method":"GET","path":"/api/v2/widgets/abc","response":{"status":200,"body":{"id":"x"}}},"override":true}`)
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Equal(t, "invalid_body", gjson.Get(rec.Body.String(), "errorCode").String())
-	assert.Equal(t, "decode body: unexpected data after the JSON object", gjson.Get(rec.Body.String(), "message").String())
+	assert.Equal(t, "decode body: unexpected data after the JSON value", gjson.Get(rec.Body.String(), "message").String())
 	assert.Empty(t, store.List(), "a rejected stub must not be stored")
 }
 
