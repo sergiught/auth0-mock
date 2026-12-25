@@ -54,6 +54,10 @@ type Client struct {
 	// — rules that make /authorize redirect back with an OAuth error.
 	AuthorizeErrors *AuthorizeErrorsClient
 
+	// Faults is the typed entry point for /admin0/faults, the rules that
+	// make an endpoint fail, hang or drop the connection.
+	Faults *FaultsClient
+
 	// Clock is the typed entry point for /admin0/clock — runtime
 	// control over the mock's perception of time (freeze, offset,
 	// advance) that drives JWT iat/exp on mint and the bearer
@@ -278,6 +282,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.Permissions = &PermissionsClient{c: c}
 	c.MFA = &MFAClient{c: c}
 	c.AuthorizeErrors = &AuthorizeErrorsClient{c: c}
+	c.Faults = &FaultsClient{c: c}
 	c.Clock = &ClockClient{c: c}
 	c.SigningKey = &SigningKeyClient{c: c}
 	c.Events = &EventsClient{c: c}
