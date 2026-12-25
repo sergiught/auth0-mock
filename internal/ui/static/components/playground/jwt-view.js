@@ -10,12 +10,20 @@ import { JsonView } from '/ui/components/json-view.js';
 
 function Signature({ token, ns }) {
   const [res, setRes] = useState(null);
+  const [n, setN] = useState(0);
+  useEffect(() => { setRes(null); }, [token, ns]);
   useEffect(() => {
     let gone = false;
-    setRes(null);
     checkSignature(token, ns).then((r) => { if (!gone) setRes(r); });
     return () => { gone = true; };
-  }, [token, ns]);
+  }, [token, ns, n]);
+  // A rotation or a reset made elsewhere can remove the key, so check again when the tab regains focus.
+  // There is no timer: every check adds a call to the traffic log.
+  useEffect(() => {
+    const bump = () => setN((v) => v + 1);
+    window.addEventListener('focus', bump);
+    return () => window.removeEventListener('focus', bump);
+  }, []);
   if (!res) return html`<span class="sig-badge muted">Checking signature…</span>`;
   if (res.reason === NOT_CHECKED) return html`<span class="sig-badge muted">Signature not checked (needs https or localhost)</span>`;
   if (res.reason === KEYS_UNAVAILABLE) return html`<span class="sig-badge muted">Signature not checked (couldn't load the mock's keys)</span>`;
