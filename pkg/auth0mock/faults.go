@@ -38,11 +38,15 @@ type FaultRule struct {
 	// with Status, Headers or Body.
 	//
 	// Go's http.Client can hide a drop. On an HTTP/1.1 connection that has
-	// served an earlier request, it sends a GET or another idempotent request
-	// again by itself. With Times set to 1 the second attempt gets the normal
-	// answer and the caller sees no error. A POST, the first request on a
-	// connection and an HTTP/2 request get the error. To see the error on a
-	// GET, set Times higher or leave it at 0.
+	// served an earlier request, it sends some requests again by itself: GET,
+	// HEAD, OPTIONS, TRACE and any request with an Idempotency-Key or
+	// X-Idempotency-Key header. With Times set to 1 the second attempt gets
+	// the normal answer and the caller sees no error. Other requests, such as
+	// a POST or a DELETE without those headers, get the error, as do the first
+	// request on a connection and an HTTP/2 request. To see the error on a
+	// request that is sent again, leave Times at 0 and delete the rule
+	// afterwards: a higher Times can be used up by retries, one for each idle
+	// connection.
 	Drop bool
 	// Times is how many calls the rule applies to. In a rule read back from
 	// the mock it is how many are left. 0 means until the rule is deleted or

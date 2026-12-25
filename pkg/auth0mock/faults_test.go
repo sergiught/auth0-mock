@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,22 @@ func TestFaults_Drop_GetCanBeSentAgain(t *testing.T) {
 	status, err = get()
 	require.NoError(t, err, "a used connection is retried")
 	assert.Equal(t, http.StatusOK, status)
+
+	// The connection is used again, but a DELETE is not sent a second time.
+	_, err = c.Faults.Add(t.Context(), auth0mock.FaultRule{Path: "/api/v2/users/{id}", Drop: true, Times: 1})
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL+"/api/v2/users/u1", http.NoBody)
+	require.NoError(t, err)
+	var reused bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused },
+	}))
+	resp, err := hc.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	require.ErrorIs(t, err, io.EOF, "a DELETE is not retried")
+	assert.True(t, reused, "the DELETE must go out on a used connection")
 }
 
 func TestFaultRule_JSON(t *testing.T) {
