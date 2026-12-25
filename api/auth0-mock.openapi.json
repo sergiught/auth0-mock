@@ -66241,7 +66241,7 @@
             "type": "string"
           },
           "nearMisses": {
-            "description": "Up to 3 closest stubs that did not match (`no_match` only).",
+            "description": "For `no_match`, up to 3 closest stubs that did not match. For\n`stored`, the stub that matched but was skipped because it lacks\n`override`.\n",
             "items": {
               "$ref": "#/components/schemas/JournalNearMiss"
             },

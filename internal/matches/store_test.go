@@ -332,3 +332,20 @@ func TestFindOverrideOnlyOverrides(t *testing.T) {
 		assert.Equal(t, 503, f.Response.Status)
 	}
 }
+
+func TestPeekFindsWithoutCountingAHit(t *testing.T) {
+	t.Parallel()
+	const path, tmpl = "/api/v2/users/123", "/api/v2/users/{id}"
+
+	s := NewStore()
+	assert.Nil(t, s.Peek("GET", path, tmpl, MatchableRequest{}))
+
+	s.Put(Expectation{Method: "GET", Path: tmpl, Kind: KindTemplate, Response: resp(200, `{}`)})
+	exact := s.Put(Expectation{Method: "GET", Path: path, Kind: KindExact, Response: resp(200, `{}`)})
+
+	m := s.Peek("GET", path, tmpl, MatchableRequest{})
+	if assert.NotNil(t, m) {
+		assert.Equal(t, exact.ID, m.ID, "same precedence as Find")
+	}
+	assert.Zero(t, s.GetByID(exact.ID).Hits)
+}

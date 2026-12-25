@@ -68,18 +68,19 @@ func MarkMatched(ctx context.Context, expectationID string) {
 }
 
 // MarkStored records that the in-memory Management API store served the
-// call. It is a no-op when ctx has no journal slot.
-func MarkStored(ctx context.Context) {
+// call, with any matching stub it answered ahead of. It is a no-op when ctx
+// has no journal slot.
+func MarkStored(ctx context.Context, skipped ...matches.NearMiss) {
 	if f, ok := ctx.Value(storedKey{}).(*atomic.Bool); ok {
 		f.Store(true)
 	}
 	if s, ok := ctx.Value(slotKey{}).(*slot); ok {
 		s.mu.Lock()
-		s.outcome, s.stored = OutcomeStored, true
+		s.outcome, s.nearMisses, s.stored = OutcomeStored, skipped, true
 		s.mu.Unlock()
 	}
 
-	traffic.MarkOutcome(ctx, string(OutcomeStored), "", nil)
+	traffic.MarkOutcome(ctx, string(OutcomeStored), "", skipped)
 }
 
 // MarkNoMatch records that no stub matched, with the closest candidates. It

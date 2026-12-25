@@ -6,6 +6,10 @@ const show = (v) => (v === undefined ? 'none' : JSON.stringify(v));
 export function explain(entry) {
   const canStub = entry.kind === 'mgmt' && entry.outcome === 'no_match';
 
+  const skipped = entry.outcome === 'stored'
+    ? (entry.nearMisses || []).map((nm) => `stub ${nm.expectationId} matched too, but stored data answered first. Add "override": true to the stub to let it answer`)
+    : [];
+
   if (entry.outcome === 'no_match') {
     const lines = [];
     for (const nm of entry.nearMisses || []) {
@@ -23,10 +27,12 @@ export function explain(entry) {
   }
 
   if (entry.error || entry.status >= 400) {
-    const lines = [entry.error, entry.errorDescription, hintFor(entry.error, entry.errorDescription)].filter(Boolean);
+    const lines = [entry.error, entry.errorDescription, hintFor(entry.error, entry.errorDescription), ...skipped].filter(Boolean);
     const warn = entry.status === 403 && entry.error === 'mfa_required';
     return { tone: warn ? 'warn' : 'err', title: entry.error || `HTTP ${entry.status}`, lines, canStub };
   }
+
+  if (skipped.length > 0) return { tone: 'warn', title: 'Stub skipped', lines: skipped, canStub };
 
   return null;
 }

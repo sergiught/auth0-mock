@@ -28,7 +28,8 @@ func IsRedactedHeader(name string) bool {
 // value, Want is omitted) or "invalid_json" (a non-empty request body that is
 // not valid JSON). Got is omitted when Reason is "missing"; a request with no body at all is
 // "missing" on Field "body". Want/Got values over maxDiffValue bytes are
-// truncated into a JSON string.
+// truncated into a JSON string. Field "override" with Reason "missing" means
+// the stub matched, but the Management API store answered first.
 type Difference struct {
 	Field  string          `json:"field"`
 	Reason string          `json:"reason"`

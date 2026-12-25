@@ -94,7 +94,7 @@ Set `BEARER_REQUIRE_SCOPES=false` to turn the check off. See [Tokens and claims]
 
 ## My stub stopped answering after I turned on MGMT_STORE
 
-With `MGMT_STORE=true`, the store answers stored paths before your normal stubs, so a stub on a path like `/api/v2/roles` is no longer reached. Add `"override": true` to the stub (or call `.Override()` in the Go SDK) and it answers first again. See [Stored data](/auth0-mock/guides/stored-data/#which-answer-wins).
+With `MGMT_STORE=true`, the store answers stored paths before your normal stubs, so a stub on a path like `/api/v2/roles` is no longer reached. Add `"override": true` to the stub (or call `.Override()` in the Go SDK) and it answers first again. From release 0.237.0, the mock logs `MGMT_STORE answered instead of a matching stub` when this happens. See [Stored data](/auth0-mock/guides/stored-data/#which-answer-wins).
 
 ## Tokens expire in tests that move the clock
 

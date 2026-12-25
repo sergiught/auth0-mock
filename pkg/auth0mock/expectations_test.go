@@ -694,12 +694,12 @@ func TestMustJSON_Happy(t *testing.T) {
 
 // verifyJournalStub serves one registered expectation (id "e1", hits 0)
 // on the expectations endpoints and the given entries on
-// /admin0/journal/unmatched. JournalCalls counts journal fetches.
+// /admin0/journal. JournalCalls counts journal fetches.
 func verifyJournalStub(t *testing.T, hits int64, journalStatus int, entries string, journalCalls *atomic.Int64) func(http.ResponseWriter, *http.Request) {
 	t.Helper()
 	add := listOrAddRespond(t, "e1", []auth0mock.Expectation{{ID: "e1", Method: "PATCH", Path: "/api/v2/users/{id}", Hits: hits}})
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/admin0/journal/unmatched" {
+		if r.URL.Path != "/admin0/journal" {
 			add(w, r)
 			return
 		}
@@ -738,6 +738,21 @@ func TestVerify_AppendsNearMisses(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "near miss: PATCH /api/v2/users/124 → 404 no_match at 13:04:05.123")
 	assert.Contains(t, err.Error(), "body.blocked: want true, got false")
+}
+
+func TestVerify_ShowsAStubSkippedByTheStore(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int64
+	rec, c := newStub(t)
+	rec.respond = verifyJournalStub(t, 0, http.StatusOK, `[{"id":"j","receivedAt":"2026-10-25T13:04:05.123Z","method":"PATCH",
+		"path":"/api/v2/users/124","status":200,"outcome":"stored","nearMisses":[{"expectationId":"e1","method":"PATCH",
+		"path":"/api/v2/users/{id}","differences":[{"field":"override","reason":"missing","want":true}]}]}]`, &calls)
+	addPatchStub(t, c).Times(1)
+
+	err := c.Expectations.Verify(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "near miss: PATCH /api/v2/users/124 → 200 stored at 13:04:05.123")
+	assert.Contains(t, err.Error(), "override: want true, got nothing")
 }
 
 func TestVerify_NearMissesSelectedByIDNotPath(t *testing.T) {
