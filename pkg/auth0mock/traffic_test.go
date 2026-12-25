@@ -218,3 +218,51 @@ func TestTrafficEntryMatchesTheServer(t *testing.T) {
 
 	assert.ElementsMatch(t, names(traffic.Entry{}), names(auth0mock.TrafficEntry{}))
 }
+
+// A mock older than release 0.237.0 ignores the filters and answers with its
+// whole log, which must not pass as a filtered one.
+func TestTrafficListFilterIgnored(t *testing.T) {
+	t.Parallel()
+	const entry = `{"size":10,"entries":[{"method":"POST","path":"/oauth/token",` +
+		`"grantType":"password","clientId":"app","status":200,"namespace":""}]}`
+	for _, tc := range []struct {
+		name    string
+		ns      string
+		filter  auth0mock.TrafficFilter
+		ignored bool
+		entry   string
+	}{
+		{name: "method", filter: auth0mock.TrafficFilter{Method: "GET"}, ignored: true},
+		{name: "path", filter: auth0mock.TrafficFilter{Path: "/oauth/revoke"}, ignored: true},
+		{name: "grant type", filter: auth0mock.TrafficFilter{GrantType: "refresh_token"}, ignored: true},
+		{name: "client id", filter: auth0mock.TrafficFilter{ClientID: "other"}, ignored: true},
+		{name: "status", filter: auth0mock.TrafficFilter{Status: 429}, ignored: true},
+		{name: "namespace set", ns: "a", ignored: true},
+		{name: "namespace empty", ignored: true, entry: `{"size":10,"entries":[{"namespace":"a"}]}`},
+		{name: "method case", filter: auth0mock.TrafficFilter{Method: "post"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body := entry
+			if tc.entry != "" {
+				body = tc.entry
+			}
+			rec, c := newStub(t)
+			rec.respond = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }
+			if tc.ns != "" {
+				var err error
+				c, err = c.Namespace(tc.ns)
+				require.NoError(t, err)
+			}
+
+			got, err := c.Traffic.List(t.Context(), tc.filter)
+			if tc.ignored {
+				require.EqualError(t, err, "auth0mock: Traffic.List: the mock ignored the filter; it needs release 0.237.0 or newer")
+				assert.Empty(t, got)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, got, 1)
+		})
+	}
+}

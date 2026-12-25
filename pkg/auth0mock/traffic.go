@@ -23,7 +23,8 @@ type TrafficClient struct{ c *Client }
 type TrafficFilter struct {
 	Method string
 	// Path is a concrete path such as "/api/v2/users/123", without the
-	// /ns/<id> prefix. Templates such as "/api/v2/users/{id}" are refused.
+	// /ns/<id> prefix. Templates such as "/api/v2/users/{id}" are refused. It
+	// is compared decoded, so an ID is written "auth0|123", not "auth0%7C123".
 	Path      string
 	GrantType string
 	ClientID  string
@@ -76,7 +77,8 @@ type TrafficEntry struct {
 // that ends in /ns/<id>, and otherwise the calls outside any namespace.
 //
 // It returns an error when the server has the log turned off, so that "no
-// calls" is never true only because nothing was recorded.
+// calls" is never true only because nothing was recorded. It also returns an
+// error for a mock older than release 0.237.0, which ignores the filters.
 //
 // A request is in the log by the time its caller has the whole response, unless
 // the response body is over 16 KiB.
@@ -111,7 +113,23 @@ func (t *TrafficClient) List(ctx context.Context, f TrafficFilter) ([]TrafficEnt
 	if resp.Size == 0 {
 		return nil, errors.New("auth0mock: Traffic.List: the traffic log is off (TRAFFIC_LOG_SIZE=0)")
 	}
+	for _, e := range resp.Entries {
+		if !f.matches(e, t.namespace()) {
+			return nil, errors.New("auth0mock: Traffic.List: the mock ignored the filter; it needs release 0.237.0 or newer")
+		}
+	}
 	return resp.Entries, nil
+}
+
+// matches applies the server's filter rules to e. Since and Limit are left out:
+// older mocks support both.
+func (f TrafficFilter) matches(e TrafficEntry, namespace string) bool {
+	return (f.Method == "" || strings.EqualFold(f.Method, e.Method)) &&
+		(f.Path == "" || f.Path == e.Path) &&
+		(f.GrantType == "" || f.GrantType == e.GrantType) &&
+		(f.ClientID == "" || f.ClientID == e.ClientID) &&
+		(f.Status == 0 || f.Status == e.Status) &&
+		namespace == e.Namespace
 }
 
 // namespace is the client's namespace, or else the one its base URL ends in.
