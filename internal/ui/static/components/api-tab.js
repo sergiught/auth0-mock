@@ -116,10 +116,14 @@ export function ApiTab({ theme, hidden, ns = '' }) {
     return () => { gone.current = true; };
   }, []);
 
-  // A namespace switch, or the tab becoming active again, refreshes the token
-  // (a cached one is reused while tokenFresh says it is still good).
+  // A namespace switch, the tab becoming active again, or the window regaining focus
+  // refreshes the token (a cached one is reused while scalarToken says it is still good).
   useEffect(() => {
-    if (app.current && !hidden) refreshToken(ns);
+    if (hidden) return undefined;
+    const refresh = () => { if (app.current) refreshToken(ns); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
   }, [ns, hidden]);
 
   useEffect(() => {

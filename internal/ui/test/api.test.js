@@ -70,7 +70,7 @@ test('mgmtFetch drops the cached token and retries once on 401', async () => {
   }
 });
 
-const jwtWith = (exp, n) => 'e30.' + Buffer.from(JSON.stringify({ exp, n })).toString('base64url') + '.sig';
+const jwtWith = (exp, n) => Buffer.from('{"kid":"k"}').toString('base64url') + '.' + Buffer.from(JSON.stringify({ exp, n })).toString('base64url') + '.sig';
 
 test('fresh compares exp with browser time plus the mock offset', () => {
   assert.equal(fresh(1000, 0, 0), true);
@@ -99,6 +99,7 @@ test('scalarToken mints through the /ns/<id> prefix, without the header, and reu
       if (!clockOK) return { ok: false, status: 500 };
       return { ok: true, json: async () => ({ now: new Date(Date.now() + offsetSec * 1000).toISOString() }) };
     }
+    if (url === '/.well-known/jwks.json') return { ok: true, json: async () => ({ keys: [{ kid: 'k' }] }) };
     mints.push({ url, headers: opts.headers, body: String(opts.body) });
     const exp = Math.floor(Date.now() / 1000) + 3600;
     return { ok: true, json: async () => ({ access_token: jwtWith(exp, mints.length), expires_in: 3600 }) };
@@ -121,6 +122,39 @@ test('scalarToken mints through the /ns/<id> prefix, without the header, and reu
     assert.notEqual(await scalarToken('team 1'), t3);
     assert.equal(mints.length, 4);
     assert.ok(t1);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.location;
+  }
+});
+
+test('scalarToken replaces a cached token when its key is no longer published', async () => {
+  const { scalarToken } = await import('../static/lib/api.js');
+  const realFetch = globalThis.fetch;
+  globalThis.location = { origin: 'http://h' };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  let signing = 'k1';
+  let published = ['k1'];
+  const keyReads = [];
+  globalThis.fetch = async (url, opts) => {
+    if (url === '/admin0/clock') return { ok: true, json: async () => ({ now: new Date().toISOString() }) };
+    if (url === '/.well-known/jwks.json') {
+      keyReads.push(opts.headers['X-Auth0-Mock-Namespace']);
+      return { ok: true, json: async () => ({ keys: published.map((kid) => ({ kid })) }) };
+    }
+    return { ok: true, json: async () => ({ access_token: `${b64({ alg: 'RS256', kid: signing })}.${b64({ exp })}.sig` }) };
+  };
+  try {
+    const first = await scalarToken('revoked');
+    signing = 'k2';
+    published = ['k2', 'k1']; // rotated: the earlier key still works
+    assert.equal(await scalarToken('revoked'), first);
+    published = ['k2']; // revoked
+    const second = await scalarToken('revoked');
+    assert.notEqual(second, first);
+    assert.equal(await scalarToken('revoked'), second);
+    assert.deepEqual([...new Set(keyReads)], ['revoked']);
   } finally {
     globalThis.fetch = realFetch;
     delete globalThis.location;
