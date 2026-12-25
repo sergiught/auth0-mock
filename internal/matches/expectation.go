@@ -8,10 +8,8 @@ package matches
 
 import (
 	"encoding/json"
-	"net/url"
-	"regexp"
-	"strings"
 
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 	"github.com/sergiught/auth0-mock/internal/tmpl"
 )
 
@@ -118,31 +116,8 @@ func (r ResponseDef) Tmpl() *tmpl.Template { return r.tmpl }
 // KindOf reports whether path is a concrete URL (KindExact) or an OpenAPI
 // path template containing a "{...}" segment (KindTemplate).
 func KindOf(path string) Kind {
-	if strings.ContainsAny(path, "{}") {
+	if stubpath.IsTemplate(path) {
 		return KindTemplate
 	}
 	return KindExact
-}
-
-// escape matches one percent-escaped byte.
-var escape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
-
-// segmentEscaper escapes what would change the meaning of a path if it stood
-// unescaped in an ID: a slash, a brace, and the percent sign itself.
-var segmentEscaper = strings.NewReplacer("%", "%25", "/", "%2F", "{", "%7B", "}", "%7D")
-
-// CanonicalPath returns the one spelling of a concrete path that stubs are
-// stored and looked up under, so auth0%7C1 and auth0|1 are the same ID. A slash
-// inside an ID stays escaped: users/x%2Froles is a user, users/x/roles is not.
-func CanonicalPath(path string) string {
-	segments := strings.Split(path, "/")
-	for i, segment := range segments {
-		// A % that starts no valid escape is taken as it is.
-		segment = escape.ReplaceAllStringFunc(segment, func(e string) string {
-			s, _ := url.PathUnescape(e)
-			return s
-		})
-		segments[i] = segmentEscaper.Replace(segment)
-	}
-	return strings.Join(segments, "/")
 }

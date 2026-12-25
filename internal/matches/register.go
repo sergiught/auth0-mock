@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 	"github.com/sergiught/auth0-mock/internal/tmpl"
 )
 
@@ -40,8 +41,8 @@ func (e *RegistrationError) Error() string { return e.Message }
 // Prepare validates r against the Management API spec and returns the
 // Expectation ready for Store.Put: method upper-cased, an empty matcher
 // normalised to nil, Kind set, and Path set to the spec template for
-// template paths and to its CanonicalPath otherwise. The error is always a
-// *RegistrationError.
+// template paths and to its stubpath.Canonical spelling otherwise. The error is
+// always a *RegistrationError.
 func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	r.Method = strings.ToUpper(r.Method)
 	if r.Method == "" || r.Path == "" {
@@ -50,10 +51,7 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	if r.Response.Status == 0 {
 		return Expectation{}, &RegistrationError{"response.status is required", "invalid_body"}
 	}
-	kind, path := KindOf(r.Path), r.Path
-	if kind == KindExact {
-		path = CanonicalPath(path)
-	}
+	kind, path := KindOf(r.Path), stubpath.Canonical(r.Path)
 	op, err := v.Resolve(r.Method, path)
 	if err != nil {
 		return Expectation{}, &RegistrationError{"no Management API operation for " + r.Method + " " + r.Path, "unknown_operation"}
@@ -178,7 +176,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 		}
 		return "", ""
 	}
-	names := tmpl.PathNames(op.Template)
+	names, segments := tmpl.PathNames(op.Template), strings.Split(path, "/")
 	t, err := tmpl.Parse(e.Body, e.Headers, names)
 	if err != nil {
 		return at + " template: " + err.Error(), "invalid_template"
@@ -191,7 +189,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	// served: it renders as a sample now and is checked then.
 	var unresolved []string
 	for _, name := range names {
-		if _, ok := pathVars[name]; !ok || strings.Contains(path, "{"+name+"}") {
+		if _, ok := pathVars[name]; !ok || slices.Contains(segments, "{"+name+"}") {
 			pathVars[name] = "sample"
 			unresolved = append(unresolved, name)
 		}

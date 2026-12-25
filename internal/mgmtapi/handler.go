@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 	"github.com/sergiught/auth0-mock/internal/tmpl"
 )
 
@@ -86,7 +87,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Headers: r.Header,
 		Body:    body,
 	}
-	path := matches.CanonicalPath(r.URL.EscapedPath())
+	path := stubpath.Canonical(r.URL.EscapedPath())
 	if storeHandles {
 		// A stub registered with override wins over the store.
 		if exp := h.Store.FindOverride(r.Method, path, h.Op.Template, req); exp != nil {
@@ -129,7 +130,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // not come first, and returns it as a near miss lacking override. It returns
 // nil when no stub matches.
 func (h *GenericHandler) skippedStub(r *http.Request, req matches.MatchableRequest) []matches.NearMiss {
-	path := matches.CanonicalPath(r.URL.EscapedPath())
+	path := stubpath.Canonical(r.URL.EscapedPath())
 	exp := h.Store.Peek(r.Method, path, h.Op.Template, req)
 	// An override stub here was registered after FindOverride looked.
 	if exp == nil || exp.Override {
@@ -244,7 +245,7 @@ type eventsHandler struct {
 }
 
 func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	exp := h.stubs.Store.Find(r.Method, matches.CanonicalPath(r.URL.EscapedPath()), h.stubs.Op.Template, matches.MatchableRequest{
+	exp := h.stubs.Store.Find(r.Method, stubpath.Canonical(r.URL.EscapedPath()), h.stubs.Op.Template, matches.MatchableRequest{
 		Query:   r.URL.Query(),
 		Headers: r.Header,
 	})

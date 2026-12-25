@@ -240,6 +240,13 @@ func TestPrepareTemplatePathDefersValueChecks(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, exp.Response.Tmpl())
+
+	// Text around the placeholder makes it a concrete value, checked now.
+	_, err = matches.Prepare(v, matches.Registration{
+		Method: "GET", Path: "/api/v2/email-templates/prefix{templateName}",
+		Response: matches.ResponseDef{Status: 200, Template: true, Body: []byte(`{"template":"{{path.templateName}}"}`)},
+	})
+	require.ErrorContains(t, err, "violates schema")
 }
 
 func TestPrepareTemplatePathUnescapesOnce(t *testing.T) {

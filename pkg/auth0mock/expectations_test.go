@@ -296,6 +296,36 @@ func TestExpectations_ClearOp(t *testing.T) {
 	assert.JSONEq(t, `{"method":"GET","path":"/api/v2/users/123"}`, string(call.Body))
 }
 
+// The server clears a stub by any spelling of its path, so the client must stop
+// tracking it too, or Verify fails on a stub that was cleared on purpose.
+func TestExpectations_ClearOp_OtherSpellingOfThePath(t *testing.T) {
+	t.Parallel()
+	_, c := newNamespaceServer(t)
+	add := func(path string) {
+		re, err := c.Expectations.Add(t.Context(), auth0mock.Expectation{
+			Method: "GET", Path: path, Response: auth0mock.ResponseDef{Status: 404},
+		})
+		require.NoError(t, err)
+		re.Times(1)
+	}
+	add("/api/v2/users/auth0|1")
+	add("/api/v2/users/{id}")
+	add("/api/v2/users/%7Bid%7D")
+
+	require.NoError(t, c.Expectations.ClearOp(t.Context(), "GET", "/api/v2/users/auth0%7C1"))
+	require.NoError(t, c.Expectations.ClearOp(t.Context(), "GET", "/api/v2/users/{id}"))
+
+	// The user whose ID is the text {id} is not the template, so it stays.
+	left, err := c.Expectations.List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, left, 1)
+	assert.Equal(t, "/api/v2/users/%7Bid%7D", left[0].Path)
+	err = c.Expectations.Verify(t.Context())
+	require.ErrorContains(t, err, "/api/v2/users/%7Bid%7D")
+	assert.NotContains(t, err.Error(), "auth0|1")
+	assert.NotContains(t, err.Error(), "/api/v2/users/{id}")
+}
+
 // TestVerify_DetectsResetBeforeVerify is the safety-net for the
 // canonical cleanup-ordering bug: if Reset wipes a non-empty ledger
 // before Verify runs, the constraints can never be checked. Without
