@@ -1094,3 +1094,17 @@ func TestProbesLogFailedWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestNamespaces_FaultsStayInTheirNamespace(t *testing.T) {
+	h := newNamespaceRouter(t, 4, "")
+	for _, ns := range []string{"a", "header:a"} {
+		addFault(t, h, ns, `{"path":"/.well-known/jwks.json","status":503,"times":2}`)
+
+		for _, other := range []string{"", "b", "header:b"} {
+			assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", other, "").Code, "%q", other)
+		}
+		assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "a", "").Code)
+		assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "header:a", "").Code)
+		assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "a", "").Code)
+	}
+}

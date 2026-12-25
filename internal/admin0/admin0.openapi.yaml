@@ -24,6 +24,13 @@ tags:
       Despite living under the `/admin0/claims` path, this is an
       independent store: `DELETE /admin0/claims` leaves the mappings in
       place (and vice versa). `POST /admin0/reset` clears both.
+  - name: Faults
+    description: |
+      Rules that make an endpoint fail on purpose: answer with a chosen
+      status, wait before the answer, or close the connection. The newest rule
+      that matches wins and one rule applies per call. A rule runs before
+      authentication. Each namespace has its own rules, and
+      `POST /admin0/reset` clears them. From release 0.237.0.
   - name: Authorize errors
     description: |
       Rules that make `/authorize` fail on purpose. A rule carries an optional
@@ -336,6 +343,50 @@ paths:
   /admin0/authorize-errors/{id}:
     delete:
       tags: [Authorize errors]
+      summary: Remove one rule. An unknown id is a no-op.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Rule removed (or never existed). }
+  /admin0/faults:
+    post:
+      tags: [Faults]
+      summary: Register a rule that makes an endpoint fail, hang or drop.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FaultRuleRequest" }
+      responses:
+        "201":
+          description: Rule registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FaultRule" }
+        "400": { description: "invalid_body: the body could not be parsed, has unknown fields, or the rule is incomplete or contradicts itself. invalid_path: the mock does not serve the path, or it is an /admin0 route." }
+    get:
+      tags: [Faults]
+      summary: List rules in registration order.
+      responses:
+        "200":
+          description: Registered rules (an empty list when none).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules]
+                properties:
+                  rules:
+                    type: array
+                    items: { $ref: "#/components/schemas/FaultRule" }
+    delete:
+      tags: [Faults]
+      summary: Remove every rule.
+      responses:
+        "204": { description: Rules cleared. }
+  /admin0/faults/{id}:
+    delete:
+      tags: [Faults]
       summary: Remove one rule. An unknown id is a no-op.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -1035,6 +1086,45 @@ components:
           additionalProperties: { type: string }
         error: { type: string }
         error_description: { type: string }
+    FaultRuleRequest:
+      type: object
+      additionalProperties: false
+      required: [path]
+      description: At least one of status, delay and drop is required.
+      properties:
+        method: { type: string, description: "Any case, stored in upper case. Omit to match every method." }
+        path: { type: string, description: "A concrete path (/oauth/token) or a route template exactly as the mock serves it (/api/v2/users/{id}). /admin0 routes are refused." }
+        match:
+          type: object
+          description: Query or body fields the request must carry, each with exactly this value (values must be non-empty). Body fields are read from a form body or from the top level of a JSON object.
+          additionalProperties: { type: string }
+        status: { type: integer, minimum: 200, maximum: 599, description: Sends this answer in place of the real one. }
+        headers:
+          type: object
+          description: Headers of the answer. Only with status.
+          additionalProperties: { type: string }
+        body: { description: "Any JSON value, sent as given. Only with status. Without it the answer has an empty body." }
+        delay: { type: string, example: 3s, description: "A duration above zero, waited first. Without status or drop the normal answer follows." }
+        drop: { type: boolean, description: "Closes the connection without an answer. Not together with status, headers or body." }
+        times: { type: integer, minimum: 0, description: "How many calls the rule applies to, after which it is removed. 0 or absent means until it is deleted or reset." }
+    FaultRule:
+      type: object
+      required: [id, path]
+      properties:
+        id: { type: string }
+        method: { type: string }
+        path: { type: string }
+        match:
+          type: object
+          additionalProperties: { type: string }
+        status: { type: integer }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        body: { description: Any JSON value. }
+        delay: { type: string }
+        drop: { type: boolean }
+        times: { type: integer, description: Calls left. Absent means no limit. }
     TrafficList:
       type: object
       required: [size, entries]

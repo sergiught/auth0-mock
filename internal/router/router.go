@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/events"
+	"github.com/sergiught/auth0-mock/internal/faults"
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
@@ -46,7 +47,10 @@ type Deps struct {
 	Sessions *session.Store
 	// AuthorizeErrors holds the /authorize failure rules. Nil is defaulted
 	// to an empty store; /admin0/reset clears it.
-	AuthorizeErrors      *authorizeerr.Store
+	AuthorizeErrors *authorizeerr.Store
+	// Faults holds the failure rules of /admin0/faults. Nil is defaulted to
+	// an empty store; /admin0/reset clears it.
+	Faults               *faults.Store
 	Permissions          *permissions.Store
 	PKCE                 *pkce.Store
 	MFA                  *mfa.Store
@@ -213,6 +217,7 @@ func (d Deps) forNamespace(id string) (Deps, error) {
 	nd.MFA = mfa.NewStore(mfa.WithNow(clk.Now))
 	nd.Sessions = nil
 	nd.AuthorizeErrors = nil
+	nd.Faults = nil
 	nd.Clock = clk
 	nd.Mgmt = nil
 	if d.MgmtEngine != nil {
@@ -262,6 +267,12 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 	} else {
 		r.Use(middleware.Logging(d.Log))
 	}
+	// Failure rules sit inside the journal and the log, so a call a rule
+	// answers is recorded, and ahead of the routes' own authentication.
+	if d.Faults == nil {
+		d.Faults = faults.NewStore()
+	}
+	r.Use(faults.Middleware(d.Faults, r, d.Mgmt != nil))
 
 	mountHealthz(r, d.Log)
 	mountReadyz(r, d.Keys, d.Log)
@@ -295,6 +306,8 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		ClaimMappings:   d.ClaimMappings,
 		Sessions:        d.Sessions,
 		AuthorizeErrors: d.AuthorizeErrors,
+		Faults:          d.Faults,
+		Serves:          func(method, path string) bool { return faults.Serves(r, method, path) },
 		Permissions:     d.Permissions,
 		MFA:             d.MFA,
 		Mgmt:            d.Mgmt,

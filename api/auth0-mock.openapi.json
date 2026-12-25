@@ -52912,6 +52912,107 @@
         "additionalProperties": false,
         "type": "object"
       },
+      "FaultRule": {
+        "properties": {
+          "body": {
+            "description": "Any JSON value."
+          },
+          "delay": {
+            "type": "string"
+          },
+          "drop": {
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "match": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "times": {
+            "description": "Calls left. Absent means no limit.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ],
+        "type": "object"
+      },
+      "FaultRuleRequest": {
+        "additionalProperties": false,
+        "description": "At least one of status, delay and drop is required.",
+        "properties": {
+          "body": {
+            "description": "Any JSON value, sent as given. Only with status. Without it the answer has an empty body."
+          },
+          "delay": {
+            "description": "A duration above zero, waited first. Without status or drop the normal answer follows.",
+            "example": "3s",
+            "type": "string"
+          },
+          "drop": {
+            "description": "Closes the connection without an answer. Not together with status, headers or body.",
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers of the answer. Only with status.",
+            "type": "object"
+          },
+          "match": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Query or body fields the request must carry, each with exactly this value (values must be non-empty). Body fields are read from a form body or from the top level of a JSON object.",
+            "type": "object"
+          },
+          "method": {
+            "description": "Any case, stored in upper case. Omit to match every method.",
+            "type": "string"
+          },
+          "path": {
+            "description": "A concrete path (/oauth/token) or a route template exactly as the mock serves it (/api/v2/users/{id}). /admin0 routes are refused.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Sends this answer in place of the real one.",
+            "maximum": 599,
+            "minimum": 200,
+            "type": "integer"
+          },
+          "times": {
+            "description": "How many calls the rule applies to, after which it is removed. 0 or absent means until it is deleted or reset.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "FeatureFlag": {
         "additionalProperties": false,
         "properties": {
@@ -85470,6 +85571,102 @@
         "summary": "Dump the expectations, claims, claim mappings, permissions, the MFA flag and stored Management data in the seed file format.",
         "tags": [
           "Expectations"
+        ]
+      }
+    },
+    "/admin0/faults": {
+      "delete": {
+        "responses": {
+          "204": {
+            "description": "Rules cleared."
+          }
+        },
+        "summary": "Remove every rule.",
+        "tags": [
+          "Faults"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "rules": {
+                      "items": {
+                        "$ref": "#/components/schemas/FaultRule"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "rules"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Registered rules (an empty list when none)."
+          }
+        },
+        "summary": "List rules in registration order.",
+        "tags": [
+          "Faults"
+        ]
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaultRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaultRule"
+                }
+              }
+            },
+            "description": "Rule registered."
+          },
+          "400": {
+            "description": "invalid_body: the body could not be parsed, has unknown fields, or the rule is incomplete or contradicts itself. invalid_path: the mock does not serve the path, or it is an /admin0 route."
+          }
+        },
+        "summary": "Register a rule that makes an endpoint fail, hang or drop.",
+        "tags": [
+          "Faults"
+        ]
+      }
+    },
+    "/admin0/faults/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Rule removed (or never existed)."
+          }
+        },
+        "summary": "Remove one rule. An unknown id is a no-op.",
+        "tags": [
+          "Faults"
         ]
       }
     },
@@ -118099,6 +118296,10 @@
       "name": "Claim Mappings"
     },
     {
+      "description": "Rules that make an endpoint fail on purpose: answer with a chosen\nstatus, wait before the answer, or close the connection. The newest rule\nthat matches wins and one rule applies per call. A rule runs before\nauthentication. Each namespace has its own rules, and\n`POST /admin0/reset` clears them. From release 0.237.0.\n",
+      "name": "Faults"
+    },
+    {
       "description": "Rules that make `/authorize` fail on purpose. A rule carries an optional\n`match` on `/authorize` query parameters (subset match; empty matches\nevery request) and returns the OAuth `error` (and optional\n`error_description`) to the `redirect_uri`. The newest matching rule\nwins. `POST /admin0/reset` clears them.\n",
       "name": "Authorize errors"
     },
@@ -118215,7 +118416,8 @@
         "Expectations",
         "Clock",
         "Signing key",
-        "Event Producer"
+        "Event Producer",
+        "Faults"
       ]
     },
     {
