@@ -27,9 +27,7 @@ type PostExpectationHandler struct {
 func (h *PostExpectationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Item also takes the id and hits that listed and exported stubs carry.
 	var p seed.Item
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := decodeStrict(r, &p); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}

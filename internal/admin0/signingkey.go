@@ -1,7 +1,6 @@
 package admin0
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -22,18 +21,8 @@ func (h *RotateSigningKeyHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		RevokePrevious bool `json:"revokePrevious"`
 	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	err := dec.Decode(&body)
-	switch {
-	case errors.Is(err, io.EOF): // An empty body counts as {}.
-		err = nil
-	case err == nil:
-		if _, end := dec.Token(); !errors.Is(end, io.EOF) {
-			err = errors.New("unexpected data after the JSON object")
-		}
-	}
-	if err != nil {
+	// An empty body counts as {}.
+	if err := decodeStrict(r, &body); err != nil && !errors.Is(err, io.EOF) {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
