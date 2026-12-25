@@ -188,8 +188,10 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	// A parameter the registration leaves as {name} is any value when
 	// served: it renders as a sample now and is checked then.
 	var unresolved []string
+	params, segments := strings.Split(op.Template, "/"), strings.Split(path, "/")
 	for _, name := range names {
-		if val, ok := pathVars[name]; !ok || stubpath.IsTemplate(path) && val == "{"+name+"}" {
+		param := "{" + name + "}"
+		if _, ok := pathVars[name]; !ok || segments[slices.Index(params, param)] == param {
 			pathVars[name] = "sample"
 			unresolved = append(unresolved, name)
 		}
