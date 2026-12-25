@@ -54,7 +54,7 @@ It is not for: production traffic, replacing your IdP, or anything that needs a 
 ## 🚀 Quick start
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true -e MGMT_STORE=true ghcr.io/sergiught/auth0-mock:latest
+docker run --rm -p 127.0.0.1:8080:8080 -e ADMIN_ALLOW_REMOTE=true ghcr.io/sergiught/auth0-mock:latest
 ```
 
 Then, in another terminal:
@@ -66,23 +66,37 @@ TOKEN=$(curl -s -X POST http://localhost:8080/oauth/token \
   -d 'grant_type=client_credentials&client_id=demo&client_secret=x&audience=http://localhost:8080/api/v2/' \
   | jq -r .access_token)
 
-# 2. Create a user through the Management API
+# 2. Stub a Management API response
+curl -X POST http://localhost:8080/admin0/expectations \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v2/users/auth0|123","response":{"status":200,"body":{"user_id":"auth0|123","email":"alice@example.com"}}}'
+
+# 3. Call the stubbed endpoint with your token
+curl http://localhost:8080/api/v2/users/auth0%7C123 \
+  -H "Authorization: Bearer ${TOKEN}"
+# => {"user_id":"auth0|123","email":"alice@example.com"}
+
+# 4. Force an error to test your retry path
+curl -X POST http://localhost:8080/admin0/expectations \
+  -H 'Content-Type: application/json' \
+  -d '{"method":"GET","path":"/api/v2/users/auth0|123","response":{"status":429,"body":{"statusCode":429,"error":"Too Many Requests","message":"Global limit has been reached"}}}'
+# Step 3 now returns 429.
+```
+
+If your code creates something and reads it back, restart the mock with `-e MGMT_STORE=true` added and mint a new token (step 1). It then remembers what you create, with no stubs:
+
+```bash
 curl -X POST http://localhost:8080/api/v2/users \
   -H "Authorization: Bearer ${TOKEN}" \
   -H 'Content-Type: application/json' \
   -d '{"connection":"Username-Password-Authentication","email":"alice@example.com","password":"correct-horse-battery"}'
 
-# 3. Read it back. No stub needed
 curl 'http://localhost:8080/api/v2/users-by-email?email=alice@example.com' \
   -H "Authorization: Bearer ${TOKEN}"
 # => [{…,"email":"alice@example.com",…,"user_id":"auth0|…"}]
-
-# 4. Force an error to test your retry path
-curl -X POST http://localhost:8080/admin0/expectations \
-  -H 'Content-Type: application/json' \
-  -d '{"method":"GET","path":"/api/v2/users-by-email","override":true,"response":{"status":429,"body":{"statusCode":429,"error":"Too Many Requests","message":"Global limit has been reached"}}}'
-# Step 3 now returns 429 until you delete the stub.
 ```
+
+With the store on, a stub needs `"override": true` to answer first. See [Stored data](https://sergiu.dev/auth0-mock/guides/stored-data/#which-answer-wins).
 
 Your code calls auth0-mock the same way it calls Auth0. No SDK shims, no monkey-patching.
 
