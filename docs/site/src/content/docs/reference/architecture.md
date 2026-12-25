@@ -87,7 +87,7 @@ type TokenHandler struct {
 func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { ... }
 ```
 
-The handlers actually *do* the OAuth/OIDC dance: parse form or JSON, dispatch on `grant_type`, sign tokens with `jwks.KeySet.Mint`, handle redirects, build the OIDC discovery doc. Tokens minted here are valid RS256 JWTs, signed with an in-process 2048-bit RSA key, with the matching public key published at `/.well-known/jwks.json`.
+The handlers actually *do* the OAuth/OIDC dance: parse form or JSON, dispatch on `grant_type`, sign tokens with `jwks.KeySet.Mint`, handle redirects, build the OIDC discovery doc. Tokens minted here are valid RS256 JWTs, signed with an in-process 2048-bit RSA key, with the matching public key published at `/.well-known/jwks.json`. From release 0.237.0, `POST /admin0/signing-key/rotate` makes a new key sign tokens and keeps the earlier ones published until a rotation revokes them. A token is accepted when any published key verifies it. Each namespace has its own key set, and `POST /admin0/reset` restores the first key, as does a change to the `SEED_FILE` while the mock runs.
 
 The full list of grants and their dispatch lives in [`internal/authapi/token.go`](https://github.com/sergiught/auth0-mock/blob/main/internal/authapi/token.go).
 
