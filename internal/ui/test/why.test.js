@@ -32,6 +32,27 @@ test('no_match without near misses', () => {
   assert.equal(r.canStub, true);
 });
 
+const skipped = [{
+  expectationId: 'abc', method: 'GET', path: '/api/v2/roles',
+  differences: [{ field: 'override', reason: 'missing', want: true }],
+}];
+
+test('a stub skipped by stored data is a warning', () => {
+  const r = explain({ kind: 'mgmt', status: 200, outcome: 'stored', nearMisses: skipped });
+  assert.equal(r.tone, 'warn');
+  assert.equal(r.title, 'Stub skipped');
+  assert.equal(r.lines.length, 1);
+  assert.match(r.lines[0], /^stub abc .*"override": true/);
+  assert.equal(r.canStub, false);
+});
+
+test('a stored error also names the skipped stub', () => {
+  const r = explain({ kind: 'mgmt', status: 404, outcome: 'stored', error: 'Not Found', nearMisses: skipped });
+  assert.equal(r.tone, 'err');
+  assert.equal(r.lines[0], 'Not Found');
+  assert.match(r.lines.at(-1), /^stub abc /);
+});
+
 test('canStub only for mgmt no_match', () => {
   assert.equal(explain({ kind: 'admin', status: 404, outcome: 'no_match' }).canStub, false);
   assert.equal(explain({ kind: 'mgmt', status: 400, outcome: 'rejected', error: 'x' }).canStub, false);

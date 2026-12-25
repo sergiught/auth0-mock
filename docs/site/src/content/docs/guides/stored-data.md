@@ -253,6 +253,8 @@ curl -X POST http://localhost:8080/admin0/expectations \
 
 In the Go SDK, use `.Override()` on the builder. Delete the stub and the store answers again. `override` is ignored when the store is off. The journal marks calls the store answered with the outcome `stored`.
 
+From release 0.237.0, the mock tells you when the store answered a call that one of your stubs also matched. It logs a warning, and the call's [journal](/auth0-mock/reference/whats-mocked/) entry lists the stub under `nearMisses` with `override` as the missing field. The Web UI shows the call as "Stub skipped".
+
 ## Terraform
 
 The `auth0` Terraform provider can manage the stored types against the mock. Start the mock with `MGMT_STORE=true`:

@@ -3,6 +3,7 @@ package mgmtapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -91,7 +92,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.respond(w, r, exp, body)
 			return
 		}
-		journal.MarkStored(r.Context())
+		journal.MarkStored(r.Context(), h.skippedStub(r, req)...)
 		h.Mgmt.Serve(w, r, h.Op, body)
 		return
 	}
@@ -121,6 +122,24 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.respond(w, r, exp, body)
+}
+
+// skippedStub warns about the stub that would have answered r had the store
+// not come first, and returns it as a near miss lacking override. It returns
+// nil when no stub matches.
+func (h *GenericHandler) skippedStub(r *http.Request, req matches.MatchableRequest) []matches.NearMiss {
+	exp := h.Store.Peek(r.Method, r.URL.Path, h.Op.Template, req)
+	if exp == nil {
+		return nil
+	}
+
+	h.Log.Warn().Str("method", r.Method).Str("path", r.URL.Path).Str("expectation_id", exp.ID).
+		Msg(`MGMT_STORE answered instead of a matching stub; add "override": true to the stub to let it answer`)
+
+	return []matches.NearMiss{{
+		ExpectationID: exp.ID, Method: exp.Method, Path: exp.Path,
+		Differences: []matches.Difference{{Field: "override", Reason: "missing", Want: json.RawMessage("true")}},
+	}}
 }
 
 // noMatchMessage explains a no_match 404: which fields of the closest stub

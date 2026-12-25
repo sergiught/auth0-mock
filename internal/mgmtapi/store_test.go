@@ -87,6 +87,41 @@ func TestStoreIgnoresPlainStub(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
+func TestStoreWarnsWhenItSkipsAMatchingStub(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs))
+	stub := e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/roles", Kind: matches.KindExact,
+		Response: matches.ResponseDef{Status: 429, Body: []byte(`{}`)}})
+
+	assert.Equal(t, http.StatusOK, e.do("GET", "/api/v2/roles", "").Code)
+
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.Equal(t, journal.OutcomeStored, entries[0].Outcome)
+	assert.Equal(t, []matches.NearMiss{{
+		ExpectationID: stub.ID, Method: "GET", Path: "/api/v2/roles",
+		Differences: []matches.Difference{{Field: "override", Reason: "missing", Want: json.RawMessage("true")}},
+	}}, entries[0].NearMisses)
+	assert.Contains(t, logs.String(), `"level":"warn"`)
+	assert.Contains(t, logs.String(), stub.ID)
+	assert.Zero(t, e.stubs.GetByID(stub.ID).Hits, "a skipped stub was not served")
+}
+
+func TestStoreDoesNotWarnWhenNoStubMatches(t *testing.T) {
+	var logs strings.Builder
+	e := newStoreEnvLog(t, true, zerolog.New(&logs))
+	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/roles", Kind: matches.KindExact,
+		Request:  &matches.RequestMatcher{Query: map[string][]string{"name_filter": {"admin"}}},
+		Response: matches.ResponseDef{Status: 429, Body: []byte(`{}`)}})
+
+	assert.Equal(t, http.StatusOK, e.do("GET", "/api/v2/roles", "").Code)
+
+	entries := e.j.List(journal.Filter{})
+	require.Len(t, entries, 1)
+	assert.Empty(t, entries[0].NearMisses)
+	assert.NotContains(t, logs.String(), `"level":"warn"`)
+}
+
 func TestStoreUnhandledUsesStubs(t *testing.T) {
 	e := newStoreEnv(t, true)
 	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/users/{id}/enrollments", Kind: matches.KindTemplate,

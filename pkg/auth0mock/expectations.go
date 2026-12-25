@@ -349,9 +349,9 @@ func (e *ExpectationsClient) Verify(ctx context.Context) error {
 		byID[exp.ID] = exp.Hits
 	}
 	var violations []string
-	// Unmatched journal entries per method, fetched lazily (best
-	// effort: a failed fetch just means no hints).
-	unmatched := map[string][]JournalEntry{}
+	// Journal entries per method, fetched lazily (best effort: a failed
+	// fetch just means no hints).
+	journal := map[string][]JournalEntry{}
 	for _, re := range tracked {
 		want := re.expected.Load()
 		if want == nil || want.mode == hitsModeUnset {
@@ -368,10 +368,10 @@ func (e *ExpectationsClient) Verify(ctx context.Context) error {
 		if !want.satisfied(actual) {
 			msg := fmt.Sprintf("%s — expected %s, got %d", label, want.describe(), actual)
 			if want.tooFew(actual) {
-				entries, ok := unmatched[re.method]
+				entries, ok := journal[re.method]
 				if !ok {
-					entries, _ = e.c.Journal.Unmatched(ctx, JournalFilter{Method: re.method})
-					unmatched[re.method] = entries
+					entries, _ = e.c.Journal.List(ctx, JournalFilter{Method: re.method})
+					journal[re.method] = entries
 				}
 				msg += nearMissHints(entries, re.ID)
 			}

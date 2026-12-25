@@ -27,7 +27,7 @@ The toolbar has two rows. The first is a search box with **Pause** and **Clear**
 
 Select a row to open its detail pane:
 
-- A **why it failed** box explains an error in plain words. For a Management API call with no matching stub it lists how each near-miss stub differs from the call.
+- A **why it failed** box explains an error in plain words. For a Management API call with no matching stub it lists how each near-miss stub differs from the call. For a call that stored data answered ahead of a matching stub, it names the stub.
 - **Copy curl** copies the request as a curl command.
 - **Create stub for this call** opens a stub editor prefilled from the request. It shows on a Management API call that matched no stub or stored object.
 - Headers, request and response bodies (a form body is shown as a table), and the decoded claims of any token in the call.

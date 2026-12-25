@@ -162,16 +162,29 @@ func (s *Store) FindOverride(method, concretePath, opTemplate string, req Matcha
 	return s.findLocked(exact, tmpl, req, true)
 }
 
-// findLocked applies the four-tier precedence over exact and tmpl, skipping
-// non-override entries when overrideOnly is set, and counts the hit. The
-// caller holds s.mu.
-func (s *Store) findLocked(exact, tmpl []Expectation, req MatchableRequest, overrideOnly bool) *Expectation {
-	matched := cmp.Or(
+// Peek returns the expectation Find would serve, without counting a hit.
+func (s *Store) Peek(method, concretePath, opTemplate string, req MatchableRequest) *Expectation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return bestMatch(s.exact[key{Method: method, Path: concretePath}],
+		s.template[key{Method: method, Path: opTemplate}], req, false)
+}
+
+// bestMatch applies the four-tier precedence over exact and tmpl, skipping
+// non-override entries when overrideOnly is set.
+func bestMatch(exact, tmpl []Expectation, req MatchableRequest, overrideOnly bool) *Expectation {
+	return cmp.Or(
 		newestMatch(exact, req, false, overrideOnly),
 		newestMatch(exact, req, true, overrideOnly),
 		newestMatch(tmpl, req, false, overrideOnly),
 		newestMatch(tmpl, req, true, overrideOnly),
 	)
+}
+
+// findLocked is bestMatch that also counts the hit. The caller holds s.mu.
+func (s *Store) findLocked(exact, tmpl []Expectation, req MatchableRequest, overrideOnly bool) *Expectation {
+	matched := bestMatch(exact, tmpl, req, overrideOnly)
 	if matched != nil {
 		if counter := s.hits[matched.ID]; counter != nil {
 			matched.Hits = counter.Add(1)
