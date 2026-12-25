@@ -86108,7 +86108,7 @@
             "description": "`errorCode: \"invalid_query\"` — `keep_seed` is not `true` or `false`, a parameter is repeated, or the query string is malformed.\n"
           }
         },
-        "summary": "Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, signing key, events, journal).",
+        "summary": "Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, failure rules, permissions, mfa-required, clock, signing key, events, journal).",
         "tags": [
           "Expectations"
         ]

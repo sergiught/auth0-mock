@@ -98,7 +98,7 @@ paths:
   /admin0/reset:
     post:
       tags: [Expectations]
-      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, signing key, events, journal).
+      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, failure rules, permissions, mfa-required, clock, signing key, events, journal).
       description: |
         When the mock runs with `SEED_FILE`, the reset then re-applies the
         seed file. Pass `keep_seed=false` to wipe everything, the seed
