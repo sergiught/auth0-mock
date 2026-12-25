@@ -363,7 +363,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FaultRule" }
-        "400": { description: "invalid_body: the body could not be parsed, has unknown fields, or the rule is incomplete or contradicts itself. invalid_path: the mock does not serve the path, or it is an /admin0 route." }
+        "400": { description: "invalid_body: the body could not be parsed, has unknown fields, or the rule is incomplete or contradicts itself. invalid_path: the mock does not serve the path, it is an /admin0 route, or it is /healthz or /readyz in a rule added inside a namespace (these two always answer from outside namespaces, so add the rule without one)." }
     get:
       tags: [Faults]
       summary: List rules in registration order.

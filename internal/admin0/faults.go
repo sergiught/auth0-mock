@@ -10,6 +10,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/faults"
 	"github.com/sergiught/auth0-mock/internal/httperr"
+	"github.com/sergiught/auth0-mock/internal/namespace"
 )
 
 // faultRequest is a rule as a client sends it: a faults.Rule without the ID,
@@ -53,6 +54,13 @@ func (h *PostFaultHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A test must always be able to remove its rules.
 	if rule.Path == "/admin0" || strings.HasPrefix(rule.Path, "/admin0/") {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "admin routes cannot be made to fail", "invalid_path")
+		return
+	}
+	// The namespace dispatcher sends the probes to the default instance, so a
+	// rule for them in a namespace would never apply.
+	if namespace.ID(r.Context()) != "" && (rule.Path == "/healthz" || rule.Path == "/readyz") {
+		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request",
+			"/healthz and /readyz always answer from outside namespaces, so add the rule without one", "invalid_path")
 		return
 	}
 	if h.Serves != nil && !h.Serves(rule.Method, rule.Path) {
