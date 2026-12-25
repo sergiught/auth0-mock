@@ -35,7 +35,7 @@ Features:
   SEED_FILE                    YAML or JSON file of stubs, claims, permissions and stored data to load at start
 
 Checks and allow-lists:
-  TOKEN_ENDPOINT_STRICT        refuse unknown, reused or mismatched codes and refresh tokens, as Auth0 does (default false)
+  TOKEN_ENDPOINT_STRICT        refuse bad codes and refresh tokens, and follow scopes, as Auth0 does (default false)
   BEARER_REQUIRE_SCOPES        Management API calls need a scope the endpoint lists (default true)
   BEARER_REQUIRE_AUDIENCE      audience that Management API tokens must have (default: any)
   SPEC_VALIDATION_STRICT       fail a Management API answer that does not match the API spec (default true)

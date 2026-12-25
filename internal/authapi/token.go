@@ -75,8 +75,10 @@ type TokenHandler struct {
 	// client_id differ from the /authorize request. It also omits
 	// refresh_token when the scope lacks offline_access, rotates refresh
 	// tokens on every use, and fails a reused, revoked or unknown refresh
-	// token, or a different client_id, with 403 invalid_grant. Needs PKCE to
-	// be set.
+	// token, or a different client_id, with 403 invalid_grant. The ID token's
+	// claims follow the scope, a password login with only openid or no scope is
+	// widened, and a refresh does not change the stored scope. Needs PKCE to be
+	// set.
 	Strict bool
 }
 

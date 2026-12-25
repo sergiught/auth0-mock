@@ -52,8 +52,8 @@ type Deps struct {
 	AuthorizeErrors *authorizeerr.Store
 	// TokenEndpointStrict turns on the authorization-code checks at
 	// /oauth/token, drops refresh_token without offline_access, rotates
-	// refresh tokens and makes /oauth/revoke end the chain (see
-	// TokenHandler.Strict).
+	// refresh tokens, makes /oauth/revoke end the chain, and makes the ID token
+	// and /userinfo follow the scope (see TokenHandler.Strict).
 	TokenEndpointStrict bool
 
 	// LoginPage sends logged-out /authorize requests to /u/login, /u/signup or

@@ -9,6 +9,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 ## From release 0.237.0
 
+### Strict mode follows the scopes
+
+- **Who:** you run with `TOKEN_ENDPOINT_STRICT=true`, and a login does not ask for `openid`, `profile` or `email`.
+- **What you see:** no `id_token`, or no name or email in it and in `/userinfo`. Before, they were always there. A password login with only `openid` still gets everything, and its `scope` now lists every standard scope.
+- **What to do:** ask for `openid profile email`, as the Auth0 SDKs do by default.
+
 ### Text after the JSON in the other admin calls is rejected
 
 - **Who:** you set claims, claim mappings, permissions, MFA or the clock through `/admin0`, and the body does not end where its JSON ends. An example is a misplaced brace, as in `{"plan": "pro"}, "role": "admin"}`. Or you send `PUT /admin0/mfa-required` with a field other than `required`.

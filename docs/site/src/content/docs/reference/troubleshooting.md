@@ -162,6 +162,12 @@ Using an old refresh token again also revokes the newest one. Always keep the `r
 
 No refresh token in the response at all? In strict mode one is issued only when the scope includes `offline_access`. Add it to the `/authorize` scope. Without strict mode, any code works and a refresh token is always issued. See [Test strict token handling](/auth0-mock/guides/other-grants/#test-strict-token-handling).
 
+## The ID token has no email in strict mode
+
+With `TOKEN_ENDPOINT_STRICT=true`, from release 0.237.0, the ID token and `/userinfo` follow the scope. `email` comes only with the `email` scope, and the name only with `profile`. Without `openid` there is no `id_token`, and `/userinfo` answers `{}`.
+
+Ask for `openid profile email`, as the Auth0 SDKs do by default. In a code login, set it on `/authorize`, because the scope in the token request is ignored. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode).
+
 ## /u/login or /activate returns 404
 
 `/u/login`, `/u/signup`, `/u/social`, `/u/reset-password/request`, `/u/reset-verify` and `/activate` exist only when `LOGIN_PAGE=true`. By default `/authorize` signs in at once and the response is `404 page not found`.

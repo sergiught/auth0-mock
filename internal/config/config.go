@@ -119,10 +119,10 @@ type Specification struct {
 	// scope lacks offline_access, rotates refresh tokens on every use, and
 	// answers 403 invalid_grant for a reused, revoked or unknown refresh token
 	// or a different client_id; /oauth/revoke then ends the token's whole
-	// chain. Off (default) keeps the lenient behaviour where any code is
-	// accepted, refresh tokens are always issued, old or unknown refresh tokens
-	// keep working and /oauth/revoke is a no-op, so test suites can fabricate
-	// codes freely.
+	// chain. The ID token and /userinfo follow the scope. Off (default) keeps
+	// the lenient behaviour where any code is accepted, refresh tokens are
+	// always issued, old or unknown refresh tokens keep working and
+	// /oauth/revoke is a no-op, so test suites can fabricate codes freely.
 	TokenEndpointStrict bool `env:"TOKEN_ENDPOINT_STRICT"`
 
 	// LoginPage makes /authorize send logged-out browsers to an Auth0-style
