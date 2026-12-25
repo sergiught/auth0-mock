@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -817,6 +818,7 @@ func TestMiddleware_AnswerOfMaxBodyIsLoggedBeforeItIsRead(t *testing.T) {
 	body := strings.Repeat("a", traffic.MaxBody)
 	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body))) // Lets the client finish before the handler returns.
 		_, _ = io.WriteString(w, body)
 	})))
 	defer srv.Close()
