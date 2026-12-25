@@ -118141,7 +118141,6 @@
         "Rules Configs",
         "Self Service Profiles",
         "Sessions",
-        "Signing key",
         "Stats",
         "Supplemental Signals",
         "Tenants",
@@ -118163,6 +118162,7 @@
         "MFA",
         "Expectations",
         "Clock",
+        "Signing key",
         "Event Producer"
       ]
     },
