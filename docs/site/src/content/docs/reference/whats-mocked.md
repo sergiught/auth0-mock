@@ -147,7 +147,7 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/admin0/reset` | POST | Wipe everything: expectations, claims, claim mappings, authorize error rules, permissions, MFA flag, remembered users and refresh tokens, clock, SSE events hub, request journal. From release 0.237.0, it also restores the first signing key, as does a change to the `SEED_FILE` while the mock runs |
+| `/admin0/reset` | POST | Wipe everything: expectations, claims, claim mappings, authorize error rules, permissions, MFA flag, remembered users and refresh tokens, clock, SSE events hub, request journal. From release 0.237.0, it also restores the first signing key. In the default namespace, so does a change to the `SEED_FILE` while the mock runs |
 | `/admin0/reset?keep_seed=false` | POST | From release 0.234.0. Also drop the [seed file](/auth0-mock/guides/seed-file/) state; a plain reset re-applies the seed. Other values get a 400 |
 | `/admin0/export` | GET | From release 0.234.0. Dump expectations, claims, claim mappings, permissions and the MFA flag as a seed file. `?format=yaml` returns YAML; `?detail=true` adds `id` and `hits`. See [Seed file](/auth0-mock/guides/seed-file/) |
 | `/admin0/expectations` | POST / GET / DELETE | Register, list, and clear canned Management API responses; an optional `then` list answers successive calls in sequence ([cookbook](/auth0-mock/guides/stubbing/#test-retries-429-then-200)). `/admin0/expectations/{id}` takes GET / DELETE for one expectation, using the `id` that registering it returned |

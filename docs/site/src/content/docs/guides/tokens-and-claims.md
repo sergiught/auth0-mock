@@ -137,7 +137,7 @@ the clock on cleanup along with every other admin store.
 
 ## Test a signing key rotation
 
-From release 0.237.0. Auth0 rotates the key that signs tokens, and an app has to keep working when it does. `POST /admin0/signing-key/rotate` makes a new key sign tokens. The earlier keys stay in the JWKS, newest first, so their tokens are still accepted.
+From release 0.237.0. Auth0 lets you [rotate the key that signs tokens](https://auth0.com/docs/get-started/tenant-settings/signing-keys/rotate-signing-keys), and an app has to keep working when you do. `POST /admin0/signing-key/rotate` makes a new key sign tokens. The earlier keys stay in the JWKS, newest first, so their tokens are still accepted.
 
 ```bash
 # 1. Mint a token with the first key.
@@ -157,6 +157,13 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/userinfo \
 ```
 
 Tokens minted from now on carry the new `kid`. When your app meets a `kid` it does not know, it should fetch `/.well-known/jwks.json` again instead of refusing the token. To test that, let the app verify one token, rotate, and send it a new one.
+
+JWT libraries cache the JWKS, so at their default settings the app can refuse the new token for a while. Set a short cache time in the test, or wait for it to pass:
+
+- Go, `go-jwt-middleware`: pass `jwks.WithCacheTTL(time.Second)` to `jwks.NewCachingProvider` and wait a second after the rotation. The default is 15 minutes.
+- Node, `express-oauth2-jwt-bearer`: pass `cooldownDuration: 0` to `auth()`. By default it does not fetch the keys again within 30 seconds of the last fetch.
+
+Auth0 [publishes the next key before it uses it](https://auth0.com/docs/get-started/tenant-settings/signing-keys/rotate-signing-keys), but the mock publishes a new key only when it starts to sign with it. So the mock tests the harder case, a `kid` the app has not seen.
 
 Send `revokePrevious` to remove every earlier key, as after a leaked key:
 
@@ -181,4 +188,4 @@ kid, err := c.SigningKey.Rotate(ctx)          // earlier keys stay published
 kid, err = c.SigningKey.RotateAndRevoke(ctx)  // earlier keys are removed
 ```
 
-`POST /admin0/reset` restores the first key, and `auth0mocktest.Bracket(t, c)` does that for you. A change to the `SEED_FILE` while the mock runs restores it too. A rotation never changes the `SIGNING_KEY_FILE`. Each [namespace](/auth0-mock/guides/parallel-tests/) rotates its own keys.
+`POST /admin0/reset` restores the first key, and `auth0mocktest.Bracket(t, c)` does that for you. In the default namespace, a change to the `SEED_FILE` while the mock runs restores it too. A rotation never changes the `SIGNING_KEY_FILE`. Each [namespace](/auth0-mock/guides/parallel-tests/) rotates its own keys.

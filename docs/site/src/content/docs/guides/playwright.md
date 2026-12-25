@@ -207,7 +207,7 @@ test('gets its own permissions', async ({ page, request }) => {
 - A `beforeAll` hook gets its own namespace, which is deleted before the test starts, so set state in the test or in `beforeEach`.
 - Deleting the namespace is the cleanup. The mock allows 256 namespaces at once (`NAMESPACE_MAX`).
 - The header goes on every request the page makes. Chromium blocks calls to another origin that doesn't list `X-Auth0-Mock-Namespace` in `Access-Control-Allow-Headers`.
-- An API that only checks tokens needs no change, because the signing key and issuer are the same in every namespace.
+- An API that only checks tokens needs no change, because the signing key and issuer are the same in every namespace. A test that [rotates the key](/auth0-mock/guides/tokens-and-claims/#test-a-signing-key-rotation) is the exception: it needs the `/ns/<id>` prefix, because a `jwks_uri` outside the namespace does not have the new key.
 - An app that logs in on the server can't use this fixture, because its server doesn't send the header. Give that app a [path prefix](/auth0-mock/guides/parallel-tests/#header-or-prefix) and leave the fixture out, since a request whose header and prefix differ gets a `400`.
 
 ## Reuse a login
