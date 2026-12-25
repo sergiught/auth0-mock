@@ -6,7 +6,6 @@ package admin0
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"net/http"
 	"net/url"
@@ -290,7 +289,7 @@ type PutMFARequiredHandler struct {
 
 func (h *PutMFARequiredHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body mfaRequiredBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -317,7 +316,7 @@ type PutClaimsHandler struct {
 
 func (h *PutClaimsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -356,7 +355,7 @@ type PutClaimMappingsHandler struct {
 
 func (h *PutClaimMappingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -418,7 +417,7 @@ type PutPermissionsHandler struct {
 func (h *PutPermissionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	audience := chi.URLParam(r, "*")
 	var perms []string
-	if err := json.NewDecoder(r.Body).Decode(&perms); err != nil {
+	if err := decodeStrict(r, &perms); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}

@@ -1,7 +1,6 @@
 package admin0
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -29,9 +28,7 @@ import (
 // across major versions; if it ever moves, the unknown-field path
 // degrades to invalid_clock_request, not a hard failure.
 func decodeClockBody(r *http.Request, target any) (errorCode string, err error) {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(target); err != nil {
+	if err := decodeStrict(r, target); err != nil {
 		if strings.HasPrefix(err.Error(), "json: unknown field ") {
 			return "invalid_clock_field", err
 		}

@@ -79,7 +79,7 @@ func TestPostFault_Rejects(t *testing.T) {
 		{"unknown field", `{"path":"/oauth/token","statuss":500}`, "invalid_body", `decode body: json: unknown field "statuss"`},
 		{"id", `{"id":"x","path":"/oauth/token","status":500}`, "invalid_body", `decode body: json: unknown field "id"`},
 		{"malformed json", `{"path":`, "invalid_body", "decode body: unexpected EOF"},
-		{"text after the object", `{"path":"/oauth/token","status":503},"times":1}`, "invalid_body", "decode body: unexpected data after the JSON object"},
+		{"text after the object", `{"path":"/oauth/token","status":503},"times":1}`, "invalid_body", "decode body: unexpected data after the JSON value"},
 		{"no action", `{"path":"/oauth/token"}`, "invalid_body", "set at least one of status, delay and drop"},
 		{"admin root", `{"path":"/admin0","status":500}`, "invalid_path", "admin routes cannot be made to fail"},
 		{"admin route", `{"path":"/admin0/reset","status":500}`, "invalid_path", "admin routes cannot be made to fail"},

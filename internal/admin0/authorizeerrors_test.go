@@ -46,7 +46,7 @@ func TestPostAuthorizeError_Rejects(t *testing.T) {
 		{"unknown field", `{"error":"x","description":"y"}`, "description"},
 		{"malformed json", `{"error":`, "decode body"},
 		{"match not strings", `{"error":"x","match":{"a":1}}`, "decode body"},
-		{"text after the object", `{"error":"x"},"match":{"a":"b"}}`, "decode body: unexpected data after the JSON object"},
+		{"text after the object", `{"error":"x"},"match":{"a":"b"}}`, "decode body: unexpected data after the JSON value"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
