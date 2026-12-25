@@ -253,6 +253,19 @@ func TestDeleteExpectations_One(t *testing.T) {
 	assert.NotNil(t, store.Find("GET", "/api/v2/widgets/xyz", "/api/v2/widgets/{id}", matches.MatchableRequest{}))
 }
 
+func TestDeleteExpectations_AnySpellingOfThePath(t *testing.T) {
+	r, store := newExpectationsRouter(t)
+	for _, path := range []string{"/api/v2/widgets/a|b", "/api/v2/widgets/a%7Cb"} {
+		rec := do(t, r, http.MethodPost, "/admin0/expectations",
+			`{"method":"GET","path":"/api/v2/widgets/a|b","response":{"status":200,"body":{"id":"x"}}}`)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+		rec = do(t, r, http.MethodDelete, "/admin0/expectations", `{"method":"GET","path":"`+path+`"}`)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		assert.Empty(t, store.List(), path)
+	}
+}
+
 func TestDeleteExpectations_ClearsWholeOperationList(t *testing.T) {
 	r, store := newExpectationsRouter(t)
 	do(t, r, http.MethodPost, "/admin0/expectations",

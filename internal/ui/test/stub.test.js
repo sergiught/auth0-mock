@@ -7,3 +7,8 @@ test('stubFromEntry', () => {
     method: 'GET', path: '/api/v2/users/auth0|1', response: { status: 200, body: {} },
   });
 });
+
+test('stubFromEntry keeps a slash inside an ID escaped', () => {
+  const entry = { method: 'GET', path: '/api/v2/users/a/b', rawPath: '/api/v2/users/a%2Fb', status: 404 };
+  assert.equal(stubFromEntry(entry).path, '/api/v2/users/a%2Fb');
+});

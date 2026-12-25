@@ -85,6 +85,27 @@ func TestPrepareNormalises(t *testing.T) {
 	require.Equal(t, "/api/v2/users/{id}", e.Path)
 }
 
+// Two spellings of one path are one slot, so the second stub replaces the first.
+func TestPreparePathSpelling(t *testing.T) {
+	v := newValidator(t)
+	prepare := func(path string) matches.Expectation {
+		t.Helper()
+		e, err := matches.Prepare(v, matches.Registration{Method: "GET", Path: path, Response: matches.ResponseDef{Status: 404}})
+		require.NoError(t, err)
+		return e
+	}
+	escaped := prepare("/api/v2/users/auth0%7C1")
+	require.Equal(t, "/api/v2/users/auth0|1", escaped.Path)
+	require.True(t, matches.SameTarget(escaped, prepare("/api/v2/users/auth0|1")))
+
+	// Listed and exported stubs carry this path, so it must prepare to itself.
+	for _, path := range []string{"/api/v2/users/a%2Fb", "/api/v2/users/100%25", "/api/v2/users/%7Bid%7D"} {
+		e := prepare(path)
+		require.Equal(t, path, e.Path)
+		require.Equal(t, matches.KindExact, e.Kind)
+	}
+}
+
 func TestSameTarget(t *testing.T) {
 	a := matches.Expectation{Method: "GET", Path: "/api/v2/users", Kind: matches.KindExact,
 		Request: &matches.RequestMatcher{Query: map[string][]string{"q": {"a"}}}}

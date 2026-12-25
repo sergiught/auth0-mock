@@ -108,7 +108,11 @@ func (h *DeleteExpectationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 			"method and path are required to clear one operation's expectations", "invalid_body")
 		return
 	}
-	h.Store.ResetEndpoint(p.Method, p.Path, matches.KindOf(p.Path))
+	kind := matches.KindOf(p.Path)
+	if kind == matches.KindExact {
+		p.Path = matches.CanonicalPath(p.Path)
+	}
+	h.Store.ResetEndpoint(p.Method, p.Path, kind)
 	w.WriteHeader(http.StatusNoContent)
 }
 

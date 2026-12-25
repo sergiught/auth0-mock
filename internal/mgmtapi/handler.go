@@ -86,9 +86,10 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Headers: r.Header,
 		Body:    body,
 	}
+	path := matches.CanonicalPath(r.URL.EscapedPath())
 	if storeHandles {
 		// A stub registered with override wins over the store.
-		if exp := h.Store.FindOverride(r.Method, r.URL.Path, h.Op.Template, req); exp != nil {
+		if exp := h.Store.FindOverride(r.Method, path, h.Op.Template, req); exp != nil {
 			h.respond(w, r, exp, body)
 			return
 		}
@@ -96,7 +97,7 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Mgmt.Serve(w, r, h.Op, body)
 		return
 	}
-	exp := h.Store.Find(r.Method, r.URL.Path, h.Op.Template, req)
+	exp := h.Store.Find(r.Method, path, h.Op.Template, req)
 	if exp == nil && h.Fallback != nil {
 		journal.MarkStored(r.Context())
 		// Validation wrote the schema defaults into the body; hand on what was sent.
@@ -115,10 +116,10 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return op.Template
 		}
-		nm := h.Store.NearMisses(r.Method, r.URL.Path, h.Op.Template, req, templateOf)
+		nm := h.Store.NearMisses(r.Method, path, h.Op.Template, req, templateOf)
 		journal.MarkNoMatch(r.Context(), nm)
 		httperr.WriteMgmt(w, http.StatusNotFound, "Not Found",
-			noMatchMessage(r.Method, r.URL.Path, h.Op.Template, nm), "no_match")
+			noMatchMessage(r.Method, path, h.Op.Template, nm), "no_match")
 		return
 	}
 	h.respond(w, r, exp, body)
@@ -128,13 +129,14 @@ func (h *GenericHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // not come first, and returns it as a near miss lacking override. It returns
 // nil when no stub matches.
 func (h *GenericHandler) skippedStub(r *http.Request, req matches.MatchableRequest) []matches.NearMiss {
-	exp := h.Store.Peek(r.Method, r.URL.Path, h.Op.Template, req)
+	path := matches.CanonicalPath(r.URL.EscapedPath())
+	exp := h.Store.Peek(r.Method, path, h.Op.Template, req)
 	// An override stub here was registered after FindOverride looked.
 	if exp == nil || exp.Override {
 		return nil
 	}
 
-	h.Log.Warn().Str("method", r.Method).Str("path", r.URL.Path).Str("expectation_id", exp.ID).
+	h.Log.Warn().Str("method", r.Method).Str("path", path).Str("expectation_id", exp.ID).
 		Msg(`MGMT_STORE answered instead of a matching stub; add "override": true to the stub to let it answer`)
 
 	return []matches.NearMiss{{
@@ -242,7 +244,7 @@ type eventsHandler struct {
 }
 
 func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	exp := h.stubs.Store.Find(r.Method, r.URL.Path, h.stubs.Op.Template, matches.MatchableRequest{
+	exp := h.stubs.Store.Find(r.Method, matches.CanonicalPath(r.URL.EscapedPath()), h.stubs.Op.Template, matches.MatchableRequest{
 		Query:   r.URL.Query(),
 		Headers: r.Header,
 	})

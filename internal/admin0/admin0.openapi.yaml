@@ -1256,7 +1256,8 @@ components:
           type: string
           description: |
             Target operation path — concrete (`/api/v2/users/auth0|1`) or an
-            OpenAPI template (`/api/v2/users/{id}`).
+            OpenAPI template (`/api/v2/users/{id}`). An ID may be written escaped
+            or not; write a slash inside an ID as `%2F`.
           example: /api/v2/users
         request:
           $ref: "#/components/schemas/RequestMatcher"

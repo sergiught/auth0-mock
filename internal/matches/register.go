@@ -41,7 +41,8 @@ func (e *RegistrationError) Error() string { return e.Message }
 // Prepare validates r against the Management API spec and returns the
 // Expectation ready for Store.Put: method upper-cased, an empty matcher
 // normalised to nil, Kind set, and Path set to the spec template for
-// template paths. The error is always a *RegistrationError.
+// template paths and to its CanonicalPath otherwise. The error is always a
+// *RegistrationError.
 func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	r.Method = strings.ToUpper(r.Method)
 	if r.Method == "" || r.Path == "" {
@@ -77,7 +78,7 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 		return Expectation{}, err
 	}
 	kind := KindOf(r.Path)
-	storePath := r.Path
+	storePath := CanonicalPath(r.Path)
 	if kind == KindTemplate {
 		storePath = op.Template
 	}

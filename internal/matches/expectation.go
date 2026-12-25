@@ -8,6 +8,7 @@ package matches
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 
 	"github.com/sergiught/auth0-mock/internal/tmpl"
@@ -120,4 +121,23 @@ func KindOf(path string) Kind {
 		return KindTemplate
 	}
 	return KindExact
+}
+
+// segmentEscaper escapes what would change the meaning of a path if it stood
+// unescaped in an ID: a slash, a brace, and the percent sign itself.
+var segmentEscaper = strings.NewReplacer("%", "%25", "/", "%2F", "{", "%7B", "}", "%7D")
+
+// CanonicalPath returns the one spelling of a concrete path that stubs are
+// stored and looked up under, so auth0%7C1 and auth0|1 are the same ID. A slash
+// inside an ID stays escaped: users/x%2Froles is a user, users/x/roles is not.
+func CanonicalPath(path string) string {
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		// A segment that is not a valid escape is taken as it is.
+		if s, err := url.PathUnescape(segment); err == nil {
+			segment = s
+		}
+		segments[i] = segmentEscaper.Replace(segment)
+	}
+	return strings.Join(segments, "/")
 }
