@@ -164,7 +164,8 @@ func TestRefreshTokenTTL_DroppedToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sessions := session.NewStore()
 			r, _, clk := newExpiryRouter(t, func(d *Deps) { d.RefreshTokenTTL, d.Sessions = time.Hour, sessions })
-			clk.Advance(999 * time.Millisecond)
+			// A date after 2262, which UnixNano can't hold, with a fraction of a second.
+			clk.Advance(290*365*24*time.Hour + 999*time.Millisecond)
 			token := passwordLogin(t, r, nil).RefreshToken
 			for i := range session.MaxEntries {
 				sessions.RememberRefresh(strconv.Itoa(i), session.Grant{})

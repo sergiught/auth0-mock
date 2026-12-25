@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -156,7 +155,7 @@ func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.G
 	g.Profile = profileOf(idExtra)
 	token := newToken(g.Gen != 0)
 	if !g.ExpiresAt.IsZero() {
-		token += expiryMark + strconv.FormatInt(g.ExpiresAt.UnixNano(), 10)
+		token += expiryMark + g.ExpiresAt.UTC().Format(time.RFC3339Nano)
 	}
 	return token, g
 }
@@ -168,11 +167,8 @@ const expiryMark = ".expires."
 // expiryOf returns the expiry in a refresh token, or zero when it has none.
 func expiryOf(token string) time.Time {
 	_, after, _ := strings.Cut(token, expiryMark)
-	nanos, err := strconv.ParseInt(after, 10, 64)
-	if err != nil {
-		return time.Time{}
-	}
-	return time.Unix(0, nanos)
+	expires, _ := time.Parse(time.RFC3339Nano, after)
+	return expires
 }
 
 // storedUserMark starts every refresh token and authorization code the mock
