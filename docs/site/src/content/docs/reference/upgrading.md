@@ -21,6 +21,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 - **What you see:** a `400` with `errorCode: "invalid_body"`, and a message such as `decode body: json: unknown field "overide"`. Before, the mock stored the stub without that field, so a stub with a misspelled condition matched every call.
 - **What to do:** fix the name in the message, or remove the field. See [Stubbing the Management API](/auth0-mock/guides/stubbing/) for the fields a stub can have. You can still post back a stub that you listed or exported: its `id` and `hits` are accepted and ignored. ([#208](https://github.com/sergiught/auth0-mock/pull/208))
 
+### Permissions for an escaped audience reach the token
+
+- **Who:** you set permissions for an audience that is a URL, with the Go client or with the slashes escaped. An example is `PUT /admin0/permissions/https:%2F%2Fapi.example.com%2F`.
+- **What you see:** a token for `https://api.example.com/` now has those permissions. Before, the mock stored them under the escaped name, so the token had none.
+- **What to do:** nothing in most cases. If you use a seed file that you exported from an older release, look for escaped names under `permissions` and write them without escapes. ([#216](https://github.com/sergiught/auth0-mock/pull/216))
+
 ## From release 0.236.0
 
 ### `ISSUER_URL` is checked at startup

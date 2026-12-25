@@ -558,6 +558,45 @@ func TestPermissions_PutGetDeletePerAudience(t *testing.T) {
 	assert.Nil(t, d.Permissions.Get("myapi"))
 }
 
+// The Go client escapes the slashes of a URL audience; curl and the web UI
+// send them as they are. Both must mean the same audience.
+func TestPermissions_EscapedAudience(t *testing.T) {
+	d := newDeps()
+	r := newRouter(d)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w
+	}
+
+	require.Equal(t, 204, do("PUT", "/admin0/permissions/https:%2F%2Fapi.example.com%2F", `["read:users"]`).Code)
+	assert.Equal(t, map[string][]string{"https://api.example.com/": {"read:users"}}, d.Permissions.All())
+
+	assert.JSONEq(t, `["read:users"]`, do("GET", "/admin0/permissions/https:%2F%2Fapi.example.com%2F", "").Body.String())
+	assert.JSONEq(t, `["read:users"]`, do("GET", "/admin0/permissions/https://api.example.com/", "").Body.String())
+
+	require.Equal(t, 204, do("DELETE", "/admin0/permissions/https:%2F%2Fapi.example.com%2F", "").Code)
+	assert.Empty(t, d.Permissions.All())
+
+	// The audience is unescaped only once.
+	require.Equal(t, 204, do("PUT", "/admin0/permissions/a%2Fb%252Fc", `["x"]`).Code)
+	assert.Equal(t, []string{"x"}, d.Permissions.Get("a/b%2Fc"))
+}
+
+func TestPermissions_MalformedEscapeIs400(t *testing.T) {
+	router := newRouter(newDeps())
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		// NewRequest refuses a bad escape, so point the raw path at it afterwards.
+		req := httptest.NewRequest(method, "/admin0/permissions/x", strings.NewReader(`["a"]`))
+		req.URL.Path = "/admin0/permissions/%zz"
+		req.URL.RawPath = "/admin0/permissions/%zz"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		assert.Equal(t, 400, w.Code, method)
+		assert.Contains(t, w.Body.String(), "invalid audience: ", method)
+	}
+}
+
 func TestPermissions_ListAndDeleteAll(t *testing.T) {
 	d := newDeps()
 	r := newRouter(d)
