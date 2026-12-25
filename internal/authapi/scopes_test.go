@@ -294,11 +294,9 @@ func TestStrictScopes_RefreshAudience(t *testing.T) {
 	}
 }
 
-func TestDiscovery_PhoneScopeInStrictMode(t *testing.T) {
-	for strict, want := range map[bool][]any{
-		false: {"openid", "profile", "email", "offline_access"},
-		true:  {"openid", "profile", "email", "offline_access", "phone"},
-	} {
+func TestDiscovery_ListsEveryStandardScope(t *testing.T) {
+	want := []any{"openid", "profile", "email", "address", "phone", "offline_access"}
+	for _, strict := range []bool{false, true} {
 		for _, issuer := range []string{"https://mock/", "auto"} {
 			r := chi.NewRouter()
 			Mount(Deps{
