@@ -13,7 +13,7 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 - **Who:** you run with `TOKEN_ENDPOINT_STRICT=true`, and the scope your app asks for lacks at least one of `openid`, `profile` and `email`, or lacks `phone` in an SMS login. An example is `openid offline_access`. This also applies if you replace the `scope` claim of the access token with a claim you set.
 - **What you see:** the ID token and `/userinfo` do not have the name, the email or the phone number whose scope is missing. Without `openid` there is no `id_token`, and `/userinfo` answers `{}`, also for a `client_credentials` token. Before, the scope made no difference. A password login with no scope, or with only `openid`, still gets everything, and its `scope` now lists every standard scope. A refresh with a smaller `scope` no longer changes the scope of the next refresh, and a refresh can no longer add one of these scopes.
-- **What to do:** ask for `openid profile email`, as the Auth0 SDKs do by default, and add `phone` if you need the phone number. A `scope` claim you set needs them too, as one string. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode).
+- **What to do:** ask for `openid profile email`, as the Auth0 SDKs do by default, and add `phone` if you need the phone number. A `scope` claim you set needs them too, as one string. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode). ([#220](https://github.com/sergiught/auth0-mock/pull/220))
 
 ### Text after the JSON in the other admin calls is rejected
 
