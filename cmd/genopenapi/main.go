@@ -214,7 +214,10 @@ func applyTagGroups(base *openapi3.T) {
 	// Tags contributed by each non-Mgmt surface fragment. Everything else is a
 	// real Auth0 Management API tag and falls into the Management API group.
 	authAPITags := []string{"OAuth & OIDC", "Database Connections", "Passwordless"}
-	admin0Tags := []string{"Claims", "Permissions", "MFA", "Expectations", "Clock", "Signing key", "Event Producer", "Faults"}
+	admin0Tags := []string{
+		"Claims", "Claim Mappings", "Permissions", "MFA", "Expectations", "Journal", "Traffic",
+		"Authorize errors", "Faults", "Clock", "Signing key", "Event Producer", "Namespaces",
+	}
 	serviceTags := []string{"Service"}
 
 	fragment := map[string]struct{}{}
