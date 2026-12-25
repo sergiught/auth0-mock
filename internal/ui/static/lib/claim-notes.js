@@ -28,12 +28,14 @@ function lastParam(mappings, name, sent) {
 const holds = (claims, name, value) => Object.hasOwn(claims, name) && JSON.stringify(claims[name]) === JSON.stringify(value);
 
 // pastedCtx picks what the notes of a pasted token need. ctx is for an access token, and ctx.idToken holds what
-// differs for an ID token. Every ID token has auth_time. gty and scope belong to an access token, unless they are
-// set as claims of ID tokens.
+// differs for an ID token. The mock puts auth_time in every ID token, and only an access token gets gty and scope
+// from it. A value that is set as a claim for the other kind of token says nothing.
 export function pastedCtx(ctx, payload) {
-  const { idTokenClaims = {}, userClaims = [] } = ctx.idToken || {};
-  const access = (name) => Object.hasOwn(payload, name) && ![idTokenClaims, ...userClaims].some((c) => holds(c, name, payload[name]));
-  return Object.hasOwn(payload, 'auth_time') && !access('gty') && !access('scope') ? { ...ctx, ...ctx.idToken } : ctx;
+  const id = ctx.idToken || {};
+  const fromMock = (name, ...set) => Object.hasOwn(payload, name) && !set.some((c) => holds(c || {}, name, payload[name]));
+  const idSet = [id.idTokenClaims, ...(id.userClaims || [])];
+  const isID = fromMock('auth_time', ctx.globalClaims, ...(ctx.userClaims || [])) && !fromMock('gty', ...idSet) && !fromMock('scope', ...idSet);
+  return isID ? { ...ctx, ...id } : ctx;
 }
 
 export function claimNote(name, value, { globalClaims = {}, idTokenClaims = {}, userClaims = [], overlayAudiences = [], mappings = {}, aud, params } = {}) {
