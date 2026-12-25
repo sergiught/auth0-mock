@@ -9,7 +9,7 @@ Every tagged release ships with a Cosign signature on each Docker image and an S
 
 [//]: # (x-release-please-start-version)
 
-**Verify a Docker image** (keyless signing — no shared secret required). Replace `X.Y.Z` with the tag you want to verify, e.g. `0.236.0`:
+**Verify a Docker image** (keyless signing — no shared secret required). Replace `X.Y.Z` with the tag you want to verify, e.g. `0.237.0`:
 
 [//]: # (x-release-please-end)
 
