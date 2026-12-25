@@ -43,7 +43,7 @@ archives:
       {{- if eq .Arch "amd64" }}x86_64
       {{- else if eq .Arch "386" }}i386
       {{- else }}{{ .Arch }}{{ end }}
-    format: tar.gz
+    formats: [tar.gz]
     files:
       - LICENSE
       - NOTICE
@@ -116,143 +116,63 @@ snapshot:
 changelog:
   disable: true
 
-# ── Docker (multi-arch via per-platform images + manifests) ─────────────────
+# ── Docker (one multi-arch image per registry) ──────────────────────────────
 #
-# Split into per-registry entries so each can be skip_push'd independently.
-# Docker Hub pushes are gated on DOCKERHUB_USERNAME (passed through from
-# release.yml's env) so first-release / fork runs without Docker Hub creds
-# publish to GHCR alone instead of failing the whole pipeline on a 10×
-# retry against an unauthenticated docker.io. GHCR uses GITHUB_TOKEN and
-# is always authenticated.
+# One entry per registry, because docker_signs picks what to sign by entry id
+# and only the GHCR image is signed. Both entries build the same thing in the
+# same BuildKit builder, which runs the shared steps once, so both registries
+# get the same digest.
+#
+# An image with an empty name is skipped. So first-release / fork runs without
+# DOCKERHUB_USERNAME (passed through from release.yml's env) publish to GHCR
+# alone. GHCR uses GITHUB_TOKEN and is always authenticated.
+#
+# Each image is built and pushed in one step, so `--skip=publish` builds none.
+# A `--snapshot` run builds one local image per platform and pushes nothing.
 
-dockers:
-  # ── GHCR — always pushed ─────────────────────────────────────────────────
-  - id: ghcr-linux-amd64
-    use: buildx
-    goos: linux
-    goarch: amd64
+dockers_v2:
+  - &image
+    id: ghcr
+    images:
+      - 'ghcr.io/sergiught/auth0-mock'
+    tags:
+      - '{{ .Version }}'
+      - latest
     dockerfile: Dockerfile.release
-    image_templates:
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-    build_flag_templates:
-      - '--platform=linux/amd64'
-      - '--label=org.opencontainers.image.title={{ .ProjectName }}'
-      - '--label=org.opencontainers.image.description=Drop-in mock of Auth0''s Authentication and Management APIs.'
-      - '--label=org.opencontainers.image.url=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.source=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.version={{ .Version }}'
-      - '--label=org.opencontainers.image.revision={{ .FullCommit }}'
-      - '--label=org.opencontainers.image.created={{ .Date }}'
-      - '--label=org.opencontainers.image.licenses=MIT'
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: '{{ .ProjectName }}'
+      org.opencontainers.image.description: 'Drop-in mock of Auth0''s Authentication and Management APIs.'
+      org.opencontainers.image.url: 'https://github.com/sergiught/auth0-mock'
+      org.opencontainers.image.source: 'https://github.com/sergiught/auth0-mock'
+      org.opencontainers.image.version: '{{ .Version }}'
+      org.opencontainers.image.revision: '{{ .FullCommit }}'
+      org.opencontainers.image.created: '{{ .Date }}'
+      org.opencontainers.image.licenses: MIT
     extra_files:
       - LICENSE
       - NOTICE
       - licenses
+    # No attestations: each one adds an "unknown/unknown" platform to the
+    # image, and the provenance differs per build, so the digests would too.
+    sbom: false
+    flags:
+      - '--provenance=false'
 
-  - id: ghcr-linux-arm64
-    use: buildx
-    goos: linux
-    goarch: arm64
-    dockerfile: Dockerfile.release
-    image_templates:
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-arm64'
-    build_flag_templates:
-      - '--platform=linux/arm64'
-      - '--label=org.opencontainers.image.title={{ .ProjectName }}'
-      - '--label=org.opencontainers.image.description=Drop-in mock of Auth0''s Authentication and Management APIs.'
-      - '--label=org.opencontainers.image.url=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.source=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.version={{ .Version }}'
-      - '--label=org.opencontainers.image.revision={{ .FullCommit }}'
-      - '--label=org.opencontainers.image.created={{ .Date }}'
-      - '--label=org.opencontainers.image.licenses=MIT'
-    extra_files:
-      - LICENSE
-      - NOTICE
-      - licenses
-
-  # ── Docker Hub — skip_push templated on DOCKERHUB_USERNAME presence ──────
-  - id: dockerhub-linux-amd64
-    use: buildx
-    goos: linux
-    goarch: amd64
-    dockerfile: Dockerfile.release
-    skip_push: '{{ if eq (envOrDefault "DOCKERHUB_USERNAME" "") "" }}true{{ else }}false{{ end }}'
-    image_templates:
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-    build_flag_templates:
-      - '--platform=linux/amd64'
-      - '--label=org.opencontainers.image.title={{ .ProjectName }}'
-      - '--label=org.opencontainers.image.description=Drop-in mock of Auth0''s Authentication and Management APIs.'
-      - '--label=org.opencontainers.image.url=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.source=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.version={{ .Version }}'
-      - '--label=org.opencontainers.image.revision={{ .FullCommit }}'
-      - '--label=org.opencontainers.image.created={{ .Date }}'
-      - '--label=org.opencontainers.image.licenses=MIT'
-    extra_files:
-      - LICENSE
-      - NOTICE
-      - licenses
-
-  - id: dockerhub-linux-arm64
-    use: buildx
-    goos: linux
-    goarch: arm64
-    dockerfile: Dockerfile.release
-    skip_push: '{{ if eq (envOrDefault "DOCKERHUB_USERNAME" "") "" }}true{{ else }}false{{ end }}'
-    image_templates:
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-arm64'
-    build_flag_templates:
-      - '--platform=linux/arm64'
-      - '--label=org.opencontainers.image.title={{ .ProjectName }}'
-      - '--label=org.opencontainers.image.description=Drop-in mock of Auth0''s Authentication and Management APIs.'
-      - '--label=org.opencontainers.image.url=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.source=https://github.com/sergiught/auth0-mock'
-      - '--label=org.opencontainers.image.version={{ .Version }}'
-      - '--label=org.opencontainers.image.revision={{ .FullCommit }}'
-      - '--label=org.opencontainers.image.created={{ .Date }}'
-      - '--label=org.opencontainers.image.licenses=MIT'
-    extra_files:
-      - LICENSE
-      - NOTICE
-      - licenses
-
-docker_manifests:
-  # GHCR — always pushed; cosign-signed via the docker_signs block below.
-  - id: ghcr-version
-    name_template: 'ghcr.io/sergiught/auth0-mock:{{ .Version }}'
-    image_templates:
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-arm64'
-  - id: ghcr-latest
-    name_template: 'ghcr.io/sergiught/auth0-mock:latest'
-    image_templates:
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-      - 'ghcr.io/sergiught/auth0-mock:{{ .Version }}-arm64'
-  # Docker Hub — skip_push templated on DOCKERHUB_USERNAME presence.
   # Not currently cosign-signed (the canonical signed surface is GHCR);
   # adopters who need attestation can pull the digest-equivalent image
   # from ghcr.io and verify there.
-  - id: dockerhub-version
-    name_template: 'docker.io/sergiught/auth0-mock:{{ .Version }}'
-    skip_push: '{{ if eq (envOrDefault "DOCKERHUB_USERNAME" "") "" }}true{{ else }}false{{ end }}'
-    image_templates:
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-arm64'
-  - id: dockerhub-latest
-    name_template: 'docker.io/sergiught/auth0-mock:latest'
-    skip_push: '{{ if eq (envOrDefault "DOCKERHUB_USERNAME" "") "" }}true{{ else }}false{{ end }}'
-    image_templates:
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-amd64'
-      - 'docker.io/sergiught/auth0-mock:{{ .Version }}-arm64'
+  - <<: *image
+    id: dockerhub
+    images:
+      - '{{ if ne (envOrDefault "DOCKERHUB_USERNAME" "") "" }}docker.io/sergiught/auth0-mock{{ end }}'
 
-# Cosign keyless signing for the GHCR manifests only. Uses the workflow's
-# OIDC token (id-token: write) — no long-lived key to manage. Docker Hub
-# manifests aren't signed by this workflow because they're skip_push'd
-# when DOCKERHUB_USERNAME isn't set, which would break cosign sign on
-# the non-pushed digest. GHCR is the canonical signed surface; adopters
-# pulling the docker.io mirror can verify the equivalent GHCR digest.
+# Cosign keyless signing for the GHCR image only. Uses the workflow's
+# OIDC token (id-token: write) — no long-lived key to manage. GHCR is the
+# canonical signed surface; adopters pulling the docker.io mirror can verify
+# the equivalent GHCR digest.
 #
 # Verify with (matches the regex published at https://sergiu.dev/auth0-mock/reference/verifying-releases/ + docs/DOCKERHUB.md):
 #   cosign verify \
@@ -261,8 +181,7 @@ docker_manifests:
 #     ghcr.io/sergiught/auth0-mock:X.Y.Z
 docker_signs:
   - cmd: cosign
-    artifacts: manifests
-    ids: [ghcr-version, ghcr-latest]
+    ids: [ghcr]
     args:
       - 'sign'
       - '--yes'
