@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := sync.OnceValue(func() string { return routePattern(routes, r) })
 			isPath := func(path string) bool {
-				return path == r.URL.Path || path == r.URL.EscapedPath() || path == pattern()
+				return samePath(path, r.URL.EscapedPath()) || path == pattern()
 			}
 			if !s.Applies(r.Method, isPath) {
 				next.ServeHTTP(w, r)
@@ -63,6 +64,22 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 			}
 		})
 	}
+}
+
+// samePath compares two paths segment by segment, each one unescaped: a rule
+// may write an ID as auth0|x or auth0%7Cx, and a %2F stays part of its ID.
+func samePath(a, b string) bool {
+	return slices.EqualFunc(strings.Split(a, "/"), strings.Split(b, "/"), func(x, y string) bool {
+		return unescape(x) == unescape(y)
+	})
+}
+
+// unescape returns segment as it is when it holds an invalid escape.
+func unescape(segment string) string {
+	if s, err := url.PathUnescape(segment); err == nil {
+		return s
+	}
+	return segment
 }
 
 // params collects what a rule's match is compared with: the query values, and

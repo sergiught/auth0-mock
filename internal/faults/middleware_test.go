@@ -289,6 +289,10 @@ func TestMiddlewareTemplatePath(t *testing.T) {
 		{"/api/v2/users/{id}", "/api/v2/users/a%2Fb", 500},
 		{"/api/v2/users/auth0|x", "/api/v2/users/auth0%7Cx", 500},
 		{"/api/v2/users/auth0%7Cx", "/api/v2/users/auth0%7Cx", 500},
+		{"/api/v2/users/a%2Fb", "/api/v2/users/a%2Fb", 500},
+		{"/api/v2/users/auth0|a%2Fb", "/api/v2/users/auth0%7Ca%2Fb", 500},
+		{"/api/v2/users/alice/roles", "/api/v2/users/alice%2Froles", 200},
+		{"/api/v2/users/100%", "/api/v2/users/100%25", 500},
 		{"/api/v2/users/auth0|x", "/api/v2/users/other", 200},
 		{"/api/v2/users/{id}", "/api/v2/users", 405},
 	}

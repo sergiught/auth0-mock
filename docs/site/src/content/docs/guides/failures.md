@@ -138,7 +138,7 @@ curl -s -X DELETE http://localhost:8080/admin0/faults
 
 | Field | Meaning |
 |---|---|
-| `path` | Required. A concrete path (`/oauth/token`, `/api/v2/users/auth0\|123`) or a route template as the mock serves it (`/api/v2/users/{id}`) |
+| `path` | Required. A concrete path (`/oauth/token`, `/api/v2/users/auth0\|123`) or a route template as the mock serves it (`/api/v2/users/{id}`). Write a slash inside an ID as `%2F` |
 | `method` | One HTTP method. If you leave it out, the rule covers every method |
 | `match` | Query or body fields the call must carry, each with exactly this value. Body fields are read from a form, or from the top level of a JSON object |
 | `status` | From 200 to 599. Answered in place of the real response |
