@@ -860,3 +860,45 @@ func TestDebugDumpReportsADroppedRequest(t *testing.T) {
 	assert.Contains(t, logs.String(), `"message":"← GET /x dropped"`)
 	assert.NotContains(t, logs.String(), "200")
 }
+
+func crash(http.ResponseWriter, *http.Request) { panic("boom") }
+
+// serveCrash runs crash behind Recovery and mw, and returns the printed stack
+// and the status sent.
+func serveCrash(t *testing.T, log zerolog.Logger, mw func(http.Handler) http.Handler) (string, int) {
+	t.Helper()
+	var stack bytes.Buffer
+	prev := recoveryStackOut
+	recoveryStackOut = &stack
+	t.Cleanup(func() { recoveryStackOut = prev })
+
+	rec := httptest.NewRecorder()
+	Recovery(log)(mw(http.HandlerFunc(crash))).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	return stack.String(), rec.Code
+}
+
+func TestLoggingDoesNotCallACrashDropped(t *testing.T) {
+	var logs bytes.Buffer
+	log := zerolog.New(&logs)
+
+	stack, code := serveCrash(t, log, Logging(log))
+
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, logs.String(), "dropped")
+	assert.NotContains(t, logs.String(), `"message":"GET /x`)
+	assert.Contains(t, logs.String(), `"message":"panic recovered: GET /x"`)
+	assert.Contains(t, stack, "middleware.crash(")
+}
+
+func TestDebugDumpDoesNotCallACrashDropped(t *testing.T) {
+	var logs, bodies bytes.Buffer
+	log := zerolog.New(&logs)
+
+	stack, code := serveCrash(t, log, DebugDump(log, &bodies))
+
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, logs.String(), "dropped")
+	assert.Contains(t, logs.String(), `"message":"← GET /x 200"`)
+	assert.Contains(t, logs.String(), `"message":"panic recovered: GET /x"`)
+	assert.Contains(t, stack, "middleware.crash(")
+}

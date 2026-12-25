@@ -71,7 +71,7 @@ func Recovery(log zerolog.Logger) func(http.Handler) http.Handler {
 				if rec == nil {
 					return
 				}
-				if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				if isAbort(rec) {
 					panic(rec)
 				}
 				log.Error().
@@ -85,6 +85,13 @@ func Recovery(log zerolog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// isAbort reports whether the recovered value asks net/http to close the
+// connection without an answer.
+func isAbort(rec any) bool {
+	err, ok := rec.(error)
+	return ok && errors.Is(err, http.ErrAbortHandler)
 }
 
 // statusRecorder wraps http.ResponseWriter to capture status code and bytes.
@@ -239,10 +246,14 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 			rec := &debugRecorder{ResponseWriter: w, body: &bytes.Buffer{}}
 			// Defer the response-side dump so a handler panic doesn't
 			// swallow it: the defer runs and the blank-line separator
-			// fires either way. A response that never started is
-			// reported as dropped.
-			finished := false
+			// fires either way. A request aborted before its response
+			// started is reported as dropped. The panic goes on to
+			// Recovery, and its stack keeps the original frames.
 			defer func() {
+				p := recover()
+				if p != nil {
+					defer panic(p)
+				}
 				respCT := rec.Header().Get("Content-Type")
 				debugDumpMu.Lock()
 				defer debugDumpMu.Unlock()
@@ -277,7 +288,7 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 					respEvent = respEvent.Str("headers", respHeaders)
 				}
 				status := strconv.Itoa(rec.statusOrOK())
-				if !finished && rec.status == 0 {
+				if isAbort(p) && rec.status == 0 {
 					status = "dropped"
 				}
 				respEvent.Msgf("← %s %s %s", r.Method, r.URL.Path, status)
@@ -292,7 +303,6 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 				_, _ = fmt.Fprintln(bodyOut)
 			}()
 			next.ServeHTTP(rec, r)
-			finished = true
 		})
 	}
 }
@@ -736,11 +746,18 @@ func Logging(log zerolog.Logger) func(http.Handler) http.Handler {
 			}
 			start := time.Now()
 			sr := &statusRecorder{ResponseWriter: w}
-			finished := false
-			// Deferred without recover, so a panic goes on with its stack.
+			// An aborted request is still logged. Any other panic is left
+			// to Recovery, whose stack keeps the original frames.
 			defer func() {
+				p := recover()
+				if p != nil {
+					defer panic(p)
+					if !isAbort(p) {
+						return
+					}
+				}
 				status := strconv.Itoa(sr.status)
-				if !finished && sr.status == 0 {
+				if p != nil && sr.status == 0 {
 					status = "dropped"
 				}
 				log.Info().
@@ -755,7 +772,6 @@ func Logging(log zerolog.Logger) func(http.Handler) http.Handler {
 					Msgf("%s %s %s", r.Method, r.URL.Path, status)
 			}()
 			next.ServeHTTP(sr, r)
-			finished = true
 		})
 	}
 }
