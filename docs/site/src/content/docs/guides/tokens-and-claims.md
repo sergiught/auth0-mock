@@ -47,7 +47,7 @@ echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq '.role, .org_id'
 # => "o-42"
 ```
 
-**Organization claims.** A login, `client_credentials` or token-exchange request with `organization` adds `org_id` (and `org_name` when a name was given) to the access token (and the ID token, when the flow returns one); see [Organizations](/auth0-mock/guides/login-flows/#organizations). Global claims and claim mappings can override them on access tokens. On the ID token, [ID token claims](#put-a-claim-in-the-id-token) can, and [a user's claims](#give-one-user-their-own-claims) can override them on either token.
+**Organization claims.** A login, `client_credentials` or token-exchange request with `organization` adds `org_id` (and `org_name` when a name was given) to the access token (and the ID token, when the flow returns one); see [Organizations](/auth0-mock/guides/login-flows/#organizations). Global claims and claim mappings can override them on access tokens, and [ID token claims](#put-a-claim-in-the-id-token) on ID tokens. [One user's claims](#give-one-user-their-own-claims) can override them on both.
 
 **Custom claims overwrite reserved claims** (`gty`, `azp`, `permissions`, etc.) on purpose, so tests can override anything they need.
 
@@ -145,7 +145,7 @@ curl -s -X POST http://localhost:8080/oauth/token \
   | jq -r .id_token | cut -d. -f2 | base64 -d 2>/dev/null | jq -c .aud
 # => "another-app"
 
-# Your app should refuse this login. Then put the mock back:
+# Your app should refuse this login. Then remove the claim:
 curl -X DELETE http://localhost:8080/admin0/claims/id-token
 ```
 
