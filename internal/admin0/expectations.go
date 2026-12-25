@@ -15,6 +15,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 )
 
 // PostExpectationHandler registers (upserts) an expectation for the Management
@@ -106,7 +107,7 @@ func (h *DeleteExpectationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 			"method and path are required to clear one operation's expectations", "invalid_body")
 		return
 	}
-	h.Store.ResetEndpoint(p.Method, p.Path, matches.KindOf(p.Path))
+	h.Store.ResetEndpoint(p.Method, stubpath.Canonical(p.Path), matches.KindOf(p.Path))
 	w.WriteHeader(http.StatusNoContent)
 }
 

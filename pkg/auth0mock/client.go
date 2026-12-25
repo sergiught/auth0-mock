@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 )
 
 // defaultTimeout is the per-request HTTP timeout used when the caller
@@ -164,14 +166,15 @@ func (c *Client) untrackByID(id string) {
 // Method comparison is case-insensitive (via strings.EqualFold) to
 // match the server's normalisation — stubs registered with "get"
 // live in the same bucket as "GET", and ClearOp("GET", ...) Must
-// prune both.
+// prune both. Paths are compared by the spelling the server stores.
 func (c *Client) untrackByMethodPath(method, path string) {
 	c.registeredMu.Lock()
 	defer c.registeredMu.Unlock()
+	path = stubpath.Canonical(path)
 	before := len(c.registered)
 	kept := c.registered[:0]
 	for _, re := range c.registered {
-		if !strings.EqualFold(re.method, method) || re.path != path {
+		if !strings.EqualFold(re.method, method) || stubpath.Canonical(re.path) != path {
 			kept = append(kept, re)
 		}
 	}

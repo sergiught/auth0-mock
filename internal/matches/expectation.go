@@ -8,8 +8,8 @@ package matches
 
 import (
 	"encoding/json"
-	"strings"
 
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 	"github.com/sergiught/auth0-mock/internal/tmpl"
 )
 
@@ -116,7 +116,7 @@ func (r ResponseDef) Tmpl() *tmpl.Template { return r.tmpl }
 // KindOf reports whether path is a concrete URL (KindExact) or an OpenAPI
 // path template containing a "{...}" segment (KindTemplate).
 func KindOf(path string) Kind {
-	if strings.ContainsAny(path, "{}") {
+	if stubpath.IsTemplate(path) {
 		return KindTemplate
 	}
 	return KindExact

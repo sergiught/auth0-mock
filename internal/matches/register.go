@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sergiught/auth0-mock/internal/spec"
+	"github.com/sergiught/auth0-mock/internal/stubpath"
 	"github.com/sergiught/auth0-mock/internal/tmpl"
 )
 
@@ -41,7 +41,8 @@ func (e *RegistrationError) Error() string { return e.Message }
 // Prepare validates r against the Management API spec and returns the
 // Expectation ready for Store.Put: method upper-cased, an empty matcher
 // normalised to nil, Kind set, and Path set to the spec template for
-// template paths. The error is always a *RegistrationError.
+// template paths and to its stubpath.Canonical spelling otherwise. The error is
+// always a *RegistrationError.
 func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	r.Method = strings.ToUpper(r.Method)
 	if r.Method == "" || r.Path == "" {
@@ -50,7 +51,8 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	if r.Response.Status == 0 {
 		return Expectation{}, &RegistrationError{"response.status is required", "invalid_body"}
 	}
-	op, err := v.Resolve(r.Method, r.Path)
+	kind, path := KindOf(r.Path), stubpath.Canonical(r.Path)
+	op, err := v.Resolve(r.Method, path)
 	if err != nil {
 		return Expectation{}, &RegistrationError{"no Management API operation for " + r.Method + " " + r.Path, "unknown_operation"}
 	}
@@ -63,11 +65,11 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 			"invalid_match",
 		}
 	}
-	if msg, code := prepareEntry(v, op, r.Path, "response", &r.Response); msg != "" {
+	if msg, code := prepareEntry(v, op, path, "response", &r.Response); msg != "" {
 		return Expectation{}, &RegistrationError{msg, code}
 	}
 	r.Then = slices.Clone(r.Then)
-	if msg, code := validateThen(v, op, r.Path, r.Then); msg != "" {
+	if msg, code := validateThen(v, op, path, r.Then); msg != "" {
 		return Expectation{}, &RegistrationError{msg, code}
 	}
 	// Normalize an empty request matcher to nil so a catch-all has
@@ -76,14 +78,12 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	if err != nil {
 		return Expectation{}, err
 	}
-	kind := KindOf(r.Path)
-	storePath := r.Path
 	if kind == KindTemplate {
-		storePath = op.Template
+		path = op.Template
 	}
 	return Expectation{
 		Method:   r.Method,
-		Path:     storePath,
+		Path:     path,
 		Kind:     kind,
 		Request:  req,
 		Response: r.Response,
@@ -181,15 +181,17 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	if err != nil {
 		return at + " template: " + err.Error(), "invalid_template"
 	}
-	pathVars := tmpl.PathValues(op.Template, escapedPath(path))
+	pathVars := tmpl.PathValues(op.Template, path)
 	if pathVars == nil {
 		pathVars = map[string]string{}
 	}
 	// A parameter the registration leaves as {name} is any value when
 	// served: it renders as a sample now and is checked then.
 	var unresolved []string
+	params, segments := strings.Split(op.Template, "/"), strings.Split(path, "/")
 	for _, name := range names {
-		if val, ok := pathVars[name]; !ok || val == "{"+name+"}" {
+		param := "{" + name + "}"
+		if _, ok := pathVars[name]; !ok || segments[slices.Index(params, param)] == param {
 			pathVars[name] = "sample"
 			unresolved = append(unresolved, name)
 		}
@@ -208,16 +210,6 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	}
 	e.tmpl = t
 	return "", ""
-}
-
-// escapedPath re-encodes a decoded registration path segment by segment, so
-// that PathValues decodes it exactly once, as it does a request's escaped path.
-func escapedPath(path string) string {
-	segs := strings.Split(path, "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return strings.Join(segs, "/")
 }
 
 // validateThen checks each sequence entry like the primary response and

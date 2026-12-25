@@ -130,9 +130,10 @@ func (s *Store) GetByID(id string) *Expectation {
 }
 
 // Find returns the Expectation that should serve (method, concretePath) given
-// the incoming request. It considers the exact-path list and the template
-// list registered against opTemplate, keeps only entries whose Request matches
-// req, and applies a 4-tier precedence:
+// the incoming request, whose path the caller passes through
+// stubpath.Canonical. It considers the exact-path list and the template list
+// registered against opTemplate, keeps only entries whose Request matches req,
+// and applies a 4-tier precedence:
 //
 //  1. exact path, request matcher, newest
 //  2. exact path, catch-all, newest

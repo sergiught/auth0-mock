@@ -1,6 +1,7 @@
 package matches_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -83,6 +84,49 @@ func TestPrepareNormalises(t *testing.T) {
 	require.Nil(t, e.Request)
 	require.Equal(t, matches.KindTemplate, e.Kind)
 	require.Equal(t, "/api/v2/users/{id}", e.Path)
+}
+
+// Two spellings of one path are one slot, so the second stub replaces the first.
+func TestPreparePathSpelling(t *testing.T) {
+	v := newValidator(t)
+	prepare := func(path string) matches.Expectation {
+		t.Helper()
+		e, err := matches.Prepare(v, matches.Registration{Method: "GET", Path: path, Response: matches.ResponseDef{Status: 404}})
+		require.NoError(t, err)
+		return e
+	}
+	escaped := prepare("/api/v2/users/auth0%7C1")
+	require.Equal(t, "/api/v2/users/auth0|1", escaped.Path)
+	require.True(t, matches.SameTarget(escaped, prepare("/api/v2/users/auth0|1")))
+
+	// Listed and exported stubs carry this path, so it must prepare to itself.
+	for _, path := range []string{"/api/v2/users/a%2Fb", "/api/v2/users/100%25", "/api/v2/users/%7Bid%7D"} {
+		e := prepare(path)
+		require.Equal(t, path, e.Path)
+		require.Equal(t, matches.KindExact, e.Kind)
+	}
+}
+
+// The path decides the operation and the sample values a stub is checked
+// against, so every spelling of it must be checked the same way.
+func TestPrepareChecksTheUnescapedPath(t *testing.T) {
+	v := newValidator(t)
+
+	// /custom-domains/default is its own operation and declares no 400;
+	// /custom-domains/{id} does.
+	_, err := matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/custom-domains/%64efault",
+		Response: matches.ResponseDef{Status: 400}})
+	require.ErrorContains(t, err, "status 400 not declared")
+
+	// The template name is an enum: verify_email is one of its values.
+	name := matches.ResponseDef{Status: 200, Template: true, Body: json.RawMessage(`{"template":"{{path.templateName}}"}`)}
+	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%76erify_email",
+		Response: name, Then: []matches.ResponseDef{name}})
+	require.NoError(t, err)
+
+	// Escaped braces are part of the value, not a placeholder for any value.
+	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%7BtemplateName%7D", Response: name})
+	require.ErrorContains(t, err, "violates schema")
 }
 
 func TestSameTarget(t *testing.T) {
@@ -196,20 +240,50 @@ func TestPrepareTemplatePathDefersValueChecks(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, exp.Response.Tmpl())
+
+	// Text around the placeholder makes it a concrete value, checked now.
+	_, err = matches.Prepare(v, matches.Registration{
+		Method: "GET", Path: "/api/v2/email-templates/prefix{templateName}",
+		Response: matches.ResponseDef{Status: 200, Template: true, Body: []byte(`{"template":"{{path.templateName}}"}`)},
+	})
+	require.ErrorContains(t, err, "violates schema")
 }
 
-func TestPrepareTemplatePathKeepsPercent(t *testing.T) {
-	// A registration path is already decoded: a literal %0A is three
-	// characters, not a line break, so a header built from it is fine.
+// Only {id} in the last segment stands for any id. In both paths here the last
+// segment is a concrete id, so its value is checked now.
+func TestPreparePlaceholderInAnotherPosition(t *testing.T) {
 	v := newValidator(t)
-	_, err := matches.Prepare(v, matches.Registration{
-		Method: "GET", Path: "/api/v2/users/a%0Ab",
-		Response: matches.ResponseDef{
-			Status: 200, Template: true, Body: []byte(`{"user_id":"{{path.id}}"}`),
-			Headers: map[string]string{"X-Id": "{{path.id}}"},
-		},
-	})
-	require.NoError(t, err)
+	prepare := func(path string) error {
+		_, err := matches.Prepare(v, matches.Registration{
+			Method: "GET", Path: path,
+			Response: matches.ResponseDef{Status: 200, Template: true, Body: []byte(`{"status":"{{path.id}}"}`)},
+		})
+		return err
+	}
+	require.NoError(t, prepare("/api/v2/actions/actions/{actionId}/versions/{id}"))
+	for _, path := range []string{
+		"/api/v2/actions/actions/{id}/versions/nope",
+		"/api/v2/actions/actions/{actionId}/versions/%7Bid%7D",
+	} {
+		require.ErrorContains(t, prepare(path), "violates schema", path)
+	}
+}
+
+func TestPrepareTemplatePathUnescapesOnce(t *testing.T) {
+	v := newValidator(t)
+	prepare := func(path string) error {
+		_, err := matches.Prepare(v, matches.Registration{
+			Method: "GET", Path: path,
+			Response: matches.ResponseDef{
+				Status: 200, Template: true, Body: []byte(`{"user_id":"{{path.id}}"}`),
+				Headers: map[string]string{"X-Id": "{{path.id}}"},
+			},
+		})
+		return err
+	}
+	// %250A is the text %0A, which is fine in a header. %0A is a line break.
+	require.NoError(t, prepare("/api/v2/users/a%250Ab"))
+	require.ErrorContains(t, prepare("/api/v2/users/a%0Ab"), "control character")
 }
 
 func TestPrepareNoTemplateFlagKeepsBraces(t *testing.T) {

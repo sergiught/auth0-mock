@@ -160,6 +160,21 @@ func TestOverrideBeatsStore(t *testing.T) {
 	assert.Equal(t, http.StatusOK, e.do("GET", "/api/v2/roles/"+id, "").Code)
 }
 
+func TestOverrideForAnIDWithASlash(t *testing.T) {
+	e := newStoreEnv(t, true)
+	w := e.do("POST", "/api/v2/resource-servers", `{"identifier":"https://api.example.com"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	const path = "/api/v2/resource-servers/https:%2F%2Fapi.example.com"
+	require.Equal(t, http.StatusOK, e.do("GET", path, "").Code)
+
+	_, v := testkit.Management(t)
+	stub, err := matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/resource-servers/https%3A%2F%2Fapi.example.com", Override: true,
+		Response: matches.ResponseDef{Status: 429, Body: []byte(`{"statusCode":429,"error":"Too Many Requests","message":"slow down"}`)}})
+	require.NoError(t, err)
+	e.stubs.Put(stub)
+	assert.Equal(t, http.StatusTooManyRequests, e.do("GET", path, "").Code)
+}
+
 func TestStoreOffOverrideIsPlain(t *testing.T) {
 	e := newStoreEnv(t, false)
 	e.stubs.Put(matches.Expectation{Method: "GET", Path: "/api/v2/roles/{id}", Kind: matches.KindTemplate, Override: true,

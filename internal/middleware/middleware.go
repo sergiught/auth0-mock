@@ -157,6 +157,28 @@ func MaxBodyBytes(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
+// EscapedSlash keeps a slash inside an ID (%2F) apart from the slashes between
+// path segments. URL.EscapedPath ignores a RawPath that holds a character the
+// client should have escaped, such as the | in auth0|a%2Fb, and turns the %2F
+// into a plain slash. Escaping the rest of RawPath too makes it count again.
+func EscapedSlash(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := r.URL.RawPath
+		if strings.Contains(strings.ToUpper(raw), "%2F") && r.URL.EscapedPath() != raw {
+			// Existing escapes stay: the two digits after a % never change.
+			parts := strings.Split(raw, "%")
+			for i, part := range parts {
+				parts[i] = (&url.URL{Path: part}).EscapedPath()
+			}
+			u := *r.URL
+			u.RawPath = strings.Join(parts, "%")
+			r = r.WithContext(r.Context()) // A copy: the caller's request stays as it is.
+			r.URL = &u
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // debugBodyCap is the per-direction body byte cap for DebugDump's log
 // output (NOT the request body cap — that's MaxBodyBytes). 8 KiB is
 // generous enough for typical OAuth / Mgmt-API payloads and small enough
