@@ -60,6 +60,11 @@ type Client struct {
 	// middleware's expiry check on validate.
 	Clock *ClockClient
 
+	// SigningKey is the typed entry point for
+	// /admin0/signing-key/rotate, which rotates the key that signs
+	// tokens.
+	SigningKey *SigningKeyClient
+
 	// Events is the typed entry point for /admin0/events — pushes
 	// Auth0 event-stream envelopes into the SSE hub feeding GET
 	// /events. Mirrors the production pattern where event-stream
@@ -269,6 +274,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.MFA = &MFAClient{c: c}
 	c.AuthorizeErrors = &AuthorizeErrorsClient{c: c}
 	c.Clock = &ClockClient{c: c}
+	c.SigningKey = &SigningKeyClient{c: c}
 	c.Events = &EventsClient{c: c}
 	c.Journal = &JournalClient{c: c}
 	return c, nil
