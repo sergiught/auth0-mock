@@ -2,6 +2,8 @@ package admin0
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -39,7 +41,13 @@ func (h *PostFaultHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req faultRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
+	err := dec.Decode(&req)
+	if err == nil {
+		if _, end := dec.Token(); !errors.Is(end, io.EOF) {
+			err = errors.New("unexpected data after the JSON object")
+		}
+	}
+	if err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
