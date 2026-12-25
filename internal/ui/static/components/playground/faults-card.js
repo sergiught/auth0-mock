@@ -52,9 +52,9 @@ export function FaultsCard({ ns }) {
             ${METHODS.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
           </select>
         </label>
-        <label class="fld">Status<input type="number" min="200" max="599" placeholder="503" ...${text('status')} /></label>
+        <label class="fld">Status<input type="number" placeholder="503" ...${text('status')} /></label>
         <label class="fld">Delay<input type="text" placeholder="3s" ...${text('delay')} /></label>
-        <label class="fld">Number of calls<input type="number" min="1" placeholder="every call" ...${text('times')} /></label>
+        <label class="fld">Number of calls<input type="number" placeholder="every call" ...${text('times')} /></label>
         <label class="set-check"><input type="checkbox" checked=${form.drop} onChange=${(e) => set({ drop: e.target.checked })} />Drop the connection</label>
       </div>
       <label class="fld">Headers (JSON object, needs a status)<input type="text" placeholder=${'{"Retry-After":"1"}'} ...${text('headers')} /></label>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput, matchFromPairs, faultFromForm, faultSummary } from '../static/lib/settings.js';
+import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput, matchFromPairs, faultFromForm, faultSummary, publishedKids } from '../static/lib/settings.js';
 
 test('permissionsPath escapes only %, ?, # and spaces', () => {
   assert.equal(permissionsPath('https://a/b?x#y'), '/admin0/permissions/https://a/b%3Fx%23y');
@@ -96,4 +96,16 @@ test('faultSummary says what a rule does and how many calls it has left', () => 
   assert.equal(faultSummary({ status: 429, delay: '1s', times: 2 }), 'answers 429 after 1s, 2 calls left');
   assert.equal(faultSummary({ drop: true, times: 1 }), 'drops the connection, 1 call left');
   assert.equal(faultSummary({ delay: '3s' }), 'answers normally after 3s');
+});
+
+test('publishedKids lists the key IDs in order', () => {
+  assert.deepEqual(publishedKids({ keys: [{ kid: 'new' }, { kid: 'old' }] }), ['new', 'old']);
+});
+
+// A failure rule can make /.well-known/jwks.json answer 200 with any body.
+test('publishedKids skips what is not a key', () => {
+  for (const bad of [null, 'x', [], {}, { keys: null }, { keys: {} }, { keys: 'x' }]) {
+    assert.deepEqual(publishedKids(bad), []);
+  }
+  assert.deepEqual(publishedKids({ keys: [null, 1, {}, { kid: {} }, { kid: 'a' }] }), ['a']);
 });

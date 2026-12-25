@@ -168,6 +168,7 @@ A rule for an `/admin0` path is always refused, so you can always remove your ru
 
 - **The newest rule wins**, and one rule applies per call. To script a sequence, register the last answer first. For a 429 and then a 500, add the 500 rule with `times: 1`, then the 429 rule with `times: 1`.
 - **Go's `http.Client` can hide a drop.** On an HTTP/1.1 connection that already served a request, Go sends `GET`, `HEAD`, `OPTIONS`, `TRACE` and requests with an `Idempotency-Key` or `X-Idempotency-Key` header again. With `times: 1` the second attempt gets the normal answer and your code sees no error. Other requests, the first request on a connection and HTTP/2 get the error. To see the error on a request that is sent again, leave `times` out and delete the rule afterwards.
+- **The web UI reads the key list too.** Opening Mock settings or decoding a token there calls `/.well-known/jwks.json`, and that call counts for `times`.
 - **`match` does not see a client ID sent as Basic credentials.** It reads only the query and the body.
 
 ## From Go

@@ -96,3 +96,10 @@ export function faultSummary(rule) {
   if (rule.times) text += ', ' + rule.times + (rule.times === 1 ? ' call' : ' calls') + ' left';
   return text;
 }
+
+// publishedKids lists the key IDs in a JWKS, the signing key first. A failure rule can make the
+// JWKS endpoint answer with any JSON, so what is not a key is skipped.
+export function publishedKids(jwks) {
+  const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
+  return keys.map((k) => k?.kid).filter((kid) => typeof kid === 'string');
+}

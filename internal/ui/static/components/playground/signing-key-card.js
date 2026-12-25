@@ -1,4 +1,5 @@
 import { html, useState } from '/ui/vendor/preact-htm.js';
+import { publishedKids } from '/ui/lib/settings.js';
 import { Card, useCard } from './card.js';
 
 const ROTATE = '/admin0/signing-key/rotate';
@@ -14,8 +15,8 @@ export function SigningKeyCard({ ns }) {
 
   return html`<${Card} title="Signing key" error=${error} ask=${ask} onClose=${() => setAsk(null)}>
     <ul class="set-list">
-      ${(data?.keys || []).map((k, i) => html`<li class="set-item" key=${k.kid}>
-        <span class="grow">${k.kid}</span>
+      ${publishedKids(data).map((kid, i) => html`<li class="set-item" key=${kid}>
+        <span class="grow">${kid}</span>
         <span class="muted">${i === 0 ? 'signs new tokens' : 'still published'}</span>
       </li>`)}
     </ul>
