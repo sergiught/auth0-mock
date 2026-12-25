@@ -2,7 +2,7 @@
 const KNOWN = {
   iss: 'The issuer: the mock URL that signed this token.',
   sub: 'The subject: the user or client this token is about.',
-  aud: 'The audience: the API this token is meant for.',
+  aud: 'The audience: the API an access token is meant for, or the client an ID token is meant for.',
   exp: 'Expiry time, in seconds since 1970.',
   iat: 'The time this token was issued, in seconds since 1970.',
   nbf: 'The token is not valid before this time, in seconds since 1970.',
@@ -26,6 +26,13 @@ function lastParam(mappings, name, sent) {
 }
 
 const holds = (claims, name, value) => Object.hasOwn(claims, name) && JSON.stringify(claims[name]) === JSON.stringify(value);
+
+// pastedCtx picks what the notes of a pasted token need. ctx is for an access token, and ctx.idToken holds what
+// differs for an ID token. Every ID token has auth_time, and gty and scope belong to an access token.
+export function pastedCtx(ctx, payload) {
+  const has = (name) => Object.hasOwn(payload, name);
+  return has('auth_time') && !has('gty') && !has('scope') ? { ...ctx, ...ctx.idToken } : ctx;
+}
 
 export function claimNote(name, value, { globalClaims = {}, idTokenClaims = {}, userClaims = [], overlayAudiences = [], mappings = {}, aud, params } = {}) {
   // Mappings are applied last by the token handler, so they win, but only for

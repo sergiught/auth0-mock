@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimNote } from '../static/lib/claim-notes.js';
+import { claimNote, pastedCtx } from '../static/lib/claim-notes.js';
 
 test('global claims win', () => {
   assert.equal(claimNote('sub', 'x', { globalClaims: { sub: 'y' } }), 'from global claims');
@@ -60,4 +60,33 @@ test('claims set for one user are only a possible source, and only when the valu
 test('a sent mapping beats the claims set for one user', () => {
   const ctx = { userClaims: [{ res: 'v' }], mappings: { resource: 'res' }, params: { resource: 'v' } };
   assert.equal(claimNote('res', 'v', ctx), 'from claim mappings (resource)');
+});
+
+test('a pasted ID token gets the notes for ID tokens', () => {
+  const ctx = {
+    globalClaims: { tier: 'free' }, mappings: { resource: 'res' }, userClaims: [{ plan: 'api' }],
+    idToken: { globalClaims: {}, mappings: {}, idTokenClaims: { nonce: 'wrong' }, userClaims: [{ plan: 'web' }] },
+  };
+  const note = (payload, name) => claimNote(name, payload[name], pastedCtx(ctx, payload));
+
+  // What a test can set wrong on purpose, such as aud, does not change the answer.
+  const id = { aud: ['other'], azp: 'app', auth_time: 1, nonce: 'wrong', plan: 'web', tier: 'x', res: 'x' };
+  assert.equal(note(id, 'nonce'), 'from the ID token claims');
+  assert.equal(note(id, 'plan'), 'may come from the claims set for one user');
+  assert.equal(note(id, 'tier'), '');
+  assert.equal(note(id, 'res'), '');
+
+  // A login's access token has no gty, and a test can add auth_time to it.
+  for (const access of [
+    { aud: ['https://api/'], azp: 'app', scope: 'openid', tier: 'free' },
+    { aud: ['https://api/'], azp: 'app', scope: 'openid', auth_time: 1, tier: 'free' },
+    { aud: ['https://api/'], azp: 'app', gty: 'password', auth_time: 1, tier: 'free' },
+  ]) {
+    assert.equal(note(access, 'tier'), 'from global claims');
+  }
+  assert.deepEqual(pastedCtx({}, id), {});
+});
+
+test('the note on aud fits both kinds of token', () => {
+  assert.match(claimNote('aud', ['app'], {}), /API.*client/);
 });
