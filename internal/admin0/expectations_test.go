@@ -178,6 +178,37 @@ func TestPostExpectation_Rejects(t *testing.T) {
 	}
 }
 
+func TestPostExpectation_RejectsUnknownFields(t *testing.T) {
+	r, store := newExpectationsRouter(t)
+	cases := []struct{ name, body, wantField string }{
+		{"top level", `{"method":"GET","path":"/api/v2/widgets/abc","overide":true,"response":{"status":200,"body":{"id":"x"}}}`, "overide"},
+		{"request", `{"method":"GET","path":"/api/v2/widgets/abc","request":{"querry":{"fields":"id"}},"response":{"status":200,"body":{"id":"x"}}}`, "querry"},
+		{"response", `{"method":"GET","path":"/api/v2/widgets/abc","response":{"status":200,"delay":"2s","body":{"id":"x"}}}`, "delay"},
+		{"then", `{"method":"GET","path":"/api/v2/widgets/abc","response":{"status":200,"body":{"id":"x"}},"then":[{"status":200,"boddy":{"id":"x"}}]}`, "boddy"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := do(t, r, http.MethodPost, "/admin0/expectations", c.body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Equal(t, "invalid_body", gjson.Get(rec.Body.String(), "errorCode").String())
+			assert.Contains(t, gjson.Get(rec.Body.String(), "message").String(), `unknown field "`+c.wantField+`"`)
+		})
+	}
+	assert.Empty(t, store.List(), "a rejected stub must not be stored")
+}
+
+// Listed and exported stubs carry id and hits, so posting one back must work.
+func TestPostExpectation_IgnoresIDAndHits(t *testing.T) {
+	r, store := newExpectationsRouter(t)
+	rec := do(t, r, http.MethodPost, "/admin0/expectations",
+		`{"id":"old","method":"GET","path":"/api/v2/widgets/abc","response":{"status":200,"body":{"id":"x"}},"hits":3}`)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	stubs := store.List()
+	require.Len(t, stubs, 1)
+	assert.NotEqual(t, "old", stubs[0].ID)
+	assert.Zero(t, stubs[0].Hits)
+}
+
 func TestPostExpectation_EventStreamAcceptsErrorStub(t *testing.T) {
 	r, store := newExpectationsRouter(t)
 	rec := do(t, r, http.MethodPost, "/admin0/expectations",

@@ -35,7 +35,7 @@ expectations:
 }
 
 func TestParseUnknownRequestKeyStillRejected(t *testing.T) {
-	require.Equal(t, `expectations[0]: unknown key "bogus" (keys are case-sensitive)`, parseErr(t, `
+	require.Equal(t, `expectations[0]: unknown key "bogus"`, parseErr(t, `
 expectations:
   - method: GET
     path: /api/v2/users
@@ -47,7 +47,7 @@ expectations:
 
 func TestParseRejectsUnexportedMatcherFieldNames(t *testing.T) {
 	for _, key := range []string{"decodeErr", "arraysErr"} {
-		require.Equal(t, `expectations[0]: unknown key "`+key+`" (keys are case-sensitive)`, parseErr(t, `
+		require.Equal(t, `expectations[0]: unknown key "`+key+`"`, parseErr(t, `
 expectations:
   - method: GET
     path: /api/v2/users

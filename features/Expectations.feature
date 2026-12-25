@@ -144,6 +144,15 @@ Feature: Expectation registration and lookup
     Then I receive a 400 response
     And the response body contains "invalid_request_match"
 
+  Scenario: A misspelled stub field is rejected at registration
+    Given the mock is running
+    When I attempt to register the expectation "GET /api/v2/users":
+      """
+      {"request":{"querry":{"q":"email:found@x"}},"response":{"status":200,"body":[]}}
+      """
+    Then I receive a 400 response
+    And the response body contains "querry"
+
   Scenario: A query-parameter matcher routes to a specific response
     Given the mock is running
     And I have a valid bearer token

@@ -85301,7 +85301,7 @@
         ]
       },
       "post": {
-        "description": "The target operation is identified by `method` + `path`. `path` may be\nconcrete (`/api/v2/users/auth0|1`) or an OpenAPI template\n(`/api/v2/users/{id}`); concrete registrations win over template ones\nat request time. The optional `request` matcher conditions the\nexpectation on the incoming query + body — multiple expectations may be\nregistered per operation, the most specific match wins, ties broken by\nnewest. `response.body` is validated against the operation's response\nschema for `response.status`, and the `request` matcher against the\noperation's request schema, before anything is stored.\n",
+        "description": "The target operation is identified by `method` + `path`. `path` may be\nconcrete (`/api/v2/users/auth0|1`) or an OpenAPI template\n(`/api/v2/users/{id}`); concrete registrations win over template ones\nat request time. The optional `request` matcher conditions the\nexpectation on the incoming query + body — multiple expectations may be\nregistered per operation, the most specific match wins, ties broken by\nnewest. `response.body` is validated against the operation's response\nschema for `response.status`, and the `request` matcher against the\noperation's request schema, before anything is stored.\n\nA field that is not in the schema is rejected. The `id` and `hits` of a\nlisted stub are accepted and ignored, so it can be posted back.\n",
         "requestBody": {
           "content": {
             "application/json": {
@@ -85333,7 +85333,7 @@
             "description": "Expectation stored."
           },
           "400": {
-            "description": "Body could not be parsed, names an unknown operation, violates\nthe response schema, or holds a malformed template\n(`errorCode: \"invalid_template\"`).\n"
+            "description": "Body could not be parsed, has an unknown field, names an unknown\noperation, violates the response schema, or holds a malformed template\n(`errorCode: \"invalid_template\"`).\n"
           }
         },
         "summary": "Register (or replace) a canned response for a Management API operation.",
