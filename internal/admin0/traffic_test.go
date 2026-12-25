@@ -79,7 +79,7 @@ func TestDeleteTraffic_Clears(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/admin0/traffic", nil))
 	assert.Equal(t, http.StatusNoContent, rec.Code)
-	assert.Empty(t, l.List(0, 0))
+	assert.Empty(t, l.List(traffic.Filter{}, 0, 0))
 }
 
 // sseReader reads SSE frames from a response body.
@@ -643,4 +643,67 @@ func TestStreamTraffic_EndsWhenSubscriberFallsBehind(t *testing.T) {
 
 	waitStreamEnd(t, done)
 	assert.Contains(t, w.text(), "event: entry")
+}
+
+func TestListTraffic_Filters(t *testing.T) {
+	l := traffic.New(10)
+	l.Add(traffic.Entry{Method: "POST", Path: "/oauth/token", Status: 200, GrantType: "refresh_token", ClientID: "app"})
+	l.Add(traffic.Entry{Method: "GET", Path: "/api/v2/users", Status: 429, Namespace: "a"})
+	r := newTrafficRouter(l)
+
+	for query, want := range map[string][]int64{
+		"method=post":             {1},
+		"path=/api/v2/users":      {2},
+		"grantType=refresh_token": {1},
+		"clientId=app":            {1},
+		"status=429":              {2},
+		"namespace=a":             {2},
+		"namespace=":              {1},
+		"method=GET&status=200":   {},
+		"method=&path=&grantType=&clientId=&status=&since=&limit=": {1, 2},
+		"limit=1":             {2},
+		"method=post&limit=1": {1},
+	} {
+		rec := getTraffic(r, "/admin0/traffic?"+query)
+		require.Equal(t, http.StatusOK, rec.Code, query)
+
+		got := []int64{}
+		for _, e := range gjson.Get(rec.Body.String(), "entries").Array() {
+			got = append(got, e.Get("seq").Int())
+		}
+		assert.Equal(t, want, got, query)
+	}
+}
+
+func TestListTraffic_BadFilter(t *testing.T) {
+	r := newTrafficRouter(traffic.New(10))
+	known := " (known: clientId, grantType, limit, method, namespace, path, since, status)"
+
+	for query, message := range map[string]string{
+		"status=abc":                  "status must be a non-negative integer",
+		"status=-1":                   "status must be a non-negative integer",
+		"granttype=x":                 `unknown query parameter "granttype"` + known,
+		"zz=1&aa=1":                   `unknown query parameter "aa"` + known,
+		"method=GET&method=POST":      "method must be given at most once",
+		"namespace=&namespace=a":      "namespace must be given at most once",
+		"path=oauth/token":            `path must start with "/"`,
+		"path=/api/v2/users/%7Bid%7D": `path must be a concrete path without "{"; /admin0/journal matches templates`,
+	} {
+		rec := getTraffic(r, "/admin0/traffic?"+query)
+		require.Equal(t, http.StatusBadRequest, rec.Code, query)
+		assert.Equal(t, "invalid_query", gjson.Get(rec.Body.String(), "errorCode").String(), query)
+		assert.Equal(t, message, gjson.Get(rec.Body.String(), "message").String(), query)
+	}
+}
+
+func TestStreamTraffic_AcceptsUnknownParameters(t *testing.T) {
+	l := traffic.New(10)
+	seedTraffic(l, 1)
+	_, rd, stop := startStream(t, l, 0, nil, "?since=0&granttype=x&method=POST&method=PUT")
+	defer stop()
+
+	lines, ok := rd.next()
+	require.True(t, ok)
+	require.NotEmpty(t, lines)
+	assert.Equal(t, "id: "+l.Boot()+"-1", lines[0])
 }

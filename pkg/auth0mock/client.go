@@ -75,6 +75,11 @@ type Client struct {
 	// request journal and the near misses of unmatched requests.
 	Journal *JournalClient
 
+	// Traffic is the typed entry point for /admin0/traffic — the log of
+	// served requests, token calls included. Use it to check what your
+	// app called, for example that it refreshed a token exactly once.
+	Traffic *TrafficClient
+
 	// RegisteredMu guards registered (the list of handles returned
 	// from Expectations.Add). Consulted by Expectations.Verify and
 	// pruned by Clear / Reset.
@@ -277,6 +282,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	c.SigningKey = &SigningKeyClient{c: c}
 	c.Events = &EventsClient{c: c}
 	c.Journal = &JournalClient{c: c}
+	c.Traffic = &TrafficClient{c: c}
 	return c, nil
 }
 

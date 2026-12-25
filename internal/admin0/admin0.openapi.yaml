@@ -380,9 +380,19 @@ paths:
     get:
       tags: [Traffic]
       summary: List recorded traffic, oldest first.
+      description: |
+        The filters combine with AND, and with `since` and `limit`. An empty
+        value means no filter, except for `namespace`. An unknown or repeated
+        parameter gets a 400. Filters are from release 0.237.0.
       parameters:
         - { name: since, in: query, required: false, description: Only entries with a higher seq., schema: { type: integer, minimum: 0 } }
-        - { name: limit, in: query, required: false, description: Keep only the newest N entries., schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, description: Keep only the newest N of the entries that match., schema: { type: integer, minimum: 0 } }
+        - { name: method, in: query, required: false, description: "Only this HTTP method. Case is ignored.", schema: { type: string } }
+        - { name: path, in: query, required: false, description: 'Only this exact path, without the /ns/<id> prefix. It must start with "/" and have no "{". /admin0/journal matches templates. The recorded path is decoded, so it holds auth0|123, not auth0%7C123; URL-encode the value as usual.', schema: { type: string } }
+        - { name: grantType, in: query, required: false, description: Only entries with exactly this grantType., schema: { type: string } }
+        - { name: clientId, in: query, required: false, description: Only entries with exactly this clientId., schema: { type: string } }
+        - { name: status, in: query, required: false, description: Only this response status., schema: { type: integer, minimum: 0 } }
+        - { name: namespace, in: query, required: false, description: "Only this namespace. An empty value selects the calls outside any namespace; leave it out for all namespaces.", schema: { type: string } }
       responses:
         "200":
           description: Recorded traffic (an empty list when none, or when recording is off).
@@ -390,7 +400,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TrafficList" }
         "400":
-          description: since or limit is not a non-negative integer.
+          description: |
+            `errorCode: "invalid_query"`. `since`, `limit` or `status` is not a non-negative integer, a parameter is unknown or repeated, `path` does not start with `/` or has a `{`, or the query string is malformed.
     delete:
       tags: [Traffic]
       summary: Clear the traffic log.

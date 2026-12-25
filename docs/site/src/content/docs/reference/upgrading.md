@@ -9,6 +9,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 ## From release 0.237.0
 
+### Unknown query parameters on the traffic list are rejected
+
+- **Who:** you call `GET /admin0/traffic` with a query parameter the mock does not know, or give one more than once. An example is `?granttype=refresh_token`.
+- **What you see:** a `400` with `errorCode: "invalid_query"`, and a message such as `unknown query parameter "granttype"` followed by the known names. Before, the mock ignored the parameter and returned the whole list.
+- **What to do:** fix the name, or remove the parameter. The known ones are `method`, `path`, `grantType`, `clientId`, `status`, `namespace`, `since` and `limit`. `/admin0/traffic/stream` has not changed. ([#210](https://github.com/sergiught/auth0-mock/pull/210))
+
 ### Unknown fields in a stub are rejected
 
 - **Who:** you register stubs with `POST /admin0/expectations`, and one has a field the mock does not know. An example is `"overide": true`, or `querry` inside `request`.

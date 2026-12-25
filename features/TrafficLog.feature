@@ -51,3 +51,55 @@ Feature: Traffic log
     Then I receive a 204 response
     When I send "GET /admin0/traffic" without a bearer
     Then the response JSON path "entries.#" equals "0"
+
+  # Every scenario shares one log that a reset does not clear, so each of the
+  # filter scenarios below uses a client_id of its own.
+  Scenario: One refresh is one entry for the refresh_token grant
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=password
+      client_id=refresh-once
+      username=jane@example.com
+      password=x
+      scope=openid offline_access
+      """
+    Then I receive a 200 response
+    And I save the refresh_token from the response
+    When I refresh with the saved refresh_token and form body:
+      """
+      client_id=refresh-once
+      """
+    Then I receive a 200 response
+    When I send "GET /admin0/traffic?grantType=refresh_token&clientId=refresh-once" without a bearer
+    Then the response JSON path "entries.#" equals "1"
+
+  Scenario: A failed token call is found by path and status
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=nonsense
+      client_id=failed-call
+      """
+    Then I receive a 400 response
+    # The same client also has a call that succeeds, and one that fails with
+    # the same status on another path.
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=client_credentials
+      client_id=failed-call
+      client_secret=s3cret
+      audience=https://mock/api/v2/
+      """
+    Then I receive a 200 response
+    When I post to "/oauth/device/code" with body:
+      """
+      {"client_id":"failed-call","audience":5}
+      """
+    Then I receive a 400 response
+    When I send "GET /admin0/traffic?path=/oauth/token&status=400&clientId=failed-call" without a bearer
+    Then the response JSON path "entries.#" equals "1"
+    And the response JSON path "entries.0.error" equals "unsupported_grant_type"
+
+  Scenario: A misspelled filter is refused
+    When I send "GET /admin0/traffic?granttype=refresh_token" without a bearer
+    Then I receive a 400 response
+    And the response JSON path "errorCode" equals "invalid_query"
