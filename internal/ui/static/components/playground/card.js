@@ -20,7 +20,7 @@ export function useCard(ns, path, { global = false, empty = {}, onNotFound } = {
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
-  // send returns true when the mock accepted the change.
+  // send returns true when the mock accepted the change. A string body is JSON already.
   const send = async (to, method, body) => {
     setActError('');
     setBusy(true);
@@ -28,7 +28,7 @@ export function useCard(ns, path, { global = false, empty = {}, onNotFound } = {
       const opts = { method };
       if (body !== undefined) {
         opts.headers = { 'Content-Type': 'application/json' };
-        opts.body = JSON.stringify(body);
+        opts.body = typeof body === 'string' ? body : JSON.stringify(body);
       }
       const resp = await adminFetch(to, opts, scope);
       if (!resp.ok) throw await failure(resp);
