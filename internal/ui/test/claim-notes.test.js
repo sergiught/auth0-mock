@@ -87,6 +87,20 @@ test('a pasted ID token gets the notes for ID tokens', () => {
   assert.deepEqual(pastedCtx({}, id), {});
 });
 
+test('a pasted ID token can have scope and gty set as claims', () => {
+  const ctx = {
+    globalClaims: { tier: 'free' },
+    idToken: { globalClaims: {}, idTokenClaims: { scope: 'openid', plan: 'web' }, userClaims: [{ gty: 'custom' }] },
+  };
+  const note = (payload, name) => claimNote(name, payload[name], pastedCtx(ctx, payload));
+
+  assert.equal(note({ auth_time: 1, scope: 'openid', plan: 'web' }, 'plan'), 'from the ID token claims');
+  assert.equal(note({ auth_time: 1, gty: 'custom', plan: 'web' }, 'plan'), 'from the ID token claims');
+  // Other values were not set for ID tokens, so they still belong to an access token.
+  assert.equal(note({ auth_time: 1, scope: 'openid email', tier: 'free' }, 'tier'), 'from global claims');
+  assert.equal(note({ auth_time: 1, gty: 'password', tier: 'free' }, 'tier'), 'from global claims');
+});
+
 test('the note on aud fits both kinds of token', () => {
   assert.match(claimNote('aud', ['app'], {}), /API.*client/);
 });

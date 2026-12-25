@@ -28,10 +28,12 @@ function lastParam(mappings, name, sent) {
 const holds = (claims, name, value) => Object.hasOwn(claims, name) && JSON.stringify(claims[name]) === JSON.stringify(value);
 
 // pastedCtx picks what the notes of a pasted token need. ctx is for an access token, and ctx.idToken holds what
-// differs for an ID token. Every ID token has auth_time, and gty and scope belong to an access token.
+// differs for an ID token. Every ID token has auth_time. gty and scope belong to an access token, unless they are
+// set as claims of ID tokens.
 export function pastedCtx(ctx, payload) {
-  const has = (name) => Object.hasOwn(payload, name);
-  return has('auth_time') && !has('gty') && !has('scope') ? { ...ctx, ...ctx.idToken } : ctx;
+  const { idTokenClaims = {}, userClaims = [] } = ctx.idToken || {};
+  const access = (name) => Object.hasOwn(payload, name) && ![idTokenClaims, ...userClaims].some((c) => holds(c, name, payload[name]));
+  return Object.hasOwn(payload, 'auth_time') && !access('gty') && !access('scope') ? { ...ctx, ...ctx.idToken } : ctx;
 }
 
 export function claimNote(name, value, { globalClaims = {}, idTokenClaims = {}, userClaims = [], overlayAudiences = [], mappings = {}, aud, params } = {}) {
