@@ -60,10 +60,11 @@ func (h *TokenHandler) refreshScope(requested, granted string, sameAudience bool
 	if !h.Strict {
 		return scope
 	}
+	login := strings.Fields(granted)
 	return strings.Join(slices.DeleteFunc(strings.Fields(scope), func(s string) bool {
 		if !sameAudience && !hasScope(standardScopes+" offline_access", s) {
 			return requested == ""
 		}
-		return !hasScope(granted, s)
+		return !slices.Contains(login, s)
 	}), " ")
 }
