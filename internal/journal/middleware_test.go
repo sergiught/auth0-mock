@@ -377,3 +377,32 @@ func TestTrackStored_ReportsMarkStored(t *testing.T) {
 	MarkRedact(ctx2)
 	assert.True(t, stored2())
 }
+
+func TestMiddlewareRecordsADroppedCall(t *testing.T) {
+	j := New(10)
+	h := j.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		do(h, "GET", "/api/v2/users", nil, nil)
+	})
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.Zero(t, es[0].Status)
+}
+
+func TestMarkFault(t *testing.T) {
+	j := New(10)
+	h := j.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MarkFault(r.Context(), "/api/v2/users/{id}")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+
+	do(h, "GET", "/api/v2/users/42", nil, nil)
+	es := j.List(Filter{})
+	require.Len(t, es, 1)
+	assert.Equal(t, OutcomeFault, es[0].Outcome)
+	assert.Equal(t, "/api/v2/users/{id}", es[0].Operation)
+	assert.Equal(t, http.StatusServiceUnavailable, es[0].Status)
+}

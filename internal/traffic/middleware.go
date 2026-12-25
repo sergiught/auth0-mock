@@ -253,13 +253,29 @@ func (l *Log) Middleware(namespaces bool) func(http.Handler) http.Handler {
 				}
 			}}
 
-			next.ServeHTTP(rec, r2)
+			finished := false
+			// Deferred without recover, so a panic goes on with its stack.
+			// A response that never started keeps status 0, and bytes held
+			// when the handler panicked are not sent.
+			defer func() {
+				if rec.streaming {
+					return
+				}
 
-			if !rec.streaming {
+				if !finished {
+					add()
+
+					return
+				}
+
 				rec.start(http.StatusOK)
 				add()
 				_ = rec.send() // The client is gone if this fails.
-			}
+			}()
+
+			next.ServeHTTP(rec, r2)
+
+			finished = true
 		})
 	}
 }
@@ -295,6 +311,11 @@ func (l *Log) build(r *http.Request, tee *teeBody, rec *recorder, sl *slot, ns, 
 
 	if r.Method == http.MethodPost && path == "/admin0/reset" {
 		e.Label = "reset"
+	}
+
+	// Only the Management API marks outcomes, apart from a failure rule.
+	if outcome, _, _ := sl.get(); outcome == "fault" {
+		e.Outcome = outcome
 	}
 
 	if e.Kind == KindMgmt {

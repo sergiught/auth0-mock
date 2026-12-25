@@ -26,6 +26,9 @@ const (
 	// OutcomeRejected means the call never reached stub matching (auth,
 	// validation, unknown route, ...).
 	OutcomeRejected Outcome = "rejected"
+	// OutcomeFault means a failure rule answered or dropped the call, or the
+	// client gave up during its delay.
+	OutcomeFault Outcome = "fault"
 )
 
 // MaxStoredBody is the most request-body bytes kept per entry.

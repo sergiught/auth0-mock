@@ -126,3 +126,7 @@ test('activeRowId is undefined when the selected row is filtered out', () => {
 test('activeRowId is undefined when nothing is selected', () => {
   assert.equal(activeRowId([{ seq: 1 }], null), undefined);
 });
+
+test('matchesFilter errorsOnly keeps a dropped request', () => {
+  assert.equal(matchesFilter(e(1, { status: 0 }), { ...all, errorsOnly: true }), true);
+});

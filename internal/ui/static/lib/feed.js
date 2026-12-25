@@ -15,7 +15,8 @@ export function activeRowId(rows, selected) {
 
 export function matchesFilter(entry, { kinds, errorsOnly, namespace, text }) {
   if (kinds && !kinds.includes(entry.kind)) return false;
-  if (errorsOnly && !(entry.status >= 400 && !(entry.status === 403 && entry.error === 'mfa_required'))) return false;
+  const failed = entry.status === 0 || entry.status >= 400;
+  if (errorsOnly && !(failed && !(entry.status === 403 && entry.error === 'mfa_required'))) return false;
   if (namespace !== '*' && namespace !== undefined && (entry.namespace || '') !== namespace) return false;
   const q = (text || '').trim().toLowerCase();
   if (!q) return true;

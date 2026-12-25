@@ -53,6 +53,8 @@ type slot struct {
 	expectationID string
 	nearMisses    []matches.NearMiss
 	stored        bool
+	// Operation is used when the request never reached the router.
+	operation string
 }
 
 // MarkMatched records that a stub served the call. ExpectationID is empty
@@ -95,6 +97,19 @@ func MarkNoMatch(ctx context.Context, nearMisses []matches.NearMiss) {
 	traffic.MarkOutcome(ctx, string(OutcomeNoMatch), "", nearMisses)
 }
 
+// MarkFault records that a failure rule took the call. Operation names the
+// OpenAPI path template, for a call that never reached the router. It is safe
+// to call when ctx has no journal slot.
+func MarkFault(ctx context.Context, operation string) {
+	if s, ok := ctx.Value(slotKey{}).(*slot); ok {
+		s.mu.Lock()
+		s.outcome, s.operation = OutcomeFault, operation
+		s.mu.Unlock()
+	}
+
+	traffic.MarkOutcome(ctx, string(OutcomeFault), "", nil)
+}
+
 // errReader returns the already-read bytes and then the original read error,
 // so downstream handlers see the same failure as without the journal.
 type errReader struct {
@@ -109,7 +124,8 @@ func (e *errReader) Read(p []byte) (int, error) {
 	return 0, e.err
 }
 
-// Middleware records every /api/v2/ call once its response starts.
+// Middleware records every /api/v2/ call once its response starts, or with
+// status 0 when the handler panics before that.
 func (j *Journal) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(j.buf) == 0 || !strings.HasPrefix(r.URL.Path, apiPrefix) {
@@ -132,8 +148,17 @@ func (j *Journal) Middleware(next http.Handler) http.Handler {
 		rec := &recorder{ResponseWriter: w, commit: func(status int) {
 			j.add(buildEntry(r, received, body, status, s))
 		}}
+		finished := false
+		// Deferred without recover, so a panic goes on with its stack.
+		defer func() {
+			status := http.StatusOK
+			if !finished {
+				status = 0
+			}
+			rec.once.Do(func() { rec.commit(status) })
+		}()
 		next.ServeHTTP(rec, r)
-		rec.once.Do(func() { rec.commit(http.StatusOK) })
+		finished = true
 	})
 }
 
@@ -163,6 +188,9 @@ func buildEntry(r *http.Request, received time.Time, body []byte, status int, s 
 	s.mu.Lock()
 	e.Outcome, e.ExpectationID, e.NearMisses = s.outcome, s.expectationID, s.nearMisses
 	stored := s.stored
+	if e.Operation == "" {
+		e.Operation = s.operation
+	}
 	s.mu.Unlock()
 	if stored {
 		body = RedactStoredBody(body)

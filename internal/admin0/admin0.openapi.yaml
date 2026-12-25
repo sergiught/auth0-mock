@@ -1059,7 +1059,7 @@ components:
         query:
           type: object
           additionalProperties: { type: array, items: { type: string } }
-        status: { type: integer }
+        status: { type: integer, description: "0 when the connection was closed without an answer." }
         streaming: { type: boolean }
         requestHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
         requestBody: { description: "Request body (JSON when it parses, otherwise a string). Sensitive fields are redacted." }
@@ -1067,7 +1067,7 @@ components:
         responseHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
         responseBody: { description: "Response body, first 16 KB at most." }
         responseBodyTruncated: { type: boolean }
-        outcome: { type: string, description: "Management API only: matched, stored, no_match or rejected." }
+        outcome: { type: string, description: "matched, stored, no_match or rejected (Management API only), or fault. fault means a rule from /admin0/faults answered or dropped the call, or the client gave up during its delay." }
         expectationId: { type: string }
         nearMisses: { type: array, items: { $ref: "#/components/schemas/JournalNearMiss" } }
         grantType: { type: string }
@@ -1111,15 +1111,17 @@ components:
         bodyTruncated:
           type: boolean
           description: Present and true when the stored body was cut at the cap.
-        status: { type: integer, description: HTTP status the mock returned. }
+        status: { type: integer, description: "HTTP status the mock returned. 0 when the connection was closed without an answer." }
         outcome:
           type: string
-          enum: [matched, no_match, rejected, stored]
+          enum: [matched, no_match, rejected, stored, fault]
           description: |
             `matched` a stub (or the SSE stream) served the call; `no_match`
             the call was well formed but no stub matched; `rejected` it never
             reached stub matching (auth, validation, unknown route, ...); `stored` the
-            in-memory management store (`MGMT_STORE`) served it.
+            in-memory management store (`MGMT_STORE`) served it; `fault` means a
+            rule from /admin0/faults answered or dropped the call, or the client
+            gave up during its delay.
         expectationId:
           type: string
           description: ID of the stub that served the call (`matched` only).

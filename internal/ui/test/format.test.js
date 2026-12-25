@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { statusClass, formatTime, formatDuration, formatBytes, formFields } from '../static/lib/format.js';
+import { statusClass, statusLabel, formatTime, formatDuration, formatBytes, formFields } from '../static/lib/format.js';
 
 test('statusClass', () => {
   assert.equal(statusClass(200), 'ok');
@@ -41,4 +41,10 @@ test('formFields', () => {
   assert.equal(formFields('a=1', undefined), null);
   assert.equal(formFields({ a: 1 }, ct), null);
   assert.equal(formFields('', ct), null);
+});
+
+test('a dropped request', () => {
+  assert.equal(statusClass(0), 'err');
+  assert.equal(statusLabel(0), 'dropped');
+  assert.equal(statusLabel(429), '429');
 });

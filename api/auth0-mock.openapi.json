@@ -66263,12 +66263,13 @@
             "type": "string"
           },
           "outcome": {
-            "description": "`matched` a stub (or the SSE stream) served the call; `no_match`\nthe call was well formed but no stub matched; `rejected` it never\nreached stub matching (auth, validation, unknown route, ...); `stored` the\nin-memory management store (`MGMT_STORE`) served it.\n",
+            "description": "`matched` a stub (or the SSE stream) served the call; `no_match`\nthe call was well formed but no stub matched; `rejected` it never\nreached stub matching (auth, validation, unknown route, ...); `stored` the\nin-memory management store (`MGMT_STORE`) served it; `fault` means a\nrule from /admin0/faults answered or dropped the call, or the client\ngave up during its delay.\n",
             "enum": [
               "matched",
               "no_match",
               "rejected",
-              "stored"
+              "stored",
+              "fault"
             ],
             "type": "string"
           },
@@ -66291,7 +66292,7 @@
             "type": "string"
           },
           "status": {
-            "description": "HTTP status the mock returned.",
+            "description": "HTTP status the mock returned. 0 when the connection was closed without an answer.",
             "type": "integer"
           }
         },
@@ -76717,7 +76718,7 @@
             "type": "array"
           },
           "outcome": {
-            "description": "Management API only: matched, stored, no_match or rejected.",
+            "description": "matched, stored, no_match or rejected (Management API only), or fault. fault means a rule from /admin0/faults answered or dropped the call, or the client gave up during its delay.",
             "type": "string"
           },
           "path": {
@@ -76770,6 +76771,7 @@
             "type": "integer"
           },
           "status": {
+            "description": "0 when the connection was closed without an answer.",
             "type": "integer"
           },
           "streaming": {

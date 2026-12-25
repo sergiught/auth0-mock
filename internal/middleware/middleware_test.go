@@ -823,3 +823,40 @@ func TestRedactSensitiveInBody(t *testing.T) {
 	form := string(redactSensitiveInBody([]byte("password=hunter2&user=bob")))
 	assert.Equal(t, "password=<redacted>&user=bob", form)
 }
+
+func abort(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+
+func TestRecoveryPassesOnAbort(t *testing.T) {
+	var logs bytes.Buffer
+	h := Recovery(zerolog.New(&logs))(http.HandlerFunc(abort))
+
+	rec := httptest.NewRecorder()
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.False(t, rec.Flushed)
+	assert.Empty(t, rec.Body.String())
+	assert.Empty(t, rec.Header())
+	assert.Empty(t, logs.String())
+}
+
+func TestLoggingLogsADroppedRequest(t *testing.T) {
+	var logs bytes.Buffer
+	h := Logging(zerolog.New(&logs))(http.HandlerFunc(abort))
+
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.Contains(t, logs.String(), `"message":"GET /x dropped"`)
+}
+
+func TestDebugDumpReportsADroppedRequest(t *testing.T) {
+	var logs, bodies bytes.Buffer
+	h := DebugDump(zerolog.New(&logs), &bodies)(http.HandlerFunc(abort))
+
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.Contains(t, logs.String(), `"message":"← GET /x dropped"`)
+	assert.NotContains(t, logs.String(), "200")
+}

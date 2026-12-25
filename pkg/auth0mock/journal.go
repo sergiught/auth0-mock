@@ -57,8 +57,9 @@ type NearMiss struct {
 }
 
 // JournalEntry is one recorded request. Outcome is "matched",
-// "no_match", "rejected" or "stored". Authorization and Cookie header values
-// are redacted by the server.
+// "no_match", "rejected", "stored" or "fault". Status is 0 when the connection
+// was closed without an answer. Authorization and Cookie header values are
+// redacted by the server.
 type JournalEntry struct {
 	ID            string          `json:"id"`
 	ReceivedAt    time.Time       `json:"receivedAt"`
