@@ -203,8 +203,8 @@ func TestMiddlewareDelay(t *testing.T) {
 	assert.Equal(t, int32(1), s.calls.Load())
 }
 
-func post(ctx context.Context, c *http.Client, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+func post(ctx context.Context, c *http.Client, url string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func TestMiddlewareDelayOutlivesTheWriteTimeout(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 
-	res, err := post(t.Context(), srv.Client(), srv.URL+"/oauth/token")
+	res, err := post(t.Context(), srv.Client(), srv.URL+"/oauth/token", nil)
 
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
@@ -236,7 +236,8 @@ func TestMiddlewareDelayStopsWhenTheClientLeaves(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	time.AfterFunc(50*time.Millisecond, cancel)
-	res, err := post(ctx, srv.Client(), srv.URL+"/oauth/token")
+	// The server notices a client leaving only once the body is read.
+	res, err := post(ctx, srv.Client(), srv.URL+"/oauth/token", strings.NewReader("a=b"))
 	if err == nil {
 		_ = res.Body.Close()
 	}
@@ -263,7 +264,7 @@ func TestMiddlewareDrop(t *testing.T) {
 			}
 			defer srv.Close()
 
-			res, err := post(t.Context(), srv.Client(), srv.URL+"/oauth/token")
+			res, err := post(t.Context(), srv.Client(), srv.URL+"/oauth/token", nil)
 			if err == nil {
 				_ = res.Body.Close()
 			}
@@ -285,6 +286,7 @@ func TestMiddlewareTemplatePath(t *testing.T) {
 		want   int
 	}{
 		{"/api/v2/users/{id}", "/api/v2/users/auth0%7Cx", 500},
+		{"/api/v2/users/{id}", "/api/v2/users/a%2Fb", 500},
 		{"/api/v2/users/auth0|x", "/api/v2/users/auth0%7Cx", 500},
 		{"/api/v2/users/auth0%7Cx", "/api/v2/users/auth0%7Cx", 500},
 		{"/api/v2/users/auth0|x", "/api/v2/users/other", 200},
