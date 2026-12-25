@@ -129,6 +129,22 @@ func TestStoreTakeOnceUnderConcurrency(t *testing.T) {
 	assert.Equal(t, int32(1), taken.Load())
 }
 
+func TestStoreTakeNeedsEveryMatchKey(t *testing.T) {
+	s := NewStore()
+	s.Add(Rule{Path: "/p", Status: 500, Match: map[string]string{"a": "1", "b": "2"}})
+
+	assert.Nil(t, s.Take("POST", pathIs("/p"), url.Values{"a": {"1"}}))
+	assert.Nil(t, s.Take("POST", pathIs("/p"), url.Values{"a": {"1"}, "b": {"3"}}))
+	assert.NotNil(t, s.Take("POST", pathIs("/p"), url.Values{"a": {"1"}, "b": {"2"}}))
+}
+
+func TestStoreTakeMatchesAnyValueOfARepeatedParameter(t *testing.T) {
+	s := NewStore()
+	s.Add(Rule{Path: "/p", Status: 500, Match: map[string]string{"a": "second"}})
+
+	assert.NotNil(t, s.Take("GET", pathIs("/p"), url.Values{"a": {"first", "second"}}))
+}
+
 func TestStoreAppliesDoesNotUseUp(t *testing.T) {
 	s := NewStore()
 	s.Add(Rule{Path: "/p", Status: 500, Times: 1, Match: map[string]string{"a": "b"}})
