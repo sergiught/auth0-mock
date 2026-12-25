@@ -86017,7 +86017,7 @@
             }
           },
           {
-            "description": "Only this exact path. It must start with \"/\" and have no \"{\". /admin0/journal matches templates.",
+            "description": "Only this exact path, without the /ns/\u003cid\u003e prefix. It must start with \"/\" and have no \"{\". /admin0/journal matches templates. The recorded path is decoded, so it holds auth0|123, not auth0%7C123; URL-encode the value as usual.",
             "in": "query",
             "name": "path",
             "schema": {

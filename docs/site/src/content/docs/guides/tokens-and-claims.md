@@ -109,7 +109,7 @@ calls, err := c.Traffic.List(ctx, auth0mock.TrafficFilter{GrantType: "refresh_to
 // len(calls) == 1
 ```
 
-The filters are `method`, `path`, `grantType`, `clientId`, `status` and `namespace`, and a call must match all the ones you give. `method` ignores case and the others are exact. `path` is a real path such as `/oauth/token`, without any `/ns/<id>` prefix. An unknown parameter gets a `400`. Keep the `-f` in the counting command: with it, curl then prints the error and you get no number. Without it, a typo reads as a count of `0`.
+The filters are `method`, `path`, `grantType`, `clientId`, `status` and `namespace`, and a call must match all the ones you give. `method` ignores case and the others are exact. `path` is a real path such as `/oauth/token`, without any `/ns/<id>` prefix. An unknown parameter gets a `400`. Keep the `-f` in the counting command: with it, curl then prints the error and you get no number. Without it, a misspelled parameter name reads as a count of `0`. A misspelled value still counts as `0`, so check once that the query finds a call you know was made.
 
 What to know before you count:
 
