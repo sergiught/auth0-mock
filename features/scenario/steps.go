@@ -50,6 +50,19 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		return nil
 	})
 
+	sc.Step(`^the mock is running with SESSION_TTL "([^"]+)" and REFRESH_TOKEN_TTL "([^"]+)"$`, func(sessionTTL, refreshTokenTTL string) error {
+		s, err := time.ParseDuration(sessionTTL)
+		if err != nil {
+			return err
+		}
+		r, err := time.ParseDuration(refreshTokenTTL)
+		if err != nil {
+			return err
+		}
+		c.RestartLoginTTLs(s, r)
+		return nil
+	})
+
 	sc.Step(`^the mock is running with seed file:$`, func(body *godog.DocString) error {
 		return c.RestartWithSeed(body.Content)
 	})

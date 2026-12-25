@@ -80,6 +80,9 @@ type TokenHandler struct {
 	// widened, and a refresh does not change the stored scope. Needs PKCE to be
 	// set.
 	Strict bool
+	// RefreshTokenTTL ends a refresh token, and the ones refreshed from it,
+	// that long after the first was issued; zero means never.
+	RefreshTokenTTL time.Duration
 }
 
 // errInvalidAuthCode is the error_description of a strict-mode code failure.
@@ -88,8 +91,8 @@ const errInvalidAuthCode = "Invalid authorization code"
 // errInvalidDeviceCode is the error_description of an unknown device code.
 const errInvalidDeviceCode = "Invalid or expired device code."
 
-// errUnknownRefreshToken is the error_description of a strict-mode refresh
-// failure for a token that is unknown, already used or revoked.
+// errUnknownRefreshToken is the error_description of a refresh failure for a
+// token that expired or, in strict mode, is unknown, already used or revoked.
 const errUnknownRefreshToken = "Unknown or invalid refresh token."
 
 // refreshClientMismatch is the error_description when a refresh token is
@@ -126,11 +129,24 @@ func (h *TokenHandler) rememberProfile(subject string, gen uint64, extra map[str
 // remembers the grant so the refresh_token grant can return the same user. Call
 // it only after the mints succeeded.
 func (h *TokenHandler) issueRefreshToken(g session.Grant, idExtra map[string]any) string {
+	if h.RefreshTokenTTL > 0 && g.ExpiresAt.IsZero() {
+		g.ExpiresAt = h.Keys.Cfg().Now().Add(h.RefreshTokenTTL)
+	}
 	token, g := newRefreshGrant(g, idExtra)
 	if h.Sessions != nil {
 		h.Sessions.RememberRefresh(token, g)
 	}
 	return token
+}
+
+// refuseExpired answers 403 invalid_grant and reports true when the refresh
+// token of g has expired.
+func (h *TokenHandler) refuseExpired(w http.ResponseWriter, g session.Grant) bool {
+	if g.ExpiresAt.IsZero() || h.Keys.Cfg().Now().Before(g.ExpiresAt) {
+		return false
+	}
+	httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
+	return true
 }
 
 // newRefreshGrant returns a fresh refresh token and g with the profile of
@@ -752,7 +768,7 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 		writeUnauthorizedClient(w)
 		return
 	}
-	if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
+	if h.refuseExpired(w, grant) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 		return
 	}
 	h.mintRefreshGrant(w, r, req, aud, grant, h.issueRefreshToken)
@@ -782,7 +798,7 @@ func (h *TokenHandler) respondStrictRefreshToken(w http.ResponseWriter, r *http.
 		// so the refusal does not burn it.
 		grant, result = h.Sessions.CheckRefresh(req.RefreshToken, req.ClientID)
 		if result == session.RedeemOK {
-			if h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
+			if h.refuseExpired(w, grant) || h.refuseRetained(w, grant.Subject, grant.Gen, grant.OrgID, errUnknownRefreshToken) {
 				return
 			}
 			grant, result = h.Sessions.RedeemRefresh(req.RefreshToken, req.ClientID)

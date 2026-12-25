@@ -134,7 +134,7 @@ func clearEnv(t *testing.T) {
 	for _, k := range []string{
 		"HTTP_ADDR", "HTTPS_ADDR", "TLS_CERT_FILE", "TLS_KEY_FILE",
 		"TLS_CACHE_DIR", "TLS_HOSTNAMES", "SIGNING_KEY_FILE", "ISSUER_URL",
-		"DEFAULT_AUDIENCE", "ACCESS_TOKEN_TTL", "ID_TOKEN_TTL", "TOKEN_LEEWAY", "ADMIN_ALLOW_REMOTE", "LOG_LEVEL",
+		"DEFAULT_AUDIENCE", "ACCESS_TOKEN_TTL", "ID_TOKEN_TTL", "SESSION_TTL", "REFRESH_TOKEN_TTL", "TOKEN_LEEWAY", "ADMIN_ALLOW_REMOTE", "LOG_LEVEL",
 		"SPEC_VALIDATION_STRICT", "READ_HEADER_TIMEOUT", "SHUTDOWN_TIMEOUT",
 		"EVENTS_REPLAY_BUFFER", "EVENTS_RECONNECT_HINT", "REQUEST_JOURNAL_SIZE",
 		"CORS_ALLOWED_ORIGINS", "SEED_FILE", "NAMESPACE_MAX", "LOGIN_PAGE",
@@ -237,6 +237,31 @@ func TestValidate_RejectsNegativeTokenLeeway(t *testing.T) {
 	err := (&Specification{HTTPAddress: "127.0.0.1:8080", HTTPSAddress: "off", TokenLeeway: -time.Second}).Validate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "TOKEN_LEEWAY must not be negative")
+}
+
+func TestLoad_LoginTTLs_DefaultToNever(t *testing.T) {
+	clearEnv(t)
+	spec, err := Load()
+	require.NoError(t, err)
+	assert.Zero(t, spec.SessionTTL)
+	assert.Zero(t, spec.RefreshTokenTTL)
+}
+
+func TestLoad_LoginTTLs_HonourOverride(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("SESSION_TTL", "72h")
+	t.Setenv("REFRESH_TOKEN_TTL", "720h")
+	spec, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, 72*time.Hour, spec.SessionTTL)
+	assert.Equal(t, 720*time.Hour, spec.RefreshTokenTTL)
+}
+
+func TestValidate_RejectsNegativeLoginTTLs(t *testing.T) {
+	err := (&Specification{HTTPAddress: "127.0.0.1:8080", HTTPSAddress: "off", SessionTTL: -time.Second}).Validate()
+	require.EqualError(t, err, "SESSION_TTL must not be negative, got -1s")
+	err = (&Specification{HTTPAddress: "127.0.0.1:8080", HTTPSAddress: "off", RefreshTokenTTL: -time.Second}).Validate()
+	require.EqualError(t, err, "REFRESH_TOKEN_TTL must not be negative, got -1s")
 }
 
 func TestIsRemoteAddr(t *testing.T) {

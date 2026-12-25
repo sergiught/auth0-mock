@@ -388,6 +388,31 @@ curl -s -X PUT http://localhost:8080/admin0/clock \
 
 Send `max_age` only on the request that needs it. If it is in your app's default parameters, silent renewals send it too and get `login_required` once the session is older.
 
+## Test an expired login
+
+By default a login session and a refresh token never expire. From release 0.237.0, two settings give them a lifetime, so you can test that your app sends a user who was away for weeks back to the login:
+
+```bash
+SESSION_TTL=72h REFRESH_TOKEN_TTL=720h auth0-mock
+```
+
+Log in to your app, then move the mock's [clock](/auth0-mock/guides/tokens-and-claims/#test-token-expiry-without-sleeps) past both limits:
+
+```bash
+curl -s -X PUT http://localhost:8080/admin0/clock \
+  -H 'Content-Type: application/json' \
+  -d '{"offset":"721h"}'
+```
+
+| Request after the limit | Result |
+|---|---|
+| `/authorize` with `prompt=none` | `login_required` |
+| Any other `/authorize`, with `LOGIN_PAGE=true` | The login page |
+| Any other `/authorize`, with the login page off | A new login as `login_hint`, or as `auth0\|mock-user` without one |
+| `/oauth/token` with the refresh token | `403` `invalid_grant`, `Unknown or invalid refresh token.` |
+
+Both limits are fixed: using the session, or refreshing the token, does not extend them. The access token has its own lifetime, `ACCESS_TOKEN_TTL`, so the same clock change expires it too. `DELETE /admin0/clock` goes back to the real time, and the login works again.
+
 ## Also see
 
 - [MFA challenges](/auth0-mock/guides/mfa/): turn MFA on, answer it, per-user MFA and authenticators.

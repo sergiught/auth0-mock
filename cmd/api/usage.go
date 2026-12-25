@@ -26,6 +26,8 @@ Tokens:
   DEFAULT_AUDIENCE             audience when a request names none; blank for no default (default https://localhost:8443/api/v2/)
   ACCESS_TOKEN_TTL             lifetime of access tokens (default 24h)
   ID_TOKEN_TTL                 lifetime of ID tokens (default 24h)
+  SESSION_TTL                  how long a login session lasts; 0s means it never expires (default 0s)
+  REFRESH_TOKEN_TTL            how long a refresh token works; a refresh does not extend it, 0s means it never expires (default 0s)
   TOKEN_LEEWAY                 clock difference allowed when a token is checked (default 0s)
   SIGNING_KEY_FILE             RSA key in PEM format, so tokens survive a restart (default: a new key each start)
 
