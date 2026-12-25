@@ -52989,7 +52989,7 @@
             "type": "object"
           },
           "method": {
-            "description": "Any case, stored in upper case. Omit to match every method.",
+            "description": "Any case, stored in upper case. Omit to match every method the mock serves on that path.",
             "type": "string"
           },
           "path": {

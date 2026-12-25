@@ -1092,7 +1092,7 @@ components:
       required: [path]
       description: At least one of status, delay and drop is required.
       properties:
-        method: { type: string, description: "Any case, stored in upper case. Omit to match every method." }
+        method: { type: string, description: "Any case, stored in upper case. Omit to match every method the mock serves on that path." }
         path: { type: string, description: "A concrete path (/oauth/token) or a route template exactly as the mock serves it (/api/v2/users/{id}). /admin0 routes are refused." }
         match:
           type: object

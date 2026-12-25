@@ -15,7 +15,8 @@ import (
 type FaultRule struct {
 	// ID is set by the mock. It is not sent when adding a rule.
 	ID string
-	// Method limits the rule to one HTTP method. Empty means every method.
+	// Method limits the rule to one HTTP method. Empty means every method
+	// the mock serves on that path.
 	Method string
 	// Path is a concrete path ("/oauth/token") or a route template as the
 	// mock serves it ("/api/v2/users/{id}"). It is required.

@@ -295,10 +295,13 @@ func TestMiddlewareTemplatePath(t *testing.T) {
 		{"/api/v2/users/100%", "/api/v2/users/100%25", 500},
 		{"/api/v2/users/auth0|x", "/api/v2/users/other", 200},
 		{"/api/v2/users/{id}", "/api/v2/users", 405},
+		{"/api/v2/users/alice", "/api/v2/users/%61lice", 500},
+		{"/api/v2/users/alice", "/api/v2/%75sers/alice", 404},
+		{"/oauth/token", "/oauth/token", 405},
 	}
 	for _, tt := range tests {
 		t.Run(tt.rule+" "+tt.target, func(t *testing.T) {
-			s := newServed(Rule{Method: "GET", Path: tt.rule, Status: 500})
+			s := newServed(Rule{Path: tt.rule, Status: 500})
 
 			rec := s.do(http.MethodGet, tt.target, "", nil)
 

@@ -24,8 +24,9 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := sync.OnceValue(func() string { return routePattern(routes, r) })
+			// A call no route serves keeps its 404 or 405 and uses up no rule.
 			isPath := func(path string) bool {
-				return samePath(path, r.URL.EscapedPath()) || path == pattern()
+				return pattern() != "" && (path == pattern() || samePath(path, r.URL.EscapedPath()))
 			}
 			if !s.Applies(r.Method, isPath) {
 				next.ServeHTTP(w, r)
