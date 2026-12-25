@@ -1099,6 +1099,7 @@ components:
         got: { description: Value the request carried (raw JSON). }
     Expectation:
       type: object
+      additionalProperties: false
       description: |
         A canned response registered for one Management API operation,
         optionally conditioned on the incoming request.
@@ -1135,22 +1136,23 @@ components:
             answers the operations it handles before ordinary stubs. Set this
             to let the stub win over the store instead, for example to force
             an error. It has no effect when the store is off.
+        id:
+          type: string
+          description: The ID assigned to this registration. Ignored when sent.
+        hits:
+          type: integer
+          format: int64
+          description: |
+            How many times this expectation has been served. Ignored when sent.
     RegisteredExpectation:
       description: A stored expectation, as the mock returns it.
       allOf:
         - $ref: "#/components/schemas/Expectation"
         - type: object
           required: [id, hits]
-          properties:
-            id:
-              type: string
-              description: The ID assigned to this registration.
-            hits:
-              type: integer
-              format: int64
-              description: How many times this expectation has been served.
     RequestMatcher:
       type: object
+      additionalProperties: false
       description: |
         Optional conditions the incoming request must satisfy for the
         expectation to apply. Omit it (or send `{}`) for a catch-all. `query`
@@ -1172,6 +1174,12 @@ components:
             extras allowed; a repeated value must appear that many times. A
             one-element list is the same as the string. An empty list or a
             non-string item is rejected with `invalid_request_match`.
+        headers:
+          type: object
+          additionalProperties: { type: string }
+          description: |
+            Headers the request must carry with an equal value. Names are
+            case-insensitive; extra headers are allowed.
         absent:
           type: array
           items: { type: string }
@@ -1202,6 +1210,7 @@ components:
           description: JSON the request body must contain (subset match).
     ResponseDef:
       type: object
+      additionalProperties: false
       description: The canned response the mock returns when the expectation applies.
       required: [status]
       properties:

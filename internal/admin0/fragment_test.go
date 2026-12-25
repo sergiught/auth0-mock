@@ -1,7 +1,10 @@
 package admin0_test
 
 import (
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/admin0"
+	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
@@ -65,4 +70,44 @@ func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
 		}
 		return nil
 	}))
+}
+
+// The handler rejects unknown stub fields, so the schemas must too, and they
+// must list every field the handler takes.
+func TestAdmin0FragmentStubSchemasMatchTheHandler(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData(admin0.Fragment)
+	require.NoError(t, err)
+
+	for name, typ := range map[string]reflect.Type{
+		"Expectation":    reflect.TypeFor[seed.Item](),
+		"RequestMatcher": reflect.TypeFor[matches.RequestMatcher](),
+		"ResponseDef":    reflect.TypeFor[matches.ResponseDef](),
+	} {
+		t.Run(name, func(t *testing.T) {
+			schema := doc.Components.Schemas[name].Value
+
+			assert.ElementsMatch(t, jsonFields(typ), slices.Collect(maps.Keys(schema.Properties)))
+			require.NotNil(t, schema.AdditionalProperties.Has, "additionalProperties is not set")
+			assert.False(t, *schema.AdditionalProperties.Has)
+		})
+	}
+
+	registered := doc.Components.Schemas["RegisteredExpectation"].Value
+	stub := map[string]any{"method": "GET", "path": "/api/v2/users", "response": map[string]any{"status": 200}}
+	require.Error(t, registered.VisitJSON(stub), "a listed stub always has an id and hits")
+
+	stub["id"], stub["hits"] = "abc", 1
+	assert.NoError(t, registered.VisitJSON(stub))
+}
+
+// jsonFields lists the JSON names of a struct's exported fields, including
+// those of embedded structs.
+func jsonFields(typ reflect.Type) []string {
+	var names []string
+	for _, f := range reflect.VisibleFields(typ) {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); f.IsExported() && name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
