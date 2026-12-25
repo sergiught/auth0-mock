@@ -833,3 +833,25 @@ func TestMiddleware_AnswerOfMaxBodyIsLoggedBeforeItIsRead(t *testing.T) {
 	require.Len(t, es, 1)
 	assert.False(t, es[0].ResponseBodyTruncated)
 }
+
+// A handler whose answer outgrows the hold must learn that the held part
+// could not be sent.
+func TestMiddleware_FailedSendReachesTheHandler(t *testing.T) {
+	l := traffic.New(10)
+	var first, second error
+	h := l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1") // Net/http refuses more than this.
+		_, first = io.WriteString(w, strings.Repeat("a", traffic.MaxBody))
+		_, second = io.WriteString(w, "b")
+	}))
+	srv := httptest.NewServer(h)
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	srv.Close() // Waits for the handler.
+
+	require.NoError(t, first, "a held write has not reached net/http yet")
+	require.ErrorIs(t, second, http.ErrContentLength)
+	assert.Len(t, l.List(traffic.Filter{}, 0, 0), 1)
+}
