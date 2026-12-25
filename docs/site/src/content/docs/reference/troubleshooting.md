@@ -164,9 +164,9 @@ No refresh token in the response at all? In strict mode one is issued only when 
 
 ## The ID token has no email in strict mode
 
-With `TOKEN_ENDPOINT_STRICT=true`, from release 0.237.0, the ID token and `/userinfo` follow the scope. `email` comes only with the `email` scope, and the name only with `profile`. Without `openid` there is no `id_token`, and `/userinfo` answers `{}`.
+With `TOKEN_ENDPOINT_STRICT=true`, from release 0.237.0, the ID token and `/userinfo` follow the scope. `email` comes only with the `email` scope, the name only with `profile`, and the phone number only with `phone`. Without `openid` there is no `id_token`, and `/userinfo` answers `{}`.
 
-Ask for `openid profile email`, as the Auth0 SDKs do by default. In a code login, set it on `/authorize`, because the scope in the token request is ignored. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode).
+Ask for `openid profile email`, as the Auth0 SDKs do by default, and add `phone` if you need the phone number. In a code login, set it on `/authorize`, because the scope in the token request is ignored. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode).
 
 ## /u/login or /activate returns 404
 
