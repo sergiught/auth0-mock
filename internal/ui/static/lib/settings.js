@@ -51,3 +51,48 @@ export function matchFromPairs(pairs) {
   }
   return { match, error: '' };
 }
+
+function parseField(name, text) {
+  try { return { value: JSON.parse(text), error: '' }; } catch (e) { return { error: name + ': invalid JSON: ' + e.message }; }
+}
+
+// faultFromForm turns the failing endpoints form into an /admin0/faults rule. It leaves out
+// blank fields. The mock checks the values, so only what cannot be sent is refused here.
+export function faultFromForm(form) {
+  const fail = (error) => ({ rule: null, error });
+  const path = form.path.trim();
+  if (!path) return fail('Path is required');
+  const rule = { path };
+  if (form.method) rule.method = form.method;
+  if (form.status) rule.status = Number(form.status);
+  if (form.headers.trim()) {
+    const { value, error } = parseField('Headers', form.headers);
+    if (error) return fail(error);
+    if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.values(value).every((v) => typeof v === 'string')) {
+      return fail('Headers must be a JSON object of strings');
+    }
+    rule.headers = value;
+  }
+  if (form.body.trim()) {
+    const { value, error } = parseField('Body', form.body);
+    if (error) return fail(error);
+    rule.body = value;
+  }
+  if (form.delay.trim()) rule.delay = form.delay.trim();
+  if (form.drop) rule.drop = true;
+  if (form.times) rule.times = Number(form.times);
+  const { match, error } = matchFromPairs(form.pairs);
+  if (error) return fail(error);
+  if (Object.keys(match).length) rule.match = match;
+  return { rule, error: '' };
+}
+
+// faultSummary says what a rule does. The mock counts `times` down, so it is what is left.
+export function faultSummary(rule) {
+  let text = 'answers normally';
+  if (rule.drop) text = 'drops the connection';
+  else if (rule.status) text = 'answers ' + rule.status;
+  if (rule.delay) text += ' after ' + rule.delay;
+  if (rule.times) text += ', ' + rule.times + (rule.times === 1 ? ' call' : ' calls') + ' left';
+  return text;
+}

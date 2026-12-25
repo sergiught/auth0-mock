@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput, matchFromPairs } from '../static/lib/settings.js';
+import { permissionsPath, parseClaimsInput, parseMappingsInput, parsePermissionsInput, matchFromPairs, faultFromForm, faultSummary } from '../static/lib/settings.js';
 
 test('permissionsPath escapes only %, ?, # and spaces', () => {
   assert.equal(permissionsPath('https://a/b?x#y'), '/admin0/permissions/https://a/b%3Fx%23y');
@@ -53,4 +53,47 @@ test('matchFromPairs flags a duplicate key, including one that only differs by s
 
 test('matchFromPairs keeps values exactly as typed', () => {
   assert.deepEqual(matchFromPairs([{ k: 'a', v: ' x y ' }]).match, { a: ' x y ' });
+});
+
+const blankFault = { path: '', method: '', status: '', headers: '', body: '', delay: '', drop: false, times: '', pairs: [{ k: '', v: '' }] };
+
+test('faultFromForm sends only the fields that were filled in', () => {
+  assert.deepEqual(faultFromForm({ ...blankFault, path: ' /oauth/token ', delay: ' 3s ' }), { rule: { path: '/oauth/token', delay: '3s' }, error: '' });
+  assert.deepEqual(faultFromForm({ ...blankFault, path: '/userinfo', drop: true }).rule, { path: '/userinfo', drop: true });
+});
+
+test('faultFromForm turns every field into its rule value', () => {
+  assert.deepEqual(faultFromForm({
+    path: '/oauth/token', method: 'post', status: '429', headers: '{"Retry-After":"1"}', body: '{"error":"too_many_requests"}',
+    delay: '1s', drop: false, times: '2', pairs: [{ k: 'grant_type', v: 'refresh_token' }],
+  }), {
+    rule: {
+      path: '/oauth/token', method: 'post', status: 429, headers: { 'Retry-After': '1' }, body: { error: 'too_many_requests' },
+      delay: '1s', times: 2, match: { grant_type: 'refresh_token' },
+    },
+    error: '',
+  });
+});
+
+test('faultFromForm keeps a body that is null, false or zero', () => {
+  for (const [text, value] of [['null', null], ['false', false], ['0', 0]]) {
+    assert.deepEqual(faultFromForm({ ...blankFault, path: '/x', status: '500', body: text }).rule, { path: '/x', status: 500, body: value });
+  }
+});
+
+test('faultFromForm says what is wrong with the form', () => {
+  assert.equal(faultFromForm(blankFault).error, 'Path is required');
+  assert.match(faultFromForm({ ...blankFault, path: '/x', body: '{' }).error, /^Body: invalid JSON: /);
+  assert.match(faultFromForm({ ...blankFault, path: '/x', headers: 'Retry-After: 1' }).error, /^Headers: invalid JSON: /);
+  for (const headers of ['[]', 'null', '1', '{"Retry-After":1}']) {
+    assert.equal(faultFromForm({ ...blankFault, path: '/x', headers }).error, 'Headers must be a JSON object of strings');
+  }
+  assert.equal(faultFromForm({ ...blankFault, path: '/x', pairs: [{ k: 'a', v: '' }] }).error, 'Match value required for a');
+});
+
+test('faultSummary says what a rule does and how many calls it has left', () => {
+  assert.equal(faultSummary({ status: 503 }), 'answers 503');
+  assert.equal(faultSummary({ status: 429, delay: '1s', times: 2 }), 'answers 429 after 1s, 2 calls left');
+  assert.equal(faultSummary({ drop: true, times: 1 }), 'drops the connection, 1 call left');
+  assert.equal(faultSummary({ delay: '3s' }), 'answers normally after 3s');
 });

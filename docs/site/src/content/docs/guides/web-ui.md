@@ -44,7 +44,7 @@ Seven sections, in this order. Each request section shows the call as curl, Go a
 - **MFA**: walks through associate, challenge and the `mfa-otp` grant. The OTP is `123456`.
 - **Decode a JWT**: verifies the signature against the mock's JWKS and explains each claim. A token the mock did not sign is reported as such, with the reason.
 - **Token exchange**: swaps a subject token for a mock token.
-- **Mock settings**: cards for Permissions, MFA, Global claims, Claim mappings, Authorize errors, Clock and Namespaces.
+- **Mock settings**: cards for Permissions, MFA, Global claims, ID token claims, Claim mappings, Authorize errors, Failing endpoints, Clock, Signing key and Namespaces. The ID token claims, [Failing endpoints](/auth0-mock/guides/failures/) and Signing key cards are there from release 0.237.0.
 
 The Playground remembers only the last section you opened, never tokens or secrets.
 
