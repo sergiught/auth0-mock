@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -155,7 +156,7 @@ func newRefreshGrant(g session.Grant, idExtra map[string]any) (string, session.G
 	g.Profile = profileOf(idExtra)
 	token := newToken(g.Gen != 0)
 	if !g.ExpiresAt.IsZero() {
-		token += expiryMark + g.ExpiresAt.UTC().Format(time.RFC3339Nano)
+		token += fmt.Sprintf("%s%d.%d", expiryMark, g.ExpiresAt.Unix(), g.ExpiresAt.Nanosecond())
 	}
 	return token, g
 }
@@ -167,8 +168,11 @@ const expiryMark = ".expires."
 // expiryOf returns the expiry in a refresh token, or zero when it has none.
 func expiryOf(token string) time.Time {
 	_, after, _ := strings.Cut(token, expiryMark)
-	expires, _ := time.Parse(time.RFC3339Nano, after)
-	return expires
+	var sec, nsec int64
+	if _, err := fmt.Sscanf(after, "%d.%d", &sec, &nsec); err != nil {
+		return time.Time{}
+	}
+	return time.Unix(sec, nsec)
 }
 
 // storedUserMark starts every refresh token and authorization code the mock
@@ -776,7 +780,7 @@ func (h *TokenHandler) respondRefreshToken(w http.ResponseWriter, r *http.Reques
 			httperr.WriteAuth(w, http.StatusForbidden, "invalid_grant", errUnknownRefreshToken)
 			return
 		}
-		if h.refuseExpired(w, expiryOf(req.RefreshToken)) {
+		if h.RefreshTokenTTL > 0 && h.refuseExpired(w, expiryOf(req.RefreshToken)) {
 			return
 		}
 		h.respondUnknownRefreshToken(w, r, req, aud)

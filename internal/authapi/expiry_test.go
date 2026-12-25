@@ -164,8 +164,8 @@ func TestRefreshTokenTTL_DroppedToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sessions := session.NewStore()
 			r, _, clk := newExpiryRouter(t, func(d *Deps) { d.RefreshTokenTTL, d.Sessions = time.Hour, sessions })
-			// A date after 2262, which UnixNano can't hold, with a fraction of a second.
-			clk.Advance(290*365*24*time.Hour + 999*time.Millisecond)
+			// The limit falls in the year 10000, which RFC 3339 can't hold, at a fraction of a second.
+			clk.now = time.Date(9999, 12, 31, 23, 30, 0, 999, time.UTC)
 			token := passwordLogin(t, r, nil).RefreshToken
 			for i := range session.MaxEntries {
 				sessions.RememberRefresh(strconv.Itoa(i), session.Grant{})
@@ -183,6 +183,15 @@ func TestRefreshTokenTTL_DroppedToken(t *testing.T) {
 			decodeToken(t, refreshWith(r, "never-issued", nil))
 		})
 	}
+}
+
+func TestRefreshTokenTTL_OffIgnoresTheExpiryInAToken(t *testing.T) {
+	limited, _, _ := newExpiryRouter(t, func(d *Deps) { d.RefreshTokenTTL = time.Hour })
+	token := passwordLogin(t, limited, nil).RefreshToken
+
+	r, _, clk := newExpiryRouter(t, func(*Deps) {})
+	clk.Advance(2 * time.Hour)
+	decodeToken(t, refreshWith(r, token, nil))
 }
 
 func TestMount_CreatesSessionsForTTLs(t *testing.T) {
