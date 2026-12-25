@@ -1,5 +1,7 @@
 // Pure filtering and merging for the live feed.
 
+import { statusLabel } from './format.js';
+
 export const KINDS = ['auth', 'mgmt', 'admin', 'other'];
 
 export function isReset(entry) {
@@ -20,7 +22,7 @@ export function matchesFilter(entry, { kinds, errorsOnly, namespace, text }) {
   if (namespace !== '*' && namespace !== undefined && (entry.namespace || '') !== namespace) return false;
   const q = (text || '').trim().toLowerCase();
   if (!q) return true;
-  const hay = [entry.method, entry.path, entry.status, entry.clientId, entry.grantType, entry.error, entry.expectationId]
+  const hay = [entry.method, entry.path, statusLabel(entry.status), entry.clientId, entry.grantType, entry.error, entry.expectationId]
     .filter((v) => v !== undefined && v !== null && v !== '')
     .join('\n')
     .toLowerCase();
