@@ -60,6 +60,7 @@ Feature: Signing key rotation
     And I save the response body
     And I send "POST /admin0/signing-key/rotate" without a bearer
     Then I receive a 200 response
+    And the response JSON path "published.#" equals "2"
     When I reset all mock state
     And I send "GET /.well-known/jwks.json" without a bearer
     Then the response body equals the saved body
