@@ -222,7 +222,7 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, ctx.Subject, ctx.ClientID, ctx.Gen, idExtra)
+	id, err := h.mintID(r, ctx.Subject, ctx.ClientID, ctx.Scope, ctx.Gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return

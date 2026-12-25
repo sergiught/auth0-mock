@@ -451,7 +451,8 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		if issuedCode != "" {
 			idExtra["c_hash"] = tokenHash(issuedCode)
 		}
-		id, err := h.Token.mintID(r, who.Subject, clientID, who.Gen, idExtra)
+		// Asking for an id_token here asks for openid.
+		id, err := h.Token.mintID(r, who.Subject, clientID, q.Get("scope")+" openid", who.Gen, idExtra)
 		if err != nil {
 			return fail(err.Error())
 		}

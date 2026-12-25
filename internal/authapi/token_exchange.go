@@ -131,7 +131,7 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, req.Scope, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return

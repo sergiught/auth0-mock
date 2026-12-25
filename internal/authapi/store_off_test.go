@@ -88,6 +88,12 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		aud    string // "" makes access tokens opaque.
 	}{{false, "https://mock/api/v2/"}, {true, "https://mock/api/v2/"}, {false, ""}, {true, ""}} {
 		strict := mode.strict
+		// Strict mode gives profile claims only for their scopes. The golden
+		// predates that, so record puts its scope back.
+		scope, mfaScope := "openid offline_access", "openid"
+		if strict {
+			scope, mfaScope = "openid email profile offline_access", "openid email profile"
+		}
 		now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 		clock := func() time.Time { return now }
 		ks := testkit.KeySet(t, jwks.Config{Issuer: "https://mock/", AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour, Now: clock})
@@ -127,15 +133,15 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 			return v
 		}
 		record := func(name string, w *httptest.ResponseRecorder) {
-			got["strict="+strconv.FormatBool(strict)+",aud="+mode.aud+"/"+name] = storeOffSnapshot(t, w)
+			got["strict="+strconv.FormatBool(strict)+",aud="+mode.aud+"/"+name] = strings.NewReplacer(`"`+scope+`"`, `"openid offline_access"`, `"`+mfaScope+`"`, `"openid"`).Replace(storeOffSnapshot(t, w))
 		}
 
-		pw := token(url.Values{"grant_type": {"password"}, "client_id": {"app"}, "username": {"auth0|u1"}, "password": {"pw"}, "scope": {"openid offline_access"}})
+		pw := token(url.Values{"grant_type": {"password"}, "client_id": {"app"}, "username": {"auth0|u1"}, "password": {"pw"}, "scope": {scope}})
 		record("password", pw)
 		record("password/userinfo", userinfo(field(pw, "access_token")))
 		record("password/refresh", refresh(field(pw, "refresh_token")))
 
-		auth := serve(httptest.NewRequest(http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid+offline_access&state=s&login_hint=auth0%7Cu1", nil))
+		auth := serve(httptest.NewRequest(http.MethodGet, "/authorize?client_id=app&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope="+url.QueryEscape(scope)+"&state=s&login_hint=auth0%7Cu1", nil))
 		record("authorize", auth)
 		loc, err := url.Parse(auth.Header().Get("Location"))
 		require.NoError(t, err)
@@ -153,7 +159,7 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		// The organization parameter is ignored by the device flow and, with
 		// MFA, by the password grant behind the mfa_token.
 		devReq := httptest.NewRequest(http.MethodPost, "/oauth/device/code", strings.NewReader(url.Values{
-			"client_id": {"app"}, "scope": {"openid offline_access"}, "organization": {"acme"},
+			"client_id": {"app"}, "scope": {scope}, "organization": {"acme"},
 		}.Encode()))
 		devReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		dev := serve(devReq)
@@ -161,7 +167,7 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 			"grant_type": {grantDeviceCode}, "client_id": {"app"}, "device_code": {field(dev, "device_code")},
 		}))
 		ms.SetRequired(true)
-		ch := token(url.Values{"grant_type": {"password"}, "client_id": {"app"}, "username": {"auth0|u1"}, "password": {"pw"}, "scope": {"openid"}, "organization": {"acme"}})
+		ch := token(url.Values{"grant_type": {"password"}, "client_id": {"app"}, "username": {"auth0|u1"}, "password": {"pw"}, "scope": {mfaScope}, "organization": {"acme"}})
 		require.Equal(t, http.StatusForbidden, ch.Code, ch.Body.String())
 		record("mfa-org", token(url.Values{
 			"grant_type": {grantMFAOTP}, "client_id": {"app"}, "mfa_token": {field(ch, "mfa_token")}, "otp": {mfa.AcceptedOTP},
@@ -173,7 +179,7 @@ func TestStoreOff_MatchesBase(t *testing.T) {
 		subj := fakeJWT(t, map[string]any{"sub": "auth0|u2", "email": "u2@example.com", "name": "U Two", "updated_at": "2020-01-01T00:00:00.000Z", "exp": now.Add(time.Hour).Unix()})
 		tx := token(url.Values{
 			"grant_type": {grantTokenExchange}, "client_id": {"app"}, "subject_token": {subj},
-			"subject_token_type": {"urn:acme:legacy"}, "scope": {"openid offline_access"},
+			"subject_token_type": {"urn:acme:legacy"}, "scope": {scope},
 		})
 		record("exchange-profile", tx)
 		record("exchange-profile/userinfo", userinfo(field(tx, "access_token")))

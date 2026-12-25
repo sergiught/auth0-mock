@@ -154,7 +154,7 @@ func Mount(d Deps) {
 		d.Router.Method(http.MethodGet, "/activate", activate)
 		d.Router.Method(http.MethodPost, "/activate", activate)
 	}
-	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions, Claims: d.Claims, UserGeneration: d.UserGeneration}
+	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions, Claims: d.Claims, UserGeneration: d.UserGeneration, Strict: d.TokenEndpointStrict}
 	d.Router.Method(http.MethodGet, "/userinfo", userInfo)
 	d.Router.Method(http.MethodPost, "/userinfo", userInfo)
 	d.Router.Method(http.MethodGet, "/.well-known/openid-configuration", NewDiscoveryHandler(d.Issuer))

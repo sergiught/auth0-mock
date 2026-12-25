@@ -26,9 +26,18 @@ func claimUser(subject string, profile map[string]any) claims.User {
 
 // mintID mints subject's id_token for clientID and remembers the profile in
 // extra for /userinfo. The claims a test set win over extra in the token
-// only: extra and the remembered profile keep the mock's own values.
-func (h *TokenHandler) mintID(r *http.Request, subject, clientID string, gen uint64, extra map[string]any) (string, error) {
+// only: extra and the remembered profile keep the mock's own values. In strict
+// mode the token holds only the profile claims scope gives, besides the set
+// ones, and without openid there is no token: mintID returns "".
+func (h *TokenHandler) mintID(r *http.Request, subject, clientID, scope string, gen uint64, extra map[string]any) (string, error) {
+	if h.Strict && !hasScope(scope, "openid") {
+		h.rememberProfile(subject, gen, extra)
+		return "", nil
+	}
 	out := maps.Clone(extra)
+	if h.Strict {
+		out = scopedClaims(extra, scope)
+	}
 	if h.Claims != nil {
 		h.Claims.MergeIDToken(out, claimUser(subject, extra))
 	}
