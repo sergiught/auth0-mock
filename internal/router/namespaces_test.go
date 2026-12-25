@@ -1109,6 +1109,23 @@ func TestNamespaces_FaultsStayInTheirNamespace(t *testing.T) {
 	}
 }
 
+func TestNamespaces_ResetKeepsOtherNamespacesFaults(t *testing.T) {
+	h := newNamespaceRouter(t, 4, "")
+	const jwks = "/.well-known/jwks.json"
+	for _, ns := range []string{"", "a", "b"} {
+		addFault(t, h, ns, `{"path":"`+jwks+`","status":503}`)
+	}
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "a", "").Code)
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, jwks, "a", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "b", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "", "").Code)
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "", "").Code)
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, jwks, "", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "b", "").Code)
+}
+
 // The probes always answer from the default namespace, so a rule for them
 // added in a namespace would never apply.
 func TestNamespaces_FaultsRefuseProbesInsideNamespace(t *testing.T) {
