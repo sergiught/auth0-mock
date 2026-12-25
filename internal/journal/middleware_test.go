@@ -330,7 +330,7 @@ func TestMark_AlsoWritesTrafficOutcome(t *testing.T) {
 	}))
 	do(h, "GET", "/api/v2/users", nil, nil)
 
-	es := l.List(0, 0)
+	es := l.List(traffic.Filter{}, 0, 0)
 	require.Len(t, es, 1)
 	assert.Equal(t, "stored", es[0].Outcome)
 }

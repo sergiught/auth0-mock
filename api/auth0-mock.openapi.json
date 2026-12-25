@@ -85988,6 +85988,7 @@
         ]
       },
       "get": {
+        "description": "The filters combine with AND, and with `since` and `limit`. An empty\nvalue means no filter, except for `namespace`. An unknown or repeated\nparameter gets a 400. Filters are from release 0.237.0.\n",
         "parameters": [
           {
             "description": "Only entries with a higher seq.",
@@ -85999,12 +86000,61 @@
             }
           },
           {
-            "description": "Keep only the newest N entries.",
+            "description": "Keep only the newest N of the entries that match.",
             "in": "query",
             "name": "limit",
             "schema": {
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only this HTTP method. Case is ignored.",
+            "in": "query",
+            "name": "method",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this exact path. It must start with \"/\" and have no \"{\". /admin0/journal matches templates.",
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only entries with exactly this grantType.",
+            "in": "query",
+            "name": "grantType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only entries with exactly this clientId.",
+            "in": "query",
+            "name": "clientId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this response status.",
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only this namespace. An empty value selects the calls outside any namespace; leave it out for all namespaces.",
+            "in": "query",
+            "name": "namespace",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -86020,7 +86070,7 @@
             "description": "Recorded traffic (an empty list when none, or when recording is off)."
           },
           "400": {
-            "description": "since or limit is not a non-negative integer."
+            "description": "`errorCode: \"invalid_query\"`. `since`, `limit` or `status` is not a non-negative integer, a parameter is unknown or repeated, `path` does not start with `/` or has a `{`, or the query string is malformed.\n"
           }
         },
         "summary": "List recorded traffic, oldest first.",

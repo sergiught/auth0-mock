@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -151,16 +152,32 @@ func (l *Log) Last() uint64 {
 	return l.next
 }
 
-// List returns stored entries with Seq > since, oldest first. A limit > 0
-// keeps only the newest limit of them. It never returns nil.
-func (l *Log) List(since uint64, limit int) []Entry {
+// Filter narrows List. Zero fields match everything.
+type Filter struct {
+	Method, Path, GrantType, ClientID string
+	Namespace                         *string // Nil matches every namespace, "" the calls outside any.
+	Status                            *int
+}
+
+func (f Filter) matches(e Entry) bool {
+	return (f.Method == "" || strings.EqualFold(f.Method, e.Method)) &&
+		(f.Path == "" || f.Path == e.Path) &&
+		(f.GrantType == "" || f.GrantType == e.GrantType) &&
+		(f.ClientID == "" || f.ClientID == e.ClientID) &&
+		(f.Namespace == nil || *f.Namespace == e.Namespace) &&
+		(f.Status == nil || *f.Status == e.Status)
+}
+
+// List returns stored entries with Seq > since that match f, oldest first. A
+// limit > 0 keeps only the newest limit of them. It never returns nil.
+func (l *Log) List(f Filter, since uint64, limit int) []Entry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	out := []Entry{}
 
 	for i := range l.n {
-		if e := l.buf[(l.start+i)%len(l.buf)]; e.Seq > since {
+		if e := l.buf[(l.start+i)%len(l.buf)]; e.Seq > since && f.matches(e) {
 			out = append(out, e)
 		}
 	}

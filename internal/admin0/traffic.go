@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,12 +28,21 @@ func badTrafficParam(w http.ResponseWriter, name string) {
 		name+" must be a non-negative integer", "invalid_query")
 }
 
+// listTrafficParams are the query parameters the list takes, sorted.
+var listTrafficParams = []string{"clientId", "grantType", "limit", "method", "namespace", "path", "since", "status"}
+
 // ListTrafficHandler returns the recorded traffic, oldest first, optionally
-// narrowed by ?since= (entries with a higher seq) and ?limit= (newest N).
+// narrowed by ?since= (entries with a higher seq), ?limit= (newest N) and the
+// filters of traffic.Filter, named after the entry fields.
 type ListTrafficHandler struct{ Log *traffic.Log }
 
 func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q, ok := strictTrafficQuery(w, r)
+	if !ok {
+		return
+	}
+
+	filter, ok := trafficFilter(w, q)
 	if !ok {
 		return
 	}
@@ -58,8 +69,58 @@ func (h *ListTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	render.JSON(w, r, map[string]any{
 		"size":    h.Log.Size(),
-		"entries": h.Log.List(since, limit),
+		"entries": h.Log.List(filter, since, limit),
 	})
+}
+
+// trafficFilter reads the list's filters. It answers 400 on a parameter that is
+// unknown, repeated or cannot match, so that a typo does not look like "no
+// calls" or "all calls".
+func trafficFilter(w http.ResponseWriter, q url.Values) (traffic.Filter, bool) {
+	bad := func(message string) (traffic.Filter, bool) {
+		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", message, "invalid_query")
+		return traffic.Filter{}, false
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(q)) {
+		if !slices.Contains(listTrafficParams, name) {
+			return bad(fmt.Sprintf("unknown query parameter %q (known: %s)", name, strings.Join(listTrafficParams, ", ")))
+		}
+		if len(q[name]) > 1 {
+			return bad(name + " must be given at most once")
+		}
+	}
+
+	f := traffic.Filter{
+		Method:    q.Get("method"),
+		Path:      q.Get("path"),
+		GrantType: q.Get("grantType"),
+		ClientID:  q.Get("clientId"),
+	}
+
+	if f.Path != "" && !strings.HasPrefix(f.Path, "/") {
+		return bad(`path must start with "/"`)
+	}
+	if strings.Contains(f.Path, "{") {
+		return bad(`path must be a concrete path without "{"; /admin0/journal matches templates`)
+	}
+
+	// An empty namespace is a filter too: the calls outside any namespace.
+	if q.Has("namespace") {
+		namespace := q.Get("namespace")
+		f.Namespace = &namespace
+	}
+
+	if v := q.Get("status"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			badTrafficParam(w, "status")
+			return traffic.Filter{}, false
+		}
+		f.Status = &n
+	}
+
+	return f, true
 }
 
 // strictTrafficQuery parses the raw query, answering 400 on a malformed pair
@@ -166,7 +227,7 @@ func (h *StreamTrafficHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 // stream is still writable.
 func (h *StreamTrafficHandler) replay(sw *trafficWriter, since uint64, replay bool) bool {
 	if replay {
-		for _, e := range h.Log.List(since, 0) {
+		for _, e := range h.Log.List(traffic.Filter{}, since, 0) {
 			if !sw.send(e) {
 				return false
 			}
