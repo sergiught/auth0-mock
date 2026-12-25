@@ -52,12 +52,16 @@ type wireMatcherIn struct {
 	Absent json.RawMessage `json:"absent,omitempty"`
 }
 
-// UnmarshalJSON reads each query value as a string or a list of strings. An
+// UnmarshalJSON reads each query value as a string or a list of strings, and
+// rejects unknown fields: a misspelled condition would match every call. An
 // invalid query or absent value does not fail the decode; it is remembered
 // and Prepare turns it into an invalid_request_match error.
 func (rm *RequestMatcher) UnmarshalJSON(data []byte) error {
 	var w wireMatcherIn
-	if err := json.Unmarshal(data, &w); err != nil {
+	// An outer decoder's DisallowUnknownFields does not reach in here.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&w); err != nil {
 		return err
 	}
 	*rm = RequestMatcher{Headers: w.Headers, Body: w.Body}

@@ -52622,8 +52622,18 @@
         "type": "object"
       },
       "Expectation": {
+        "additionalProperties": false,
         "description": "A canned response registered for one Management API operation,\noptionally conditioned on the incoming request.\n",
         "properties": {
+          "hits": {
+            "description": "How many times this expectation has been served. Ignored when sent.\n",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The ID assigned to this registration. Ignored when sent.",
+            "type": "string"
+          },
           "method": {
             "description": "HTTP verb of the target operation.",
             "example": "POST",
@@ -72136,17 +72146,6 @@
             "$ref": "#/components/schemas/Expectation"
           },
           {
-            "properties": {
-              "hits": {
-                "description": "How many times this expectation has been served.",
-                "format": "int64",
-                "type": "integer"
-              },
-              "id": {
-                "description": "The ID assigned to this registration.",
-                "type": "string"
-              }
-            },
             "required": [
               "id",
               "hits"
@@ -72172,6 +72171,7 @@
         "type": "object"
       },
       "RequestMatcher": {
+        "additionalProperties": false,
         "description": "Optional conditions the incoming request must satisfy for the\nexpectation to apply. Omit it (or send `{}`) for a catch-all. `query`\nand `body` are subset-matched: every key you specify must be present\nand equal in the real request; extra keys are allowed. Scalars must\nmatch exactly. Arrays must too, unless `arrays` is `contains`. The matcher is validated against the\noperation's request schema (with `required` relaxed) at registration.\n",
         "properties": {
           "absent": {
@@ -72191,6 +72191,13 @@
           },
           "body": {
             "description": "JSON the request body must contain (subset match)."
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers the request must carry with an equal value. Names are\ncase-insensitive; extra headers are allowed.\n",
+            "type": "object"
           },
           "query": {
             "additionalProperties": {
@@ -72737,6 +72744,7 @@
         "type": "string"
       },
       "ResponseDef": {
+        "additionalProperties": false,
         "description": "The canned response the mock returns when the expectation applies.",
         "properties": {
           "body": {
@@ -85301,7 +85309,7 @@
         ]
       },
       "post": {
-        "description": "The target operation is identified by `method` + `path`. `path` may be\nconcrete (`/api/v2/users/auth0|1`) or an OpenAPI template\n(`/api/v2/users/{id}`); concrete registrations win over template ones\nat request time. The optional `request` matcher conditions the\nexpectation on the incoming query + body — multiple expectations may be\nregistered per operation, the most specific match wins, ties broken by\nnewest. `response.body` is validated against the operation's response\nschema for `response.status`, and the `request` matcher against the\noperation's request schema, before anything is stored.\n",
+        "description": "The target operation is identified by `method` + `path`. `path` may be\nconcrete (`/api/v2/users/auth0|1`) or an OpenAPI template\n(`/api/v2/users/{id}`); concrete registrations win over template ones\nat request time. The optional `request` matcher conditions the\nexpectation on the incoming query + body — multiple expectations may be\nregistered per operation, the most specific match wins, ties broken by\nnewest. `response.body` is validated against the operation's response\nschema for `response.status`, and the `request` matcher against the\noperation's request schema, before anything is stored.\n\nA field that is not in the schema is rejected. The `id` and `hits` of a\nlisted stub are accepted and ignored, so it can be posted back.\n",
         "requestBody": {
           "content": {
             "application/json": {
@@ -85333,7 +85341,7 @@
             "description": "Expectation stored."
           },
           "400": {
-            "description": "Body could not be parsed, names an unknown operation, violates\nthe response schema, or holds a malformed template\n(`errorCode: \"invalid_template\"`).\n"
+            "description": "Body could not be parsed, has an unknown field, names an unknown\noperation, violates the response schema, or holds a malformed template\n(`errorCode: \"invalid_template\"`).\n"
           }
         },
         "summary": "Register (or replace) a canned response for a Management API operation.",

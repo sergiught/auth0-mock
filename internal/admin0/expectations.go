@@ -13,6 +13,7 @@ import (
 
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/spec"
 )
 
@@ -24,12 +25,15 @@ type PostExpectationHandler struct {
 }
 
 func (h *PostExpectationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var p matches.Registration
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	// Item also takes the id and hits that listed and exported stubs carry.
+	var p seed.Item
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
-	exp, err := matches.Prepare(h.Validator, p)
+	exp, err := matches.Prepare(h.Validator, p.Registration)
 	if err != nil {
 		var re *matches.RegistrationError
 		if errors.As(err, &re) {

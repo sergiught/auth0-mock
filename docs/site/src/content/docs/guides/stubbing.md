@@ -76,6 +76,8 @@ curl -X POST http://localhost:8080/admin0/expectations \
 
 A `POST /api/v2/users` request carrying `{"email":"a@example.com", ...}` returns `{"user_id":"auth0|a"}`; one carrying `{"email":"b@example.com", ...}` returns `{"user_id":"auth0|b"}`. Omit `request` entirely (or send `{}`) for a catch-all that fires when no more-specific matcher applies.
 
+A field the mock does not know, such as `querry`, gets a `400` with the code `invalid_body`, so a misspelled condition cannot turn into a stub that matches every call.
+
 ### Repeated query keys
 
 A query value in `request.query` is either a string or a list of strings. A string matches when any of the request's values for that key equals it, so `"fields":"email"` matches `?fields=name&fields=email`. A list matches when the request carries every listed value, in any order, with extra values allowed; a repeated value must appear that many times. A one-element list is the same as the string. An empty list or a non-string item is rejected with `400 invalid_request_match`.
