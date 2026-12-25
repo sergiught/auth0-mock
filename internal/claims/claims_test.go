@@ -25,7 +25,7 @@ func TestStore_SetGetClear(t *testing.T) {
 	assert.Empty(t, s.Get())
 }
 
-func TestStore_MergeInto_Overwrites(t *testing.T) {
+func TestStore_MergeAccessToken_Overwrites(t *testing.T) {
 	t.Parallel()
 	s := NewStore()
 	s.Set(map[string]any{"role": "admin", "gty": "override"})

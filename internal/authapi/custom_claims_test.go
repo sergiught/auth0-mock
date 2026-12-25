@@ -223,6 +223,8 @@ func TestIDTokenClaims_DoNotStick(t *testing.T) {
 	assert.Equal(t, "set@example.com", jwtClaims(t, login.IDToken)["email"])
 
 	f.store.ClearIDToken()
+	// Before the refresh, which would store the profile again.
+	assert.Equal(t, "alice@example.com", getUserinfo(t, f.r, login.AccessToken)["email"])
 	refreshed := decodeToken(t, refreshWith(f.r, login.RefreshToken, nil))
 	assert.Equal(t, "alice@example.com", jwtClaims(t, refreshed.IDToken)["email"])
 	assert.Equal(t, "alice@example.com", getUserinfo(t, f.r, refreshed.AccessToken)["email"])

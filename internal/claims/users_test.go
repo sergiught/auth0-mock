@@ -30,7 +30,7 @@ func TestStore_MergeOrder(t *testing.T) {
 func TestStore_UserLookup(t *testing.T) {
 	t.Parallel()
 	s := NewStore()
-	for _, user := range []string{"auth0|1", "jane@example.com", "+15551234567", ""} {
+	for _, user := range []string{"auth0|1", "jane@example.com", "+15551234567", " Bob@example.com ", ""} {
 		s.SetUser(user, UserClaims{IDToken: map[string]any{"who": user}})
 	}
 
@@ -42,6 +42,7 @@ func TestStore_UserLookup(t *testing.T) {
 		{"subject wins", User{Subject: "auth0|1", Logins: []string{"jane@example.com"}}, "auth0|1"},
 		{"subject is exact", User{Subject: "AUTH0|1"}, nil},
 		{"login ignores case and space", User{Subject: "x", Logins: []string{" Jane@Example.COM "}}, "jane@example.com"},
+		{"stored name ignores case and space", User{Subject: "x", Logins: []string{"bob@example.com"}}, " Bob@example.com "},
 		{"second login", User{Subject: "x", Logins: []string{"nobody@example.com", "+15551234567"}}, "+15551234567"},
 		{"zero value", User{}, nil},
 		{"empty login", User{Subject: "", Logins: []string{""}}, nil},
