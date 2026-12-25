@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -229,17 +230,26 @@ func TestBundleAppliesTagGroupsForSidebar(t *testing.T) {
 		[]string{"OAuth & OIDC", "Database Connections", "Passwordless"},
 		byName["Authentication API"])
 	assert.ElementsMatch(t,
-		[]string{"Claims", "Permissions", "MFA", "Expectations", "Clock", "Signing key", "Event Producer", "Faults"},
+		[]string{
+			"Claims", "Claim Mappings", "Permissions", "MFA", "Expectations", "Journal", "Traffic",
+			"Authorize errors", "Faults", "Clock", "Signing key", "Event Producer", "Namespaces",
+		},
 		byName["admin0"])
 	assert.Equal(t, []string{"Service"}, byName["Service"])
 	assert.NotEmpty(t, byName["Management API"],
 		"Management API group must contain the upstream Auth0 tags")
-	for _, surfaceTag := range []string{
-		"OAuth & OIDC", "Database Connections", "Passwordless",
-		"Claims", "Permissions", "MFA", "Expectations", "Clock", "Signing key", "Event Producer", "Faults", "Service",
-	} {
-		assert.NotContainsf(t, byName["Management API"], surfaceTag,
-			"surface tag %q leaked into the Management API group", surfaceTag)
+	// Only Auth0's own routes belong there: a fragment tag missing from
+	// applyTagGroups ends up in this group too.
+	for path, item := range doc.Paths.Map() {
+		if strings.HasPrefix(path, "/api/v2/") {
+			continue
+		}
+		for _, op := range item.Operations() {
+			for _, tag := range op.Tags {
+				assert.NotContainsf(t, byName["Management API"], tag,
+					"tag %q of %s leaked into the Management API group", tag, path)
+			}
+		}
 	}
 	// Upstream Auth0 tags are title-cased ("client-grants" -> "Client Grants")
 	// so the sidebar reads consistently with the Title Case fragment tags.
