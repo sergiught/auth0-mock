@@ -118,7 +118,7 @@ func TestPrepareChecksTheUnescapedPath(t *testing.T) {
 		Response: matches.ResponseDef{Status: 400}})
 	require.ErrorContains(t, err, "status 400 not declared")
 
-	// TemplateName is an enum: verify_email is one of its values.
+	// The template name is an enum: verify_email is one of its values.
 	name := matches.ResponseDef{Status: 200, Template: true, Body: json.RawMessage(`{"template":"{{path.templateName}}"}`)}
 	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%76erify_email",
 		Response: name, Then: []matches.ResponseDef{name}})
