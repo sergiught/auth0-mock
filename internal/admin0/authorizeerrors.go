@@ -1,7 +1,6 @@
 package admin0
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -18,9 +17,7 @@ type PostAuthorizeErrorHandler struct {
 
 func (h *PostAuthorizeErrorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var rule authorizeerr.Rule
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&rule); err != nil {
+	if err := decodeStrict(r, &rule); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}

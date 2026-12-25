@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -274,7 +275,11 @@ func (c *Context) shutdown() {
 // seed file does not load, and then starts nothing.
 func (c *Context) boot(o bootOptions) error {
 	t := c.t
-	addr := freePort(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
 	issuer := o.issuerFor(addr)
 	clk := clock.NewControlled()
 	ks, err := jwks.NewKeySet(jwks.Config{
@@ -308,6 +313,7 @@ func (c *Context) boot(o bootOptions) error {
 			Mgmt:          mgmtStore,
 		}, zerolog.Nop())
 		if err != nil {
+			_ = ln.Close()
 			return err
 		}
 	}
@@ -345,7 +351,9 @@ func (c *Context) boot(o bootOptions) error {
 	if err != nil {
 		t.Fatalf("router: %v", err)
 	}
-	srv := server.NewHTTP(addr, handler, server.Timeouts{ReadHeader: time.Second, Write: 5 * time.Second, Idle: 30 * time.Second})
+	srv := listenerServer{ln: ln, Server: &http.Server{
+		Handler: handler, ReadHeaderTimeout: time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
+	}}
 	srv.RegisterOnShutdown(trafficLog.Close) // open traffic streams must not stall teardown
 	orc := server.NewOrchestrator(srv)
 
@@ -364,16 +372,17 @@ func (c *Context) boot(o bootOptions) error {
 	return nil
 }
 
-// freePort asks the kernel for an available TCP port.
-func freePort(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
+// listenerServer serves on a listener that is already open, so no other
+// program can take the port between choosing it and serving on it.
+type listenerServer struct {
+	*http.Server
+	ln net.Listener
+}
+
+func (s listenerServer) ListenAndServe() error { return s.Serve(s.ln) }
+
+func (s listenerServer) IsExpectedStopErr(err error) bool {
+	return errors.Is(err, http.ErrServerClosed)
 }
 
 func waitReachable(t *testing.T, url string) {
