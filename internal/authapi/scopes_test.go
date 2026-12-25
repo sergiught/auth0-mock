@@ -138,7 +138,7 @@ func TestStrictScopes_Password(t *testing.T) {
 			f := newScopeFixture(t, true)
 			body := rawBody(t, f.r, form("openid offline_access"))
 			assert.Equal(t, "openid offline_access", body["scope"])
-			assert.NotContains(t, idClaims(t, body), "email")
+			assertKeys(t, idClaims(t, body), nil)
 		})
 		t.Run(name+" no openid", func(t *testing.T) {
 			f := newScopeFixture(t, true)
@@ -206,6 +206,23 @@ func TestStrictScopes_SetClaimsStay(t *testing.T) {
 	}
 }
 
+func TestStrictScopes_UserinfoWithoutOpenID(t *testing.T) {
+	f := newScopeFixture(t, true)
+	f.store.SetIDToken(map[string]any{"role": "admin"})
+	f.store.SetUser("alice@example.com", claims.UserClaims{IDToken: map[string]any{"tier": "gold"}})
+	for name, body := range map[string]map[string]any{
+		"login": codeLogin(t, f.r, url.Values{"scope": {"profile email"}, "login_hint": {"alice@example.com"}}),
+		"client_credentials": rawBody(t, f.r, url.Values{
+			"grant_type": {"client_credentials"}, "client_id": {"demo"}, "client_secret": {"s"}, "audience": {"https://api/"},
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			access, _ := body["access_token"].(string)
+			assert.Empty(t, getUserinfo(t, f.r, access))
+		})
+	}
+}
+
 func TestStrictScopes_AuthorizeIDToken(t *testing.T) {
 	f := newScopeFixture(t, true)
 	frag := fragmentOf(t, f.r, implicitBase+"nonce=n&response_type=id_token")
@@ -237,4 +254,12 @@ func TestLenientScopes(t *testing.T) {
 	body := codeLogin(t, f.r, url.Values{})
 	assertKeys(t, idClaims(t, body), scopedKeys)
 	assert.Equal(t, "openid", passwordLogin(t, f.r, url.Values{"scope": {"openid"}}).Scope)
+}
+
+func TestLenientScopes_RefreshNarrower(t *testing.T) {
+	f := newScopeFixture(t, false)
+	first := passwordLogin(t, f.r, url.Values{"scope": {"openid email"}})
+	narrow := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{"scope": {"openid"}}))
+	next := decodeToken(t, refreshWith(f.r, narrow.RefreshToken, nil))
+	assert.Equal(t, "openid", next.Scope)
 }
