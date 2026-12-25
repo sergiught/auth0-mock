@@ -105,6 +105,36 @@ func TestIDTokenClaims_Get(t *testing.T) {
 	assert.Equal(t, "/admin0/claims/id-token", call.Path)
 }
 
+func TestIDTokenClaims_Get_EmptyMap(t *testing.T) {
+	t.Parallel()
+	rec, c := newStub(t)
+	rec.respond = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`null`))
+	}
+
+	got, err := c.Claims.IDToken.Get(t.Context())
+	require.NoError(t, err)
+	assert.NotNil(t, got)
+	assert.Empty(t, got)
+}
+
+func TestIDTokenClaims_Get_ServerError(t *testing.T) {
+	t.Parallel()
+	rec, c := newStub(t)
+	rec.respond = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"statusCode":500,"error":"Internal Server Error","message":"boom"}`))
+	}
+
+	got, err := c.Claims.IDToken.Get(t.Context())
+	var apiErr *auth0mock.APIError
+	require.True(t, errors.As(err, &apiErr))
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+	assert.Nil(t, got)
+}
+
 func TestIDTokenClaims_Set(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -209,4 +239,20 @@ func TestClaims_ListUsers(t *testing.T) {
 	call := rec.last(t)
 	assert.Equal(t, http.MethodGet, call.Method)
 	assert.Equal(t, "/admin0/claims/users", call.Path)
+}
+
+func TestClaims_ListUsers_ServerError(t *testing.T) {
+	t.Parallel()
+	rec, c := newStub(t)
+	rec.respond = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"statusCode":500,"error":"Internal Server Error","message":"boom"}`))
+	}
+
+	got, err := c.Claims.ListUsers(t.Context())
+	var apiErr *auth0mock.APIError
+	require.True(t, errors.As(err, &apiErr))
+	assert.Equal(t, http.StatusInternalServerError, apiErr.StatusCode)
+	assert.Nil(t, got)
 }

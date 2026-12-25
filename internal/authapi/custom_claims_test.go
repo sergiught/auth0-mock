@@ -1,6 +1,7 @@
 package authapi
 
 import (
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -214,6 +215,28 @@ func TestIDTokenClaims_ReplaceOwn(t *testing.T) {
 	assert.Equal(t, "other-app", id["aud"])
 	assert.Equal(t, "other-user", id["sub"])
 	assert.EqualValues(t, 1, id["exp"])
+}
+
+func TestIDTokenClaims_SigningFails(t *testing.T) {
+	for name, login := range map[string]func(*testing.T, claimsFixture) *httptest.ResponseRecorder{
+		"code": func(t *testing.T, f claimsFixture) *httptest.ResponseRecorder {
+			return exchangeCode(f.r, authorizeCode(t, f.r, nil), "")
+		},
+		"mfa-otp": func(t *testing.T, f claimsFixture) *httptest.ResponseRecorder {
+			f.mfa.SetRequired(true)
+			token := challengeToken(t, f.r, userPasswordForm("alice@example.com"))
+			return postTokenForm(f.r, mfaGrantForm(grantMFAOTP, token, url.Values{"otp": {mfa.AcceptedOTP}}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newClaimsFixture(t, false, "https://mock/api/v2/")
+			// JSON cannot hold a channel, so only the id_token cannot be signed.
+			f.store.SetIDToken(map[string]any{"bad": make(chan int)})
+			w := login(t, f)
+			assert.Equal(t, 500, w.Code)
+			assert.Contains(t, w.Body.String(), "server_error")
+		})
+	}
 }
 
 func TestIDTokenClaims_DoNotStick(t *testing.T) {

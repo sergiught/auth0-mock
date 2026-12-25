@@ -100,6 +100,10 @@ func (s *Store) lookupLocked(u User) UserClaims {
 			return c
 		}
 	}
+	// Machine tokens have no logins, so skip the sort.
+	if len(u.Logins) == 0 {
+		return UserClaims{}
+	}
 	keys := slices.Sorted(maps.Keys(s.users))
 	for _, login := range u.Logins {
 		login = strings.TrimSpace(login)
