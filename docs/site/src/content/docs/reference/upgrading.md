@@ -13,7 +13,7 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 - **Who:** you register stubs with `POST /admin0/expectations`, and one has a field the mock does not know. An example is `"overide": true`, or `querry` inside `request`.
 - **What you see:** a `400` with `errorCode: "invalid_body"`, and a message such as `decode body: json: unknown field "overide"`. Before, the mock stored the stub without that field, so a stub with a misspelled condition matched every call.
-- **What to do:** fix the name in the message, or remove the field. See [Stubbing the Management API](/auth0-mock/guides/stubbing/) for the fields a stub can have. You can still post back a stub that you listed or exported: its `id` and `hits` are accepted and ignored.
+- **What to do:** fix the name in the message, or remove the field. See [Stubbing the Management API](/auth0-mock/guides/stubbing/) for the fields a stub can have. You can still post back a stub that you listed or exported: its `id` and `hits` are accepted and ignored. ([#208](https://github.com/sergiught/auth0-mock/pull/208))
 
 ## From release 0.236.0
 
