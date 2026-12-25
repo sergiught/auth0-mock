@@ -325,3 +325,10 @@ func TestLenientScopes_RefreshNarrower(t *testing.T) {
 	next := decodeToken(t, refreshWith(f.r, narrow.RefreshToken, nil))
 	assert.Equal(t, "openid", next.Scope)
 }
+
+func TestLenientScopes_RefreshWider(t *testing.T) {
+	f := newScopeFixture(t, false)
+	first := passwordLogin(t, f.r, url.Values{"scope": {"openid"}})
+	wide := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{"scope": {"openid email"}}))
+	assert.Equal(t, "openid email", wide.Scope)
+}
