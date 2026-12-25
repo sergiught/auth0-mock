@@ -1,6 +1,8 @@
 package admin0
 
 import (
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,6 +58,20 @@ func TestClaimsUsers_EscapedSlash(t *testing.T) {
 
 	assert.Equal(t, 204, doMFAUsers(t, d, "DELETE", path, "").Code)
 	assert.Empty(t, d.Claims.Users())
+}
+
+func TestClaimsUsers_MalformedEscapeIs400(t *testing.T) {
+	router := newRouter(newDeps())
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		// NewRequest refuses a bad escape, so point the raw path at it afterwards.
+		req := httptest.NewRequest(method, "/admin0/claims/users/x", strings.NewReader(`{}`))
+		req.URL.Path = "/admin0/claims/users/%zz"
+		req.URL.RawPath = "/admin0/claims/users/%zz"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		assert.Equal(t, 400, w.Code, method)
+		assert.Contains(t, w.Body.String(), "invalid user: ", method)
+	}
 }
 
 func TestClaimsUsers_List(t *testing.T) {
