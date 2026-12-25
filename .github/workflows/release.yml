@@ -10,10 +10,10 @@ on:
   # back out, so it replays the exact tree that failed, and the tag itself
   # can't be re-pointed at a fixed commit once proxy.golang.org has cached
   # the version → commit mapping. This path builds the tagged source but
-  # takes .goreleaser.yaml from the branch you dispatch it on, so a packaging
-  # fix can be applied to an already-cut release. Signing still runs from
-  # release.yml, so the cosign certificate identity matches the one the
-  # verify instructions in .goreleaser.yaml and
+  # takes .goreleaser.yaml and Dockerfile.release from the branch you dispatch
+  # it on, so a packaging fix can be applied to an already-cut release. Signing
+  # still runs from release.yml, so the cosign certificate identity matches the
+  # one the verify instructions in .goreleaser.yaml and
   # https://sergiu.dev/auth0-mock/reference/verifying-releases/ expect.
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ permissions:
 
 env:
   GO_VERSION: '1.26'
-  GORELEASER_VERSION: 'v2.4.5'
+  GORELEASER_VERSION: 'v2.20.7'
 
 concurrency:
   group: release-${{ github.ref }}
@@ -77,7 +77,7 @@ jobs:
   #
   # Runs only when release-please cut a real release. Checks out the freshly
   # created tag, builds linux/darwin × amd64/arm64 archives, pushes multi-arch
-  # Docker manifests to Docker Hub and ghcr.io, and uploads binaries +
+  # Docker images to Docker Hub and ghcr.io, and uploads binaries +
   # checksums to the existing GitHub release (append mode — does not touch
   # the release body that release-please wrote).
   goreleaser:
@@ -120,17 +120,18 @@ jobs:
 
       # Re-publish path only. The tag was checked out above, so the tree still
       # carries the .goreleaser.yaml that failed; swap in the one from the ref
-      # this run was dispatched on. Only that single file moves — every
-      # tracked source file, and so the binary and the commit baked into its
-      # ldflags, stays exactly as tagged. Fetching by SHA needs no credentials
-      # against a public repo, which is why persist-credentials stays off.
+      # this run was dispatched on, with the Dockerfile.release it builds the
+      # images from. Only those two files move — every tracked source file, and
+      # so the binary and the commit baked into its ldflags, stays exactly as
+      # tagged. Fetching by SHA needs no credentials against a public repo,
+      # which is why persist-credentials stays off.
       - name: apply packaging config from ${{ github.ref_name }}
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout FETCH_HEAD -- .goreleaser.yaml
-          echo "::group::.goreleaser.yaml diff vs $RELEASE_TAG"
-          git --no-pager diff -- .goreleaser.yaml
+          git checkout FETCH_HEAD -- .goreleaser.yaml Dockerfile.release
+          echo "::group::packaging diff vs $RELEASE_TAG"
+          git --no-pager diff HEAD -- .goreleaser.yaml Dockerfile.release
           echo "::endgroup::"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -167,8 +168,7 @@ jobs:
       # Gated on DOCKERHUB_USERNAME so first-release / fork runs without
       # Docker Hub creds publish to GHCR only instead of aborting the
       # whole workflow when docker-login fails fast on empty creds.
-      # Goreleaser's docker.io image_templates simply fail to push if
-      # the login was skipped — acceptable for a GHCR-only release.
+      # .goreleaser.yaml skips the docker.io image in the same case.
       - name: log in to Docker Hub
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
         uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0
@@ -200,8 +200,8 @@ jobs:
           # Pin the version explicitly instead of letting goreleaser derive it
           # from `git describe`, which is ambiguous once the worktree is dirty.
           GORELEASER_CURRENT_TAG: ${{ env.RELEASE_TAG }}
-          # Passed through so .goreleaser.yaml's dockers[].skip_push template
-          # can detect whether Docker Hub creds are available and skip the
-          # docker.io push when they aren't (envOrDefault check). GHCR push
-          # is unaffected and always proceeds.
+          # Passed through so .goreleaser.yaml's dockerhub image can detect
+          # whether Docker Hub creds are available and skip the docker.io
+          # image when they aren't (envOrDefault check). GHCR push is
+          # unaffected and always proceeds.
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

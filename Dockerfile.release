@@ -2,9 +2,10 @@
 #
 # Release Dockerfile used by goreleaser.
 #
-# Goreleaser cross-compiles the auth0-mock binary on the host (one image per
-# target arch) and passes it into this build context as `auth0-mock`. This
-# file just wraps it in a minimal alpine runtime — no Go toolchain, no source.
+# Goreleaser cross-compiles the auth0-mock binaries on the host and passes them
+# into this build context as `<platform>/auth0-mock`, e.g.
+# `linux/arm64/auth0-mock`. This file just wraps them in a minimal alpine
+# runtime — no Go toolchain, no source.
 # For local development and `docker compose up`, see the top-level Dockerfile,
 # which builds from source.
 
@@ -25,7 +26,8 @@ RUN apk add --no-cache ca-certificates tini wget
 # is root-owned and the mock can't save its cert.
 RUN mkdir -p /data/tls && chown 65534:65534 /data/tls
 
-COPY auth0-mock /usr/local/bin/auth0-mock
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/auth0-mock /usr/local/bin/auth0-mock
 
 # Ship the project license, NOTICE, and the bundled-dependency license texts
 # inside the image so the binary's redistribution requirements (MIT/Apache/
