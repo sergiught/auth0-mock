@@ -20,6 +20,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/clock"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/journal"
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
@@ -47,6 +48,9 @@ type Deps struct {
 	Mgmt      *mgmtstore.Store
 	Validator *spec.Validator
 	Clock     *clock.Controlled
+	// Keys is rotated by /admin0/signing-key/rotate and put back to the boot
+	// key by /admin0/reset. Nil leaves the route out.
+	Keys *jwks.KeySet
 	// Seed is the loaded SEED_FILE. Nil means no seed: reset wipes everything.
 	Seed *seed.Manager
 	// SeedTemplate is the shared seed a Seed-less store set (a namespace)
@@ -142,6 +146,10 @@ func Mount(r chi.Router, d Deps) {
 	r.Method(http.MethodPost, "/admin0/clock/advance", &AdvanceClockHandler{Clock: d.Clock})
 	r.Method(http.MethodDelete, "/admin0/clock", &DeleteClockHandler{Clock: d.Clock})
 
+	if d.Keys != nil {
+		r.Method(http.MethodPost, "/admin0/signing-key/rotate", &RotateSigningKeyHandler{Keys: d.Keys})
+	}
+
 	if d.Events != nil {
 		r.Method(http.MethodGet, "/admin0/events/subscribers", &GetEventSubscribersHandler{Events: d.Events})
 		r.Method(http.MethodPost, "/admin0/events/expire", &ExpireEventsHandler{Events: d.Events})
@@ -155,7 +163,8 @@ func Mount(r chi.Router, d Deps) {
 
 // ResetHandler wipes every store admin0 governs: registered matches, custom
 // claims, claim mappings, remembered user sessions, authorize error rules, per-audience permissions, and the MFA flag; it
-// also restores the clock to real mode and resets the SSE events hub
+// also restores the clock to real mode, goes back to the boot signing key and
+// resets the SSE events hub
 // (drains subscribers, clears the replay buffer, zeroes counters).
 type ResetHandler struct {
 	Deps Deps
@@ -224,6 +233,9 @@ func wipe(ctx context.Context, d Deps) {
 	}
 	if d.Clock != nil {
 		d.Clock.Reset()
+	}
+	if d.Keys != nil {
+		d.Keys.Reset()
 	}
 	if d.Events != nil {
 		// Drain every open SSE subscriber and clear the replay

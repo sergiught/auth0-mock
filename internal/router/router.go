@@ -298,6 +298,7 @@ func build(d Deps) (http.Handler, *events.Hub, error) {
 		Permissions:     d.Permissions,
 		MFA:             d.MFA,
 		Mgmt:            d.Mgmt,
+		Keys:            d.Keys,
 		Validator:       d.Validator,
 		Clock:           d.Clock,
 		Events:          hub,

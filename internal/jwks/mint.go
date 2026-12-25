@@ -39,8 +39,10 @@ func (k *KeySet) Mint(opts MintOpts) (string, error) {
 	}
 	maps.Copy(claims, opts.Extra)
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	tok.Header["kid"] = k.keyID
-	signed, err := tok.SignedString(k.priv)
+	// Key and id are taken together, so a rotation cannot split them.
+	key := k.current().keys[0]
+	tok.Header["kid"] = key.id
+	signed, err := tok.SignedString(key.priv)
 	if err != nil {
 		return "", fmt.Errorf("sign: %w", err)
 	}

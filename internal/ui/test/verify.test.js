@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyJwt, verifyWithRefresh, NOT_CHECKED, KEYS_UNAVAILABLE } from '../static/lib/verify.js';
+import { verifyJwt, checkSignature, NOT_CHECKED, KEYS_UNAVAILABLE } from '../static/lib/verify.js';
 
 const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
 const alg = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
@@ -81,22 +81,6 @@ test('no WebCrypto: signature not checked, never bad signature', async () => {
   }
 });
 
-test('verifyWithRefresh refetches once on unknown kid', async () => {
-  const { token, jwks } = await setup();
-  const calls = [];
-  const r = await verifyWithRefresh(token, async () => { calls.push('load'); return calls.length === 1 ? { keys: [] } : jwks; }, () => calls.push('evict'));
-  assert.equal(r.valid, true);
-  assert.deepEqual(calls, ['load', 'evict', 'load']);
-});
-
-test('verifyWithRefresh does not refetch otherwise', async () => {
-  const { token, jwks } = await setup();
-  let n = 0;
-  const r = await verifyWithRefresh(token, async () => { n++; return jwks; }, () => {});
-  assert.equal(r.valid, true);
-  assert.equal(n, 1);
-});
-
 test('verifyJwt reports KEYS_UNAVAILABLE when keys could not be loaded', async () => {
   const { token } = await setup();
   const r = await verifyJwt(token, { keys: [], unavailable: true });
@@ -109,12 +93,41 @@ test('verifyJwt still rejects alg none without checking keys', async () => {
   assert.equal(r.reason, 'alg none');
 });
 
-test('verifyWithRefresh does not retry when keys are unavailable', async () => {
+// fakeFetch answers checkSignature's JWKS request with what reply returns, for the length of fn.
+async function fakeFetch(reply, fn) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (path, opts) => reply(path, opts);
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test('checkSignature fetches the keys on every check, so a revoked key is noticed', async () => {
+  const { token, jwks } = await setup();
+  let published = jwks;
+  const seen = [];
+  await fakeFetch((path, opts) => {
+    seen.push([path, opts.headers]);
+    return { ok: true, json: async () => published };
+  }, async () => {
+    assert.equal((await checkSignature(token, 'team-a')).valid, true);
+    published = { keys: [] };
+    const r = await checkSignature(token, 'team-a');
+    assert.equal(r.valid, false);
+    assert.equal(r.reason, 'unknown kid');
+  });
+  const want = ['/.well-known/jwks.json', { 'X-Auth0-Mock-Namespace': 'team-a' }];
+  assert.deepEqual(seen, [want, want]);
+});
+
+test('checkSignature reports KEYS_UNAVAILABLE when the fetch fails', async () => {
   const { token } = await setup();
-  let loads = 0;
-  let evicts = 0;
-  const r = await verifyWithRefresh(token, async () => { loads++; return { keys: [], unavailable: true }; }, () => { evicts++; });
-  assert.equal(r.reason, KEYS_UNAVAILABLE);
-  assert.equal(loads, 1);
-  assert.equal(evicts, 0);
+  const failures = [() => ({ ok: false, status: 500 }), () => { throw new Error('offline'); }];
+  for (const reply of failures) {
+    await fakeFetch(reply, async () => {
+      assert.equal((await checkSignature(token, '')).reason, KEYS_UNAVAILABLE);
+    });
+  }
 });

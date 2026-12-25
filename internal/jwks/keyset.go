@@ -1,4 +1,4 @@
-// Package jwks owns the in-process RS256 signing key, JWT minting,
+// Package jwks owns the in-process RS256 signing keys, JWT minting,
 // JWT verification, and JWKS publication.
 package jwks
 
@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -95,12 +96,33 @@ type Config struct {
 	Now func() time.Time
 }
 
-// KeySet owns the active RS256 signing key.
+// KeySet owns the RS256 signing key and the earlier keys that are still
+// published. It starts with the boot key and can rotate away from it.
 type KeySet struct {
-	cfg      Config
-	priv     *rsa.PrivateKey
-	keyID    string
-	jwksJSON []byte // Built once in NewKeySet; the key never rotates.
+	cfg  Config
+	priv *rsa.PrivateKey // The boot key.
+
+	mu    sync.RWMutex
+	state *keyState // Replaced as a whole, never changed. Guarded by mu.
+}
+
+type signingKey struct {
+	priv *rsa.PrivateKey
+	id   string
+}
+
+// keyState is what a KeySet publishes at one moment.
+type keyState struct {
+	keys     []signingKey // The signing key first, then earlier keys, newest first.
+	jwksJSON []byte
+}
+
+func newKeyState(keys ...signingKey) *keyState {
+	return &keyState{keys: keys, jwksJSON: buildJWKSJSON(keys)}
+}
+
+func newSigningKey(priv *rsa.PrivateKey) signingKey {
+	return signingKey{priv: priv, id: keyIDFromKey(priv)}
 }
 
 // NewKeySet either loads the key from cfg.KeyFile or generates a fresh one.
@@ -112,28 +134,64 @@ func NewKeySet(cfg Config) (*KeySet, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	ks := &KeySet{
-		cfg:   cfg,
-		priv:  priv,
-		keyID: keyIDFromKey(priv),
-	}
-	ks.jwksJSON = ks.buildJWKSJSON()
-	return ks, nil
+	return newFromBootKey(cfg, priv), nil
 }
 
-// WithNow returns a copy of k that shares its key, key id and JWKS but reads
-// the time from now.
+func newFromBootKey(cfg Config, priv *rsa.PrivateKey) *KeySet {
+	return &KeySet{cfg: cfg, priv: priv, state: newKeyState(newSigningKey(priv))}
+}
+
+// WithNow returns a new KeySet that reads the time from now. It has its own
+// keys and starts from the boot key, even when k has rotated.
 func (k *KeySet) WithNow(now func() time.Time) *KeySet {
-	view := *k
-	view.cfg.Now = now
-	return &view
+	cfg := k.cfg
+	cfg.Now = now
+	return newFromBootKey(cfg, k.priv)
 }
 
-// PublicKey exposes the active RSA public key.
-func (k *KeySet) PublicKey() *rsa.PublicKey { return &k.priv.PublicKey }
+// Rotate makes a new key the signing key and returns the published key ids, the
+// signing key first. Earlier keys stay published unless revokePrevious is set.
+// The key lives in memory only; Config.KeyFile is not written.
+func (k *KeySet) Rotate(revokePrevious bool) (published []string, err error) {
+	// Generate outside the lock: it is slow.
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, fmt.Errorf("generate signing key: %w", err)
+	}
 
-// KeyID returns the kid published in JWKS and added to JWT headers.
-func (k *KeySet) KeyID() string { return k.keyID }
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	keys := []signingKey{newSigningKey(priv)}
+	if !revokePrevious {
+		keys = append(keys, k.state.keys...)
+	}
+	k.state = newKeyState(keys...)
+	for _, key := range keys {
+		published = append(published, key.id)
+	}
+	return published, nil
+}
+
+// Reset goes back to the key the mock started with, the only one published.
+func (k *KeySet) Reset() {
+	state := newKeyState(newSigningKey(k.priv))
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.state = state
+}
+
+func (k *KeySet) current() *keyState {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.state
+}
+
+// PublicKey exposes the public half of the signing key.
+func (k *KeySet) PublicKey() *rsa.PublicKey { return &k.current().keys[0].priv.PublicKey }
+
+// KeyID returns the signing key's kid, as published in JWKS and added to JWT
+// headers.
+func (k *KeySet) KeyID() string { return k.current().keys[0].id }
 
 // Issuer returns the configured iss value.
 func (k *KeySet) Issuer() string { return k.cfg.Issuer }

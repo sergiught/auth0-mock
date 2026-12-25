@@ -67,21 +67,29 @@ async function mockOffset(ns) {
   return now - Date.now();
 }
 
+// keyPublished reports whether the mock still publishes the key kid for ns: a rotation or
+// a reset can remove it, and the mock then refuses the tokens it signed.
+async function keyPublished(kid, ns) {
+  const resp = await adminFetch('/.well-known/jwks.json', {}, ns);
+  if (!resp.ok) throw new Error('keys request failed: ' + resp.status);
+  return (await resp.json()).keys.some((k) => k.kid === kid);
+}
+
 const scalarCache = new Map();
 
 // scalarToken mints (and caches) the bearer token the API reference sends. A named
 // namespace mints through its /ns/<id> prefix, because bearer validation under that
 // prefix expects the prefixed issuer; the default namespace uses the plain
 // /oauth/token. The cache is separate from mgmtToken's. A cached token is reused only
-// while it is fresh against the mock's own clock; if the clock cannot be read the
-// token counts as stale.
+// while it is fresh against the mock's own clock and its key is still published; if
+// the clock or the keys cannot be read the token counts as stale.
 export async function scalarToken(ns = '') {
   const key = ns && ns !== '*' ? ns : '';
   const hit = scalarCache.get(key);
   if (hit) {
     try {
       hit.offset = await mockOffset(key);
-      if (fresh(hit.exp, Date.now(), hit.offset)) return hit.token;
+      if (fresh(hit.exp, Date.now(), hit.offset) && await keyPublished(hit.kid, key)) return hit.token;
     } catch (e) { /* stale: mint a new one */ }
   }
   const prefix = key ? '/ns/' + encodeURIComponent(key) : '';
@@ -100,7 +108,7 @@ export async function scalarToken(ns = '') {
   const jwt = decodeJwt(data.access_token);
   let offset = 0;
   try { offset = await mockOffset(key); } catch (e) { /* the next check refetches it */ }
-  scalarCache.set(key, { token: data.access_token, exp: jwt && jwt.payload.exp, offset });
+  scalarCache.set(key, { token: data.access_token, exp: jwt && jwt.payload.exp, kid: jwt && jwt.header.kid, offset });
   return data.access_token;
 }
 

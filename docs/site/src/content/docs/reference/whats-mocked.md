@@ -25,7 +25,7 @@ Every route answers CORS preflights and echoes the caller's `Origin` (see `CORS_
 | `/userinfo` | GET, POST | Returns claims from the bearer (a JWT, or an opaque access token until it expires or `/admin0/reset`), plus the logged-in user's profile (from their last login; token claims win). POST also accepts the token as a form-encoded `access_token` field instead of the header; sending both, or repeating `access_token`, is a 400 |
 | `/v2/logout` | GET | 302 to `returnTo`; ends the login session and expires the `auth0` cookie |
 | `/oidc/logout` | GET, POST | OIDC logout (also ends the login session and expires the `auth0` cookie): checks `id_token_hint` (expired is fine; access tokens and other clients' tokens get 400), 302 to `post_logout_redirect_uri` with `state` (needs `client_id` or `id_token_hint`), or a 200 "logged out" page; discovery's `end_session_endpoint`; tokens from before a restart fail the signature check unless `SIGNING_KEY_FILE` is set |
-| `/.well-known/jwks.json` | GET | Real JWKS for the in-process signing key |
+| `/.well-known/jwks.json` | GET | Real JWKS for the in-process signing key. After a [rotation](/auth0-mock/guides/tokens-and-claims/#test-a-signing-key-rotation) it also lists the earlier keys, newest first |
 | `/.well-known/openid-configuration` | GET | OIDC discovery rooted at the configured issuer; lists only the grants, claims and auth methods the mock serves |
 | `/mfa/challenge` | POST | Issues an MFA challenge for the `mfa_token` (an `oob_code` for oob users). See [per-user MFA](/auth0-mock/guides/mfa/#per-user-mfa) |
 | `/mfa/associate` | POST | Enrolls a user's first authenticator (otp, sms, voice, email or push); it stays pending until confirmed by the matching mfa grant. See [enroll and manage authenticators](/auth0-mock/guides/mfa/#enroll-and-manage-authenticators) |
@@ -147,7 +147,7 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 
 | Endpoint | Method | Purpose |
 |---|---|---|
-| `/admin0/reset` | POST | Wipe everything: expectations, claims, claim mappings, authorize error rules, permissions, MFA flag, remembered users and refresh tokens, clock, SSE events hub, request journal |
+| `/admin0/reset` | POST | Wipe everything: expectations, claims, claim mappings, authorize error rules, permissions, MFA flag, remembered users and refresh tokens, clock, SSE events hub, request journal. From release 0.237.0, it also restores the first signing key. In the default namespace, so does a change to the `SEED_FILE` while the mock runs |
 | `/admin0/reset?keep_seed=false` | POST | From release 0.234.0. Also drop the [seed file](/auth0-mock/guides/seed-file/) state; a plain reset re-applies the seed. Other values get a 400 |
 | `/admin0/export` | GET | From release 0.234.0. Dump expectations, claims, claim mappings, permissions and the MFA flag as a seed file. `?format=yaml` returns YAML; `?detail=true` adds `id` and `hits`. See [Seed file](/auth0-mock/guides/seed-file/) |
 | `/admin0/expectations` | POST / GET / DELETE | Register, list, and clear canned Management API responses; an optional `then` list answers successive calls in sequence ([cookbook](/auth0-mock/guides/stubbing/#test-retries-429-then-200)). `/admin0/expectations/{id}` takes GET / DELETE for one expectation, using the `id` that registering it returned |
@@ -162,6 +162,7 @@ See [Event streams guide → Drive an event-stream consumer from a test](/auth0-
 | `/admin0/permissions/{audience}` | GET / PUT / DELETE | Per-audience RBAC injection (audience may be a URL, chi wildcard) |
 | `/admin0/mfa-required` | GET / PUT | Toggle MFA enforcement at runtime |
 | `/admin0/mfa/users` | GET | List the users with a per-user MFA setting. `/admin0/mfa/users/{user}` takes GET / PUT / DELETE for one user |
+| `/admin0/signing-key/rotate` | POST | From release 0.237.0. Make a new key sign tokens; earlier keys stay in the JWKS. `{"revokePrevious":true}` removes them, so their tokens are refused. Answers `{"kid","published"}`. See [Test a signing key rotation](/auth0-mock/guides/tokens-and-claims/#test-a-signing-key-rotation) |
 | `/admin0/clock` | GET / PUT / DELETE | Freeze the clock at an instant (`{"now":"..."}`), set an offset (`{"offset":"25h"}`), or restore real time. Drives JWT `iat`/`exp` and bearer validation. |
 | `/admin0/clock/advance` | POST | Step the held clock by a Go duration (`{"by":"25h"}`). Negative durations allowed. |
 | `/admin0/events` | POST | Push an Auth0 event-stream envelope onto `GET /api/v2/events` so consumer SDKs see it live. Body is the full envelope `{type, offset, event:{...CloudEvent}}` — validated against the OpenAPI `text/event-stream` schema before fan-out. See [Event streams](#event-streams). |

@@ -41,7 +41,7 @@ func TestVerify_AllowExpiredStillChecksSignatureAndIssuer(t *testing.T) {
 
 	// A pure issuer mismatch needs matching key material: verify with a copy
 	// of the signer whose configured issuer differs from the token's.
-	cp := *other
+	cp := other.WithNow(time.Now)
 	cp.cfg.Issuer = "https://mock/"
 	_, err = cp.Verify(tok, VerifyOpts{AllowExpired: true})
 	require.Error(t, err)

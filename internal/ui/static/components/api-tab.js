@@ -63,7 +63,9 @@ export function ApiTab({ theme, hidden, ns = '' }) {
   // the namespace's server. An empty token is pushed too, so a failed mint never leaves
   // another namespace's token attached.
   const timer = useRef(0);
+  const latest = useRef(0); // the newest refreshToken call: an older one that finishes later is dropped
   const refreshToken = async (next) => {
+    const call = ++latest.current;
     clearTimeout(timer.current);
     // Another namespace's server and token must not stay attached while the new token
     // is minted: point Scalar at the new server with an empty token first.
@@ -73,7 +75,7 @@ export function ApiTab({ theme, hidden, ns = '' }) {
     }
     let token = '';
     try { token = await scalarToken(next); } catch (e) { console.warn('api reference: token failed', e); }
-    if (nsRef.current !== next || !app.current) return;
+    if (call !== latest.current || nsRef.current !== next || !app.current) return;
     const { servers, authentication } = scalarConfig(themeRef.current === 'dark', token, next);
     const current = config.current && config.current.authentication;
     if (!(current && authentication && current.securitySchemes.bearerAuth.token === token && config.current.servers[0].url === servers[0].url)) {
@@ -116,10 +118,14 @@ export function ApiTab({ theme, hidden, ns = '' }) {
     return () => { gone.current = true; };
   }, []);
 
-  // A namespace switch, or the tab becoming active again, refreshes the token
-  // (a cached one is reused while tokenFresh says it is still good).
+  // A namespace switch, the tab becoming active again, or the window regaining focus
+  // refreshes the token (a cached one is reused while scalarToken says it is still good).
   useEffect(() => {
-    if (app.current && !hidden) refreshToken(ns);
+    if (hidden) return undefined;
+    const refresh = () => { if (app.current) refreshToken(ns); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
   }, [ns, hidden]);
 
   useEffect(() => {

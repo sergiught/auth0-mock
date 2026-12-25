@@ -36,6 +36,9 @@ type VerifyOpts struct {
 }
 
 // Verify parses and validates a JWT against this KeySet.
+// The token passes the signature check when any published key verifies it; its
+// kid header is ignored.
+//
 // Checks: signature, exp (required), iss == the expected issuer (opts.Issuer,
 // else the configured one), iat value (if present, with Config.Leeway clock
 // skew), nbf (if present, with skew), and
@@ -72,7 +75,11 @@ func (k *KeySet) Verify(tokenStr string, opts VerifyOpts) (*Claims, error) {
 			if _, ok := t.Method.(*jwt.SigningMethodRSA); !ok {
 				return nil, fmt.Errorf("unexpected signing method %v", t.Method.Alg())
 			}
-			return &k.priv.PublicKey, nil
+			var set jwt.VerificationKeySet
+			for _, key := range k.current().keys {
+				set.Keys = append(set.Keys, &key.priv.PublicKey)
+			}
+			return set, nil
 		},
 		parserOpts...,
 	)
