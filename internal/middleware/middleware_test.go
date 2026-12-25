@@ -823,3 +823,81 @@ func TestRedactSensitiveInBody(t *testing.T) {
 	form := string(redactSensitiveInBody([]byte("password=hunter2&user=bob")))
 	assert.Equal(t, "password=<redacted>&user=bob", form)
 }
+
+func abort(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+
+func TestRecoveryPassesOnAbort(t *testing.T) {
+	var logs bytes.Buffer
+	h := Recovery(zerolog.New(&logs))(http.HandlerFunc(abort))
+
+	rec := httptest.NewRecorder()
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.False(t, rec.Flushed)
+	assert.Empty(t, rec.Body.String())
+	assert.Empty(t, rec.Header())
+	assert.Empty(t, logs.String())
+}
+
+func TestLoggingLogsADroppedRequest(t *testing.T) {
+	var logs bytes.Buffer
+	h := Logging(zerolog.New(&logs))(http.HandlerFunc(abort))
+
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.Contains(t, logs.String(), `"message":"GET /x dropped"`)
+}
+
+func TestDebugDumpReportsADroppedRequest(t *testing.T) {
+	var logs, bodies bytes.Buffer
+	h := DebugDump(zerolog.New(&logs), &bodies)(http.HandlerFunc(abort))
+
+	assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	})
+	assert.Contains(t, logs.String(), `"message":"← GET /x dropped"`)
+}
+
+func crash(http.ResponseWriter, *http.Request) { panic("boom") }
+
+// serveCrash runs crash behind Recovery and mw, and returns the printed stack
+// and the status sent.
+func serveCrash(t *testing.T, log zerolog.Logger, mw func(http.Handler) http.Handler) (string, int) {
+	t.Helper()
+	var stack bytes.Buffer
+	prev := recoveryStackOut
+	recoveryStackOut = &stack
+	t.Cleanup(func() { recoveryStackOut = prev })
+
+	rec := httptest.NewRecorder()
+	Recovery(log)(mw(http.HandlerFunc(crash))).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	return stack.String(), rec.Code
+}
+
+func TestLoggingDoesNotCallACrashDropped(t *testing.T) {
+	var logs bytes.Buffer
+	log := zerolog.New(&logs)
+
+	stack, code := serveCrash(t, log, Logging(log))
+
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, logs.String(), "dropped")
+	assert.NotContains(t, logs.String(), `"message":"GET /x`)
+	assert.Contains(t, logs.String(), `"message":"panic recovered: GET /x"`)
+	assert.Contains(t, stack, "middleware.crash(")
+}
+
+func TestDebugDumpDoesNotCallACrashDropped(t *testing.T) {
+	var logs, bodies bytes.Buffer
+	log := zerolog.New(&logs)
+
+	stack, code := serveCrash(t, log, DebugDump(log, &bodies))
+
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, logs.String(), "dropped")
+	assert.Contains(t, logs.String(), `"message":"← GET /x 200"`)
+	assert.Contains(t, logs.String(), `"message":"panic recovered: GET /x"`)
+	assert.Contains(t, stack, "middleware.crash(")
+}

@@ -10,6 +10,13 @@ export function explain(entry) {
     ? (entry.nearMisses || []).map((nm) => `stub ${nm.expectationId} matched too, but stored data answered first. Add "override": true to the stub to let it answer`)
     : [];
 
+  if (entry.outcome === 'fault') {
+    const line = entry.status === 0
+      ? 'No answer was sent: a rule from /admin0/faults dropped the call, or the client gave up during its delay'
+      : 'A rule from /admin0/faults sent this answer';
+    return { tone: 'warn', title: 'Failure rule', lines: [line], canStub };
+  }
+
   if (entry.outcome === 'no_match') {
     const lines = [];
     for (const nm of entry.nearMisses || []) {

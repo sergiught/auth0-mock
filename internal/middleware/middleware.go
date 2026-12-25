@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -59,6 +60,9 @@ var recoveryStackOut io.Writer = os.Stderr
 // prints separately as an indented block — same reasoning as DebugDump's
 // body printer (zerolog escapes a Bytes field into a single `\n`-soup
 // line, useless for reading a stack).
+//
+// A panic with http.ErrAbortHandler is not converted: it goes on to net/http,
+// which closes the connection without an answer.
 func Recovery(log zerolog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +70,9 @@ func Recovery(log zerolog.Logger) func(http.Handler) http.Handler {
 				rec := recover()
 				if rec == nil {
 					return
+				}
+				if isAbort(rec) {
+					panic(rec)
 				}
 				log.Error().
 					Interface("panic", rec).
@@ -78,6 +85,13 @@ func Recovery(log zerolog.Logger) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// isAbort reports whether the recovered value asks net/http to close the
+// connection without an answer.
+func isAbort(rec any) bool {
+	err, ok := rec.(error)
+	return ok && errors.Is(err, http.ErrAbortHandler)
 }
 
 // statusRecorder wraps http.ResponseWriter to capture status code and bytes.
@@ -231,10 +245,15 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 
 			rec := &debugRecorder{ResponseWriter: w, body: &bytes.Buffer{}}
 			// Defer the response-side dump so a handler panic doesn't
-			// swallow it. Recovery middleware absorbs the panic and
-			// writes status=500; the defer here still runs and the
-			// blank-line separator fires either way.
+			// swallow it: the defer runs and the blank-line separator
+			// fires either way. A request aborted before its response
+			// started is reported as dropped. The panic goes on to
+			// Recovery, and its stack keeps the original frames.
 			defer func() {
+				p := recover()
+				if p != nil {
+					defer panic(p)
+				}
 				respCT := rec.Header().Get("Content-Type")
 				debugDumpMu.Lock()
 				defer debugDumpMu.Unlock()
@@ -268,7 +287,11 @@ func DebugDump(log zerolog.Logger, bodyOut io.Writer) func(http.Handler) http.Ha
 				if respHeaders != "" {
 					respEvent = respEvent.Str("headers", respHeaders)
 				}
-				respEvent.Msgf("← %s %s %d", r.Method, r.URL.Path, rec.statusOrOK())
+				status := strconv.Itoa(rec.statusOrOK())
+				if isAbort(p) && rec.status == 0 {
+					status = "dropped"
+				}
+				respEvent.Msgf("← %s %s %s", r.Method, r.URL.Path, status)
 				// Suppress static-asset body blocks (HTML, CSS, images,
 				// fonts) — they're huge and never the SDK trace you
 				// were looking for. Headers + status line stay so you
@@ -723,17 +746,32 @@ func Logging(log zerolog.Logger) func(http.Handler) http.Handler {
 			}
 			start := time.Now()
 			sr := &statusRecorder{ResponseWriter: w}
+			// An aborted request is still logged. Any other panic is left
+			// to Recovery, whose stack keeps the original frames.
+			defer func() {
+				p := recover()
+				if p != nil {
+					defer panic(p)
+					if !isAbort(p) {
+						return
+					}
+				}
+				status := strconv.Itoa(sr.status)
+				if p != nil && sr.status == 0 {
+					status = "dropped"
+				}
+				log.Info().
+					Int("bytes", sr.bytes).
+					// Stringer renders the duration with its unit baked in
+					// ("2.134ms", "1.5s") instead of zerolog's default
+					// unit-less float — easier to read at a glance and
+					// auto-scales across the millisecond / second boundary.
+					// Round to microsecond to drop the sub-µs precision
+					// noise (`123.456µs` → `123µs`).
+					Stringer("latency", time.Since(start).Round(time.Microsecond)).
+					Msgf("%s %s %s", r.Method, r.URL.Path, status)
+			}()
 			next.ServeHTTP(sr, r)
-			log.Info().
-				Int("bytes", sr.bytes).
-				// Stringer renders the duration with its unit baked in
-				// ("2.134ms", "1.5s") instead of zerolog's default
-				// unit-less float — easier to read at a glance and
-				// auto-scales across the millisecond / second boundary.
-				// Round to microsecond to drop the sub-µs precision
-				// noise (`123.456µs` → `123µs`).
-				Stringer("latency", time.Since(start).Round(time.Microsecond)).
-				Msgf("%s %s %d", r.Method, r.URL.Path, sr.status)
 		})
 	}
 }

@@ -1094,3 +1094,53 @@ func TestProbesLogFailedWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestNamespaces_FaultsStayInTheirNamespace(t *testing.T) {
+	h := newNamespaceRouter(t, 4, "")
+	for _, ns := range []string{"a", "header:a"} {
+		addFault(t, h, ns, `{"path":"/.well-known/jwks.json","status":503,"times":2}`)
+
+		for _, other := range []string{"", "b", "header:b"} {
+			assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", other, "").Code, "%q", other)
+		}
+		assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "a", "").Code)
+		assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "header:a", "").Code)
+		assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, "/.well-known/jwks.json", "a", "").Code)
+	}
+}
+
+func TestNamespaces_ResetKeepsOtherNamespacesFaults(t *testing.T) {
+	h := newNamespaceRouter(t, 4, "")
+	const jwks = "/.well-known/jwks.json"
+	for _, ns := range []string{"", "a", "b"} {
+		addFault(t, h, ns, `{"path":"`+jwks+`","status":503}`)
+	}
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "a", "").Code)
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, jwks, "a", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "b", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "", "").Code)
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "", "").Code)
+	assert.Equal(t, http.StatusOK, nsDo(t, h, http.MethodGet, jwks, "", "").Code)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, jwks, "b", "").Code)
+}
+
+// The probes always answer from the default namespace, so a rule for them
+// added in a namespace would never apply.
+func TestNamespaces_FaultsRefuseProbesInsideNamespace(t *testing.T) {
+	h := newNamespaceRouter(t, 4, "")
+	for _, path := range []string{"/healthz", "/readyz"} {
+		for _, ns := range []string{"a", "header:a"} {
+			rec := nsDo(t, h, http.MethodPost, "/admin0/faults", ns, `{"path":"`+path+`","status":503}`)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, "%s %s", ns, path)
+			assert.Contains(t, rec.Body.String(), "invalid_path")
+			assert.Contains(t, rec.Body.String(),
+				"/healthz and /readyz always answer from outside namespaces, so add the rule without one")
+			assert.JSONEq(t, `{"rules":[]}`, nsDo(t, h, http.MethodGet, "/admin0/faults", ns, "").Body.String())
+		}
+	}
+
+	addFault(t, h, "", `{"path":"/healthz","status":503}`)
+	assert.Equal(t, http.StatusServiceUnavailable, nsDo(t, h, http.MethodGet, "/healthz", "", "").Code)
+}

@@ -55,7 +55,7 @@ type Entry struct {
 	ResponseHeaders       http.Header               `json:"responseHeaders"`
 	ResponseBody          json.RawMessage           `json:"responseBody,omitempty"`
 	ResponseBodyTruncated bool                      `json:"responseBodyTruncated,omitempty"`
-	Outcome               string                    `json:"outcome,omitempty"` // Mgmt only: matched, stored, no_match or rejected.
+	Outcome               string                    `json:"outcome,omitempty"` // Mgmt: matched, stored, no_match or rejected. Any kind: fault.
 	ExpectationID         string                    `json:"expectationId,omitempty"`
 	NearMisses            []matches.NearMiss        `json:"nearMisses,omitempty"`
 	GrantType             string                    `json:"grantType,omitempty"`

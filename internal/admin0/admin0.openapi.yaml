@@ -24,6 +24,13 @@ tags:
       Despite living under the `/admin0/claims` path, this is an
       independent store: `DELETE /admin0/claims` leaves the mappings in
       place (and vice versa). `POST /admin0/reset` clears both.
+  - name: Faults
+    description: |
+      Rules that make an endpoint fail on purpose: answer with a chosen
+      status, wait before the answer, or close the connection. The newest rule
+      that matches wins and one rule applies per call. A rule runs before
+      authentication. Each namespace has its own rules, and
+      `POST /admin0/reset` clears them. From release 0.237.0.
   - name: Authorize errors
     description: |
       Rules that make `/authorize` fail on purpose. A rule carries an optional
@@ -91,7 +98,7 @@ paths:
   /admin0/reset:
     post:
       tags: [Expectations]
-      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, signing key, events, journal).
+      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, failure rules, permissions, mfa-required, clock, signing key, events, journal).
       description: |
         When the mock runs with `SEED_FILE`, the reset then re-applies the
         seed file. Pass `keep_seed=false` to wipe everything, the seed
@@ -336,6 +343,50 @@ paths:
   /admin0/authorize-errors/{id}:
     delete:
       tags: [Authorize errors]
+      summary: Remove one rule. An unknown id is a no-op.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Rule removed (or never existed). }
+  /admin0/faults:
+    post:
+      tags: [Faults]
+      summary: Register a rule that makes an endpoint fail, hang or drop.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FaultRuleRequest" }
+      responses:
+        "201":
+          description: Rule registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FaultRule" }
+        "400": { description: "invalid_body: the body could not be parsed, has unknown fields, or the rule is incomplete or contradicts itself. invalid_path: the mock does not serve the path, it is an /admin0 route, or it is /healthz or /readyz in a rule added inside a namespace (these two always answer from outside namespaces, so add the rule without one)." }
+    get:
+      tags: [Faults]
+      summary: List rules in registration order.
+      responses:
+        "200":
+          description: Registered rules (an empty list when none).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules]
+                properties:
+                  rules:
+                    type: array
+                    items: { $ref: "#/components/schemas/FaultRule" }
+    delete:
+      tags: [Faults]
+      summary: Remove every rule.
+      responses:
+        "204": { description: Rules cleared. }
+  /admin0/faults/{id}:
+    delete:
+      tags: [Faults]
       summary: Remove one rule. An unknown id is a no-op.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -1035,6 +1086,45 @@ components:
           additionalProperties: { type: string }
         error: { type: string }
         error_description: { type: string }
+    FaultRuleRequest:
+      type: object
+      additionalProperties: false
+      required: [path]
+      description: At least one of status, delay and drop is required.
+      properties:
+        method: { type: string, description: "Any case, stored in upper case. Omit to match every method the mock serves on that path." }
+        path: { type: string, description: "A concrete path (/oauth/token) or a route template exactly as the mock serves it (/api/v2/users/{id}). /admin0 routes are refused." }
+        match:
+          type: object
+          description: Query or body fields the request must carry, each with exactly this value (values must be non-empty). Body fields are read from a form body or from the top level of a JSON object.
+          additionalProperties: { type: string }
+        status: { type: integer, minimum: 200, maximum: 599, description: Sends this answer in place of the real one. }
+        headers:
+          type: object
+          description: Headers of the answer. Only with status.
+          additionalProperties: { type: string }
+        body: { description: "Any JSON value, sent as given. Only with status. Without it the answer has an empty body." }
+        delay: { type: string, example: 3s, description: "A duration above zero, waited first. Without status or drop the normal answer follows." }
+        drop: { type: boolean, description: "Closes the connection without an answer. Not together with status, headers or body." }
+        times: { type: integer, minimum: 0, description: "How many calls the rule applies to, after which it is removed. 0 or absent means until it is deleted or reset." }
+    FaultRule:
+      type: object
+      required: [id, path]
+      properties:
+        id: { type: string }
+        method: { type: string }
+        path: { type: string }
+        match:
+          type: object
+          additionalProperties: { type: string }
+        status: { type: integer }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        body: { description: Any JSON value. }
+        delay: { type: string }
+        drop: { type: boolean }
+        times: { type: integer, description: Calls left. Absent means no limit. }
     TrafficList:
       type: object
       required: [size, entries]
@@ -1059,7 +1149,7 @@ components:
         query:
           type: object
           additionalProperties: { type: array, items: { type: string } }
-        status: { type: integer }
+        status: { type: integer, description: "0 when the connection was closed without an answer." }
         streaming: { type: boolean }
         requestHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
         requestBody: { description: "Request body (JSON when it parses, otherwise a string). Sensitive fields are redacted." }
@@ -1067,7 +1157,7 @@ components:
         responseHeaders: { type: object, additionalProperties: { type: array, items: { type: string } } }
         responseBody: { description: "Response body, first 16 KB at most." }
         responseBodyTruncated: { type: boolean }
-        outcome: { type: string, description: "Management API only: matched, stored, no_match or rejected." }
+        outcome: { type: string, description: "matched, stored, no_match or rejected (Management API only), or fault. fault means a rule from /admin0/faults answered or dropped the call, or the client gave up during its delay." }
         expectationId: { type: string }
         nearMisses: { type: array, items: { $ref: "#/components/schemas/JournalNearMiss" } }
         grantType: { type: string }
@@ -1111,15 +1201,17 @@ components:
         bodyTruncated:
           type: boolean
           description: Present and true when the stored body was cut at the cap.
-        status: { type: integer, description: HTTP status the mock returned. }
+        status: { type: integer, description: "HTTP status the mock returned. 0 when the connection was closed without an answer." }
         outcome:
           type: string
-          enum: [matched, no_match, rejected, stored]
+          enum: [matched, no_match, rejected, stored, fault]
           description: |
             `matched` a stub (or the SSE stream) served the call; `no_match`
             the call was well formed but no stub matched; `rejected` it never
             reached stub matching (auth, validation, unknown route, ...); `stored` the
-            in-memory management store (`MGMT_STORE`) served it.
+            in-memory management store (`MGMT_STORE`) served it; `fault` means a
+            rule from /admin0/faults answered or dropped the call, or the client
+            gave up during its delay.
         expectationId:
           type: string
           description: ID of the stub that served the call (`matched` only).

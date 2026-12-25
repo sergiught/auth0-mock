@@ -855,3 +855,48 @@ func TestMiddleware_FailedSendReachesTheHandler(t *testing.T) {
 	require.ErrorIs(t, second, http.ErrContentLength)
 	assert.Len(t, l.List(traffic.Filter{}, 0, 0), 1)
 }
+
+func TestMiddlewareRecordsADroppedRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name, outcome string
+		mark          bool
+	}{
+		{name: "unmarked"},
+		{name: "failure rule", outcome: "fault", mark: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := traffic.New(10)
+			drop := func(_ http.ResponseWriter, r *http.Request) {
+				if tc.mark {
+					traffic.MarkOutcome(r.Context(), "fault", "", nil)
+				}
+				panic(http.ErrAbortHandler)
+			}
+
+			assert.PanicsWithError(t, http.ErrAbortHandler.Error(), func() {
+				serve(l, false, drop, "POST", "/oauth/token", nil, nil)
+			})
+			es := l.List(traffic.Filter{}, 0, 0)
+			require.Len(t, es, 1)
+			assert.Zero(t, es[0].Status)
+			assert.Equal(t, tc.outcome, es[0].Outcome)
+		})
+	}
+}
+
+func TestMiddleware_HeldBytesOfAnAbortedAnswerAreNotSent(t *testing.T) {
+	l := traffic.New(10)
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("a", 10<<10))
+		panic(http.ErrAbortHandler)
+	})))
+	defer srv.Close()
+
+	resp, err := http.Post(srv.URL+"/x", "", nil)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+
+	require.ErrorIs(t, err, io.EOF)
+	assert.Len(t, l.List(traffic.Filter{}, 0, 0), 1)
+}

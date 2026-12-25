@@ -1,6 +1,12 @@
 // Pure display helpers for the traffic log.
 
+// Status 0 means the connection was closed without an answer.
+export function statusLabel(status) {
+  return status === 0 ? 'dropped' : String(status);
+}
+
 export function statusClass(status, error) {
+  if (status === 0) return 'err';
   if (status === 403 && error === 'mfa_required') return 'warn';
   if (status >= 400) return 'err';
   if (status >= 300) return 'warn';

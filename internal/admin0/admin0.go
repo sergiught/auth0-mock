@@ -18,6 +18,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/authorizeerr"
 	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/clock"
+	"github.com/sergiught/auth0-mock/internal/faults"
 	"github.com/sergiught/auth0-mock/internal/httperr"
 	"github.com/sergiught/auth0-mock/internal/journal"
 	"github.com/sergiught/auth0-mock/internal/jwks"
@@ -41,8 +42,14 @@ type Deps struct {
 	// AuthorizeErrors holds the /authorize failure rules. Nil is defaulted
 	// to an empty store by Mount.
 	AuthorizeErrors *authorizeerr.Store
-	Permissions     *permissions.Store
-	MFA             *mfa.Store
+	// Faults holds the /admin0/faults rules. Nil is defaulted to an empty
+	// store by Mount.
+	Faults *faults.Store
+	// Serves reports whether the mock has path for method ("" = any method),
+	// to refuse a failure rule that would never apply. Nil accepts every path.
+	Serves      func(method, path string) bool
+	Permissions *permissions.Store
+	MFA         *mfa.Store
 	// Mgmt is the in-memory Management API store, cleared by /admin0/reset.
 	// Nil is fine.
 	Mgmt      *mgmtstore.Store
@@ -92,6 +99,9 @@ func Mount(r chi.Router, d Deps) {
 	if d.AuthorizeErrors == nil {
 		d.AuthorizeErrors = authorizeerr.NewStore()
 	}
+	if d.Faults == nil {
+		d.Faults = faults.NewStore()
+	}
 	if d.Seed != nil {
 		d.Seed.Bind(func(ctx context.Context) { wipe(ctx, d) })
 	}
@@ -124,6 +134,11 @@ func Mount(r chi.Router, d Deps) {
 	r.Method(http.MethodGet, "/admin0/authorize-errors", &ListAuthorizeErrorsHandler{Store: d.AuthorizeErrors})
 	r.Method(http.MethodDelete, "/admin0/authorize-errors", &DeleteAuthorizeErrorsHandler{Store: d.AuthorizeErrors})
 	r.Method(http.MethodDelete, "/admin0/authorize-errors/{id}", &DeleteAuthorizeErrorByIDHandler{Store: d.AuthorizeErrors})
+
+	r.Method(http.MethodPost, "/admin0/faults", &PostFaultHandler{Store: d.Faults, Serves: d.Serves})
+	r.Method(http.MethodGet, "/admin0/faults", &ListFaultsHandler{Store: d.Faults})
+	r.Method(http.MethodDelete, "/admin0/faults", &DeleteFaultsHandler{Store: d.Faults})
+	r.Method(http.MethodDelete, "/admin0/faults/{id}", &DeleteFaultByIDHandler{Store: d.Faults})
 
 	r.Method(http.MethodGet, "/admin0/permissions", &GetAllPermissionsHandler{Store: d.Permissions})
 	r.Method(http.MethodDelete, "/admin0/permissions", &DeleteAllPermissionsHandler{Store: d.Permissions})
@@ -162,10 +177,10 @@ func Mount(r chi.Router, d Deps) {
 }
 
 // ResetHandler wipes every store admin0 governs: registered matches, custom
-// claims, claim mappings, remembered user sessions, authorize error rules, per-audience permissions, and the MFA flag; it
-// also restores the clock to real mode, goes back to the boot signing key and
-// resets the SSE events hub
-// (drains subscribers, clears the replay buffer, zeroes counters).
+// claims, claim mappings, remembered user sessions, authorize error rules,
+// failure rules, per-audience permissions, and the MFA flag; it also restores
+// the clock to real mode, goes back to the boot signing key and resets the SSE
+// events hub (drains subscribers, clears the replay buffer, zeroes counters).
 type ResetHandler struct {
 	Deps Deps
 }
@@ -218,6 +233,9 @@ func wipe(ctx context.Context, d Deps) {
 	}
 	if d.AuthorizeErrors != nil {
 		d.AuthorizeErrors.Clear()
+	}
+	if d.Faults != nil {
+		d.Faults.Clear()
 	}
 	if d.Permissions != nil {
 		d.Permissions.Clear()

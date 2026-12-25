@@ -46,7 +46,7 @@ type TrafficEntry struct {
 	// RawPath is the escaped path, set only when it differs from Path.
 	RawPath   string     `json:"rawPath,omitempty"`
 	Query     url.Values `json:"query,omitempty"`
-	Status    int        `json:"status"`
+	Status    int        `json:"status"`              // 0 when no answer was sent.
 	Streaming bool       `json:"streaming,omitempty"` // Streamed responses have no ResponseBody.
 
 	RequestHeaders        http.Header     `json:"requestHeaders"`
@@ -56,8 +56,8 @@ type TrafficEntry struct {
 	ResponseBody          json.RawMessage `json:"responseBody,omitempty"`
 	ResponseBodyTruncated bool            `json:"responseBodyTruncated,omitempty"`
 
-	// Outcome is set on Management API calls only: "matched", "stored",
-	// "no_match" or "rejected".
+	// Outcome is "matched", "stored", "no_match" or "rejected" on Management
+	// API calls, and "fault" on any call a rule of the Faults client took.
 	Outcome       string     `json:"outcome,omitempty"`
 	ExpectationID string     `json:"expectationId,omitempty"`
 	NearMisses    []NearMiss `json:"nearMisses,omitempty"`

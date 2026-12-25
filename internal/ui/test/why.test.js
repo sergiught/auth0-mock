@@ -90,3 +90,15 @@ test('hintFor covers the known errors', () => {
   assert.match(hintFor('invalid_client', ''), /secret/i);
   assert.equal(hintFor('something_else', ''), '');
 });
+
+test('a failure rule that answered', () => {
+  assert.deepEqual(explain({ kind: 'auth', outcome: 'fault', status: 429 }), {
+    tone: 'warn', title: 'Failure rule', lines: ['A rule from /admin0/faults sent this answer'], canStub: false,
+  });
+});
+
+test('a failure rule without an answer', () => {
+  assert.deepEqual(explain({ kind: 'auth', outcome: 'fault', status: 0 }).lines, [
+    'No answer was sent: a rule from /admin0/faults dropped the call, or the client gave up during its delay',
+  ]);
+});

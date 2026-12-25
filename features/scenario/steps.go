@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -264,6 +265,28 @@ func RegisterSteps(sc *godog.ScenarioContext, c *Context) {
 		})
 		if !found {
 			return fmt.Errorf("expectations list does not contain %s %s (body=%s)", method, path, string(c.LastBody))
+		}
+		return nil
+	})
+
+	// The request goes on a connection of its own, so Go does not send it
+	// again by itself and the drop reaches the caller.
+	sc.Step(`^I send "([^"]+)" and the connection is dropped$`, func(target string) error {
+		method, path, err := splitTarget(target)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequest(method, c.BaseURL+path, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			return fmt.Errorf("got a %d answer, want a dropped connection", resp.StatusCode)
+		}
+		if !errors.Is(err, io.EOF) {
+			return fmt.Errorf("want the connection closed without an answer, got: %w", err)
 		}
 		return nil
 	})

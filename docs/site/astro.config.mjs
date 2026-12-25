@@ -30,7 +30,7 @@ export default defineConfig({
 					items: [
 						{
 							label: 'Mocking',
-							items: ['guides/stubbing', 'guides/stored-data', 'guides/seed-file', 'guides/common-recipes'],
+							items: ['guides/stubbing', 'guides/failures', 'guides/stored-data', 'guides/seed-file', 'guides/common-recipes'],
 						},
 						{
 							label: 'Tokens & login',
@@ -78,8 +78,8 @@ export default defineConfig({
 						},
 						{
 							label: 'Stubs and stored data',
-							paths: ['guides/stubbing', 'guides/stored-data', 'guides/seed-file', 'guides/common-recipes', 'guides/event-streams'],
-							description: 'answers for Management API calls, errors and retries, data that is remembered, event streams',
+							paths: ['guides/stubbing', 'guides/failures', 'guides/stored-data', 'guides/seed-file', 'guides/common-recipes', 'guides/event-streams'],
+							description: 'answers for Management API calls, errors and retries, slow and dropped calls, data that is remembered, event streams',
 						},
 						{
 							label: 'Tokens and login',

@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef } from '/ui/vendor/preact-htm.js';
-import { statusClass, formatTime, formatDuration, formFields } from '/ui/lib/format.js';
+import { statusClass, statusLabel, formatTime, formatDuration, formFields } from '/ui/lib/format.js';
 import { JsonView } from '/ui/components/json-view.js';
 import { WhyBox } from './why-box.js';
 import { HeadersTable } from './headers-table.js';
@@ -56,7 +56,7 @@ export function Detail({ entry, onCreateStub }) {
     <div class="detail-sum">
       <div class="detail-line"><span class="m">${entry.method}</span> <span class="detail-path">${entry.path}${qs ? '?' + qs : ''}</span></div>
       <div class="detail-meta">
-        <span class=${'chip-status ' + statusClass(entry.status, entry.error)}>${entry.status}</span>
+        <span class=${'chip-status ' + statusClass(entry.status, entry.error)}>${statusLabel(entry.status)}</span>
         <span>${formatDuration(entry.durationMs || 0)}</span>
         <span class="tag ns-tag">${entry.namespace || 'default'}</span>
         <span class="muted">${formatTime(entry.time)}</span>

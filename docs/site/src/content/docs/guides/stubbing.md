@@ -152,6 +152,8 @@ Registered headers come through on the response, so you can test client-side rat
 
 ## Test retries: 429, then 200
 
+For a slow answer, a dropped connection or a failing token call, see [Make a call fail, hang or drop](/auth0-mock/guides/failures/).
+
 Add an optional `then` list to answer successive calls differently: call 1 gets `response`, call 2 gets `then[0]`, and so on, and the last entry repeats once the list runs out. `Hits` counts every call, and re-registering the stub restarts the sequence. Each entry is validated at registration like `response`; an error names the entry, for example `then[0]`.
 
 ```bash
