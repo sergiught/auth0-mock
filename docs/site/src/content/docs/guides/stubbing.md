@@ -27,7 +27,7 @@ curl http://localhost:8080/api/v2/users/auth0%7C123 \
 # => {"user_id":"auth0|123","email":"alice@x"}
 ```
 
-Note `%7C` is URL-encoded `|`, required because `|` is reserved in URLs. In a stub's `path` you can write either one. A slash inside an ID must be `%2F` in both places, for example `/api/v2/resource-servers/https%3A%2F%2Fapi.example.com`.
+Note `%7C` is URL-encoded `|`, required because `|` is reserved in URLs. In a stub's `path` you can write either one. A slash inside an ID must be `%2F` in both places, for example `/api/v2/resource-servers/https%3A%2F%2Fapi.example.com`. In a stub's `path`, also write a percent sign in an ID as `%25`, and braces as `%7B` and `%7D`.
 
 :::note
 Management calls are scope-checked. Mint the token for an audience that ends in `/api/v2/`: a `client_credentials` token for any other audience carries no scope (unless you request one or register `/admin0/permissions` for it), so the call gets `403 insufficient_scope`. See [the Management API answers 403](/auth0-mock/reference/troubleshooting/#the-management-api-answers-403-insufficient-scope).

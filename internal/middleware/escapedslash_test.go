@@ -11,7 +11,9 @@ import (
 func TestEscapedSlash(t *testing.T) {
 	tests := []struct{ name, target, escaped string }{
 		{"raw character next to an escaped slash", "/users/auth0|a%2Fb/roles", "/users/auth0%7Ca%2Fb/roles"},
-		{"lower-case escape", "/users/auth0|a%2fb", "/users/auth0%7Ca%2Fb"},
+		{"lower-case escape", "/users/auth0|a%2fb", "/users/auth0%7Ca%2fb"},
+		{"other escapes stay as sent", "/users/auth0|a%2Fb/%72oles", "/users/auth0%7Ca%2Fb/%72oles"},
+		{"non-ASCII and braces", "/users/é{a}%2Fb", "/users/%C3%A9%7Ba%7D%2Fb"},
 		{"already escaped", "/users/auth0%7Ca%2Fb", "/users/auth0%7Ca%2Fb"},
 		{"no escaped slash", "/users/auth0|a/roles", "/users/auth0%7Ca/roles"},
 	}

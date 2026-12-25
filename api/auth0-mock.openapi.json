@@ -52644,7 +52644,7 @@
             "type": "boolean"
           },
           "path": {
-            "description": "Target operation path — concrete (`/api/v2/users/auth0|1`) or an\nOpenAPI template (`/api/v2/users/{id}`). An ID may be written escaped\nor not; write a slash inside an ID as `%2F`.\n",
+            "description": "Target operation path — concrete (`/api/v2/users/auth0|1`) or an\nOpenAPI template (`/api/v2/users/{id}`). An ID may be written escaped\nor not, but write a slash inside an ID as `%2F`, a percent sign as\n`%25`, and braces as `%7B` and `%7D`.\n",
             "example": "/api/v2/users",
             "type": "string"
           },

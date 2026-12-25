@@ -1257,7 +1257,8 @@ components:
           description: |
             Target operation path — concrete (`/api/v2/users/auth0|1`) or an
             OpenAPI template (`/api/v2/users/{id}`). An ID may be written escaped
-            or not; write a slash inside an ID as `%2F`.
+            or not, but write a slash inside an ID as `%2F`, a percent sign as
+            `%25`, and braces as `%7B` and `%7D`.
           example: /api/v2/users
         request:
           $ref: "#/components/schemas/RequestMatcher"

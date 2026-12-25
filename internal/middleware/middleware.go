@@ -165,13 +165,13 @@ func EscapedSlash(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := r.URL.RawPath
 		if strings.Contains(strings.ToUpper(raw), "%2F") && r.URL.EscapedPath() != raw {
-			segments := strings.Split(raw, "/")
-			for i, segment := range segments {
-				s, _ := url.PathUnescape(segment) // RawPath always holds valid escapes.
-				segments[i] = url.PathEscape(s)
+			// Existing escapes stay: the two digits after a % never change.
+			parts := strings.Split(raw, "%")
+			for i, part := range parts {
+				parts[i] = (&url.URL{Path: part}).EscapedPath()
 			}
 			u := *r.URL
-			u.RawPath = strings.Join(segments, "/")
+			u.RawPath = strings.Join(parts, "%")
 			r = r.WithContext(r.Context()) // A copy: the caller's request stays as it is.
 			r.URL = &u
 		}
