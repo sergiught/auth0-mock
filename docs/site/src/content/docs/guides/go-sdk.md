@@ -56,6 +56,7 @@ What's covered:
 | `SigningKey` | — | `Rotate(ctx)`, `RotateAndRevoke(ctx)`, from release 0.237.0 (see [Test a signing key rotation](/auth0-mock/guides/tokens-and-claims/#test-a-signing-key-rotation)) | top-level `Reset` restores the first key | — |
 | `Events` | `Subscribers` (live + lifetime counts; `auth0mocktest.WaitForActiveSubscribers(t, c, want, timeout)` polls until it settles) | `Push(ctx, payload)` | `ExpireEvents` / `ExpireEventsBefore(ctx, cursor)` age out replay cursors so a resume gets `410 event_aged_out`; top-level `Reset` drains subscribers + replay buffer | — |
 | `Journal` | `List(ctx, JournalFilter)`, `Unmatched(ctx, JournalFilter)`; `auth0mocktest.MustFindCall(t, c, method, path)` returns the newest matching call | — | `Clear` | — |
+| `Traffic` | From release 0.237.0. `List(ctx, TrafficFilter)`: every request the mock served, token calls included (see [counting refresh calls](/auth0-mock/guides/tokens-and-claims/#check-that-your-app-refreshed-the-token-once)) | — | `Clear` (empties every namespace; `Reset` leaves this log alone) | — |
 | Namespaces | `Namespace(id)`, `NamespaceID()`, `Transport(base)` | — | `DeleteNamespace(ctx)` | `auth0mocktest.Isolate(t, c)` verifies at test end |
 | top-level | — | — | `Reset` — wipes every store (including the clock back to real mode) | `auth0mocktest.Bracket(t, c)` — recommended one-liner: pre-test reset + post-test Reset + post-test Verify, all in correct LIFO order |
 
