@@ -111,6 +111,19 @@ func TestIDTokenClaims_EveryGrant(t *testing.T) {
 				assert.Equal(t, "gold", access["tier"])
 				assert.NotContains(t, access, "role")
 			}
+
+			// The sub entry goes, as it would win over the email one.
+			email, _ := id["email"].(string)
+			require.NotEmpty(t, email)
+			require.True(t, f.store.DeleteUser(sub))
+			f.store.SetUser(email, claims.UserClaims{
+				IDToken: map[string]any{"role": "by-email"}, AccessToken: map[string]any{"tier": "silver"},
+			})
+			resp = login(t, f)
+			assert.Equal(t, "by-email", jwtClaims(t, resp.IDToken)["role"])
+			if resp.AccessToken != "" {
+				assert.Equal(t, "silver", jwtClaims(t, resp.AccessToken)["tier"])
+			}
 		})
 	}
 }
@@ -192,13 +205,14 @@ func TestAccessTokenClaims_Order(t *testing.T) {
 
 func TestIDTokenClaims_ReplaceOwn(t *testing.T) {
 	f := newClaimsFixture(t, false, "https://mock/api/v2/")
-	f.store.SetIDToken(map[string]any{"nonce": "wrong", "aud": "other-app", "exp": 1})
+	f.store.SetIDToken(map[string]any{"nonce": "wrong", "aud": "other-app", "sub": "other-user", "exp": 1})
 
 	code := authorizeCode(t, f.r, url.Values{"nonce": {"n-1"}})
 	// Decoded without verifying: the token is expired on purpose.
 	id := jwtClaims(t, decodeToken(t, exchangeCode(f.r, code, "")).IDToken)
 	assert.Equal(t, "wrong", id["nonce"])
 	assert.Equal(t, "other-app", id["aud"])
+	assert.Equal(t, "other-user", id["sub"])
 	assert.EqualValues(t, 1, id["exp"])
 }
 
@@ -246,6 +260,21 @@ func TestUserinfo_IDTokenClaims(t *testing.T) {
 		assert.Equal(t, "alice@example.com", body["sub"])
 		for _, k := range []string{"nonce", "aud", "azp"} {
 			assert.NotContains(t, body, k)
+		}
+	})
+
+	t.Run("every token field", func(t *testing.T) {
+		f := newClaimsFixture(t, false, "")
+		all := map[string]any{"role": "admin"}
+		for _, k := range tokenFields {
+			all[k] = "sentinel"
+		}
+		f.store.SetIDToken(all)
+		resp := passwordLogin(t, f.r, url.Values{"audience": {""}})
+		body := getUserinfo(t, f.r, resp.AccessToken)
+		assert.Equal(t, "admin", body["role"])
+		for _, k := range tokenFields {
+			assert.NotEqual(t, "sentinel", body[k], k)
 		}
 	})
 
