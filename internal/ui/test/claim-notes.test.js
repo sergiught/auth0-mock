@@ -101,6 +101,15 @@ test('a pasted ID token can have scope and gty set as claims', () => {
   assert.equal(note({ auth_time: 1, gty: 'password', tier: 'free' }, 'tier'), 'from global claims');
 });
 
+test('a pasted ID token can have text set as its auth_time', () => {
+  const mappings = { login_time: 'auth_time' };
+  const token = { auth_time: 'sentinel', plan: 'web' };
+  const note = (idToken) => claimNote('plan', 'web', pastedCtx({ mappings, idToken: { mappings: {}, ...idToken } }, token));
+
+  assert.equal(note({ idTokenClaims: token }), 'from the ID token claims');
+  assert.equal(note({ userClaims: [token] }), 'may come from the claims set for one user');
+});
+
 test('a pasted access token without a scope can have auth_time set as a claim', () => {
   const note = (ctx, payload) => claimNote('tier', payload.tier, pastedCtx({ ...ctx, idToken: { globalClaims: {}, userClaims: [] } }, payload));
   const token = { aud: ['https://api/'], azp: 'app', auth_time: 1, tier: 'free' };
