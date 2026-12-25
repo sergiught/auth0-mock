@@ -249,6 +249,16 @@ func TestPrepareTemplatePathDefersValueChecks(t *testing.T) {
 	require.ErrorContains(t, err, "violates schema")
 }
 
+// A placeholder stands for the parameter in its own position only: here
+// connection_id is the concrete, too long value, not {connection_id}.
+func TestPreparePlaceholderInAnotherPosition(t *testing.T) {
+	_, err := matches.Prepare(newValidator(t), matches.Registration{
+		Method: "GET", Path: "/api/v2/organizations/{connection_id}/connections/" + strings.Repeat("a", 51),
+		Response: matches.ResponseDef{Status: 200, Template: true, Body: []byte(`{"connection_id":"{{path.connection_id}}"}`)},
+	})
+	require.ErrorContains(t, err, "violates schema")
+}
+
 func TestPrepareTemplatePathUnescapesOnce(t *testing.T) {
 	v := newValidator(t)
 	prepare := func(path string) error {

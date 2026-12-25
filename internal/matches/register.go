@@ -176,7 +176,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 		}
 		return "", ""
 	}
-	names, segments := tmpl.PathNames(op.Template), strings.Split(path, "/")
+	names := tmpl.PathNames(op.Template)
 	t, err := tmpl.Parse(e.Body, e.Headers, names)
 	if err != nil {
 		return at + " template: " + err.Error(), "invalid_template"
@@ -189,7 +189,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	// served: it renders as a sample now and is checked then.
 	var unresolved []string
 	for _, name := range names {
-		if _, ok := pathVars[name]; !ok || slices.Contains(segments, "{"+name+"}") {
+		if val, ok := pathVars[name]; !ok || stubpath.IsTemplate(path) && val == "{"+name+"}" {
 			pathVars[name] = "sample"
 			unresolved = append(unresolved, name)
 		}
