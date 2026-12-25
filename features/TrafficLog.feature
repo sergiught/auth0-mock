@@ -80,6 +80,21 @@ Feature: Traffic log
       client_id=failed-call
       """
     Then I receive a 400 response
+    # The same client also has a call that succeeds, and one that fails with
+    # the same status on another path.
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=client_credentials
+      client_id=failed-call
+      client_secret=s3cret
+      audience=https://mock/api/v2/
+      """
+    Then I receive a 200 response
+    When I post to "/oauth/device/code" with body:
+      """
+      {"client_id":"failed-call","audience":5}
+      """
+    Then I receive a 400 response
     When I send "GET /admin0/traffic?path=/oauth/token&status=400&clientId=failed-call" without a bearer
     Then the response JSON path "entries.#" equals "1"
     And the response JSON path "entries.0.error" equals "unsupported_grant_type"
