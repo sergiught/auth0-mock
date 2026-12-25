@@ -153,7 +153,7 @@ func New(d Deps) (http.Handler, error) {
 		// on an over-limit upload.
 		h = middleware.MaxBodyBytes(d.MaxRequestBodyBytes)(h)
 	}
-	return h, nil
+	return middleware.EscapedSlash(h), nil
 }
 
 func newHandler(d Deps) (http.Handler, error) {

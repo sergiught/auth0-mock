@@ -35,6 +35,7 @@ func TestStubPathMayBeEscaped(t *testing.T) {
 		{"unescaped stub, escaped call", "/api/v2/resource-servers/a|b", "/api/v2/resource-servers/a%7Cb"},
 		{"percent in the ID", "/api/v2/resource-servers/100%25", "/api/v2/resource-servers/100%25"},
 		{"bare percent in the stub", "/api/v2/resource-servers/100%", "/api/v2/resource-servers/100%25"},
+		{"bare percent next to an escape", "/api/v2/resource-servers/a%2Fb%", "/api/v2/resource-servers/a%2Fb%25"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

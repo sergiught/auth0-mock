@@ -1,6 +1,7 @@
 package matches_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -104,6 +105,24 @@ func TestPreparePathSpelling(t *testing.T) {
 		require.Equal(t, path, e.Path)
 		require.Equal(t, matches.KindExact, e.Kind)
 	}
+}
+
+// The path decides the operation and the sample values a stub is checked
+// against, so every spelling of it must be checked the same way.
+func TestPrepareChecksTheUnescapedPath(t *testing.T) {
+	v := newValidator(t)
+
+	// /custom-domains/default is its own operation and declares no 400;
+	// /custom-domains/{id} does.
+	_, err := matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/custom-domains/%64efault",
+		Response: matches.ResponseDef{Status: 400}})
+	require.ErrorContains(t, err, "status 400 not declared")
+
+	// TemplateName is an enum: verify_email is one of its values.
+	name := matches.ResponseDef{Status: 200, Template: true, Body: json.RawMessage(`{"template":"{{path.templateName}}"}`)}
+	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%76erify_email",
+		Response: name, Then: []matches.ResponseDef{name}})
+	require.NoError(t, err)
 }
 
 func TestSameTarget(t *testing.T) {
@@ -219,18 +238,21 @@ func TestPrepareTemplatePathDefersValueChecks(t *testing.T) {
 	require.NotNil(t, exp.Response.Tmpl())
 }
 
-func TestPrepareTemplatePathKeepsPercent(t *testing.T) {
-	// A registration path is already decoded: a literal %0A is three
-	// characters, not a line break, so a header built from it is fine.
+func TestPrepareTemplatePathUnescapesOnce(t *testing.T) {
 	v := newValidator(t)
-	_, err := matches.Prepare(v, matches.Registration{
-		Method: "GET", Path: "/api/v2/users/a%0Ab",
-		Response: matches.ResponseDef{
-			Status: 200, Template: true, Body: []byte(`{"user_id":"{{path.id}}"}`),
-			Headers: map[string]string{"X-Id": "{{path.id}}"},
-		},
-	})
-	require.NoError(t, err)
+	prepare := func(path string) error {
+		_, err := matches.Prepare(v, matches.Registration{
+			Method: "GET", Path: path,
+			Response: matches.ResponseDef{
+				Status: 200, Template: true, Body: []byte(`{"user_id":"{{path.id}}"}`),
+				Headers: map[string]string{"X-Id": "{{path.id}}"},
+			},
+		})
+		return err
+	}
+	// %250A is the text %0A, which is fine in a header. %0A is a line break.
+	require.NoError(t, prepare("/api/v2/users/a%250Ab"))
+	require.ErrorContains(t, prepare("/api/v2/users/a%0Ab"), "control character")
 }
 
 func TestPrepareNoTemplateFlagKeepsBraces(t *testing.T) {

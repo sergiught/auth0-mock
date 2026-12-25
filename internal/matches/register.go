@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,7 +50,11 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	if r.Response.Status == 0 {
 		return Expectation{}, &RegistrationError{"response.status is required", "invalid_body"}
 	}
-	op, err := v.Resolve(r.Method, r.Path)
+	kind, path := KindOf(r.Path), r.Path
+	if kind == KindExact {
+		path = CanonicalPath(path)
+	}
+	op, err := v.Resolve(r.Method, path)
 	if err != nil {
 		return Expectation{}, &RegistrationError{"no Management API operation for " + r.Method + " " + r.Path, "unknown_operation"}
 	}
@@ -64,11 +67,11 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 			"invalid_match",
 		}
 	}
-	if msg, code := prepareEntry(v, op, r.Path, "response", &r.Response); msg != "" {
+	if msg, code := prepareEntry(v, op, path, "response", &r.Response); msg != "" {
 		return Expectation{}, &RegistrationError{msg, code}
 	}
 	r.Then = slices.Clone(r.Then)
-	if msg, code := validateThen(v, op, r.Path, r.Then); msg != "" {
+	if msg, code := validateThen(v, op, path, r.Then); msg != "" {
 		return Expectation{}, &RegistrationError{msg, code}
 	}
 	// Normalize an empty request matcher to nil so a catch-all has
@@ -77,14 +80,12 @@ func Prepare(v *spec.Validator, r Registration) (Expectation, error) {
 	if err != nil {
 		return Expectation{}, err
 	}
-	kind := KindOf(r.Path)
-	storePath := CanonicalPath(r.Path)
 	if kind == KindTemplate {
-		storePath = op.Template
+		path = op.Template
 	}
 	return Expectation{
 		Method:   r.Method,
-		Path:     storePath,
+		Path:     path,
 		Kind:     kind,
 		Request:  req,
 		Response: r.Response,
@@ -182,7 +183,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	if err != nil {
 		return at + " template: " + err.Error(), "invalid_template"
 	}
-	pathVars := tmpl.PathValues(op.Template, escapedPath(path))
+	pathVars := tmpl.PathValues(op.Template, path)
 	if pathVars == nil {
 		pathVars = map[string]string{}
 	}
@@ -209,16 +210,6 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	}
 	e.tmpl = t
 	return "", ""
-}
-
-// escapedPath re-encodes a decoded registration path segment by segment, so
-// that PathValues decodes it exactly once, as it does a request's escaped path.
-func escapedPath(path string) string {
-	segs := strings.Split(path, "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return strings.Join(segs, "/")
 }
 
 // validateThen checks each sequence entry like the primary response and

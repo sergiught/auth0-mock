@@ -9,6 +9,7 @@ package matches
 import (
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/sergiught/auth0-mock/internal/tmpl"
@@ -123,6 +124,9 @@ func KindOf(path string) Kind {
 	return KindExact
 }
 
+// escape matches one percent-escaped byte.
+var escape = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
 // segmentEscaper escapes what would change the meaning of a path if it stood
 // unescaped in an ID: a slash, a brace, and the percent sign itself.
 var segmentEscaper = strings.NewReplacer("%", "%25", "/", "%2F", "{", "%7B", "}", "%7D")
@@ -133,10 +137,11 @@ var segmentEscaper = strings.NewReplacer("%", "%25", "/", "%2F", "{", "%7B", "}"
 func CanonicalPath(path string) string {
 	segments := strings.Split(path, "/")
 	for i, segment := range segments {
-		// A segment that is not a valid escape is taken as it is.
-		if s, err := url.PathUnescape(segment); err == nil {
-			segment = s
-		}
+		// A % that starts no valid escape is taken as it is.
+		segment = escape.ReplaceAllStringFunc(segment, func(e string) string {
+			s, _ := url.PathUnescape(e)
+			return s
+		})
 		segments[i] = segmentEscaper.Replace(segment)
 	}
 	return strings.Join(segments, "/")
