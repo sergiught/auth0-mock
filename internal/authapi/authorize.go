@@ -451,17 +451,10 @@ func (h *AuthorizeHandler) mintTokens(w http.ResponseWriter, r *http.Request, u 
 		if issuedCode != "" {
 			idExtra["c_hash"] = tokenHash(issuedCode)
 		}
-		id, err := h.Token.Keys.Mint(jwks.MintOpts{
-			Issuer:   h.Token.Keys.IssuerFor(r),
-			Subject:  who.Subject,
-			Audience: []string{clientID},
-			TTL:      cfg.IDTokenTTL,
-			Extra:    idExtra,
-		})
+		id, err := h.Token.mintID(r, who.Subject, clientID, who.Gen, idExtra)
 		if err != nil {
 			return fail(err.Error())
 		}
-		h.Token.rememberProfile(who.Subject, who.Gen, idExtra)
 		params.Set("id_token", id)
 	} else {
 		// Token-only clients read the profile from /userinfo.
@@ -477,6 +470,8 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, who sessio
 	for k := range q {
 		params[k] = q.Get(k)
 	}
+	stored := h.Token.storedBySubject(who.Subject, who.Stored)
+	user := claimUser(who.Subject, loginProfile(who.Subject, who.Email(), stored))
 	base := map[string]any{"azp": clientID}
 	h.Token.orgFor(q.Get("organization")).addClaims(base)
 	return h.Token.mintAccess(jwks.MintOpts{
@@ -485,7 +480,7 @@ func (h *AuthorizeHandler) accessToken(r *http.Request, q url.Values, who sessio
 		Audience: []string{aud},
 		Scope:    q.Get("scope"),
 		TTL:      h.Token.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.Token.augmentExtraFor(storedID(h.Token.storedBySubject(who.Subject, who.Stored)), base, aud, params),
+		Extra:    h.Token.augmentExtraFor(storedID(stored), user, base, aud, params),
 	}, clientID, who.Gen)
 }
 

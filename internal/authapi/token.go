@@ -258,14 +258,15 @@ func (h *TokenHandler) requireMFA(w http.ResponseWriter, r *http.Request, ctx mf
 // single token request can carry a differently-scoped claim than the
 // global claims store holds — without racing /admin0/claims between mints.
 func (h *TokenHandler) augmentExtra(extra map[string]any, audience string, params map[string]any) map[string]any {
-	return h.augmentExtraFor("", extra, audience, params)
+	return h.augmentExtraFor("", claims.User{}, extra, audience, params)
 }
 
 // augmentExtraFor is augmentExtra for a login whose subject is the stored
 // user userID ("" for any other). Under the same permissions switch, a stored
 // user's permissions claim is what their roles grant (plus the organization's
-// roles when extra carries org_id) instead of the per-audience list.
-func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audience string, params map[string]any) map[string]any {
+// roles when extra carries org_id) instead of the per-audience list. The custom
+// claims set for user apply too.
+func (h *TokenHandler) augmentExtraFor(userID string, user claims.User, extra map[string]any, audience string, params map[string]any) map[string]any {
 	if extra == nil {
 		extra = make(map[string]any)
 	}
@@ -280,7 +281,7 @@ func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audi
 		}
 	}
 	if h.Claims != nil {
-		h.Claims.MergeAccessToken(extra, claims.User{})
+		h.Claims.MergeAccessToken(extra, user)
 	}
 	if h.ClaimMappings != nil {
 		h.ClaimMappings.Project(params, extra)
@@ -367,13 +368,22 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 	}) {
 		return
 	}
+	authTime := h.Keys.Cfg().Now()
+	idExtra := fillProfile(withStoredProfile(map[string]any{
+		"email":          subject,
+		"email_verified": true,
+		"name":           subject,
+		"connection":     req.Realm,
+		"azp":            req.ClientID,
+		"auth_time":      authTime.Unix(),
+	}, stored), subject)
 	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra: h.augmentExtraFor(storedID(stored), map[string]any{
+		Extra: h.augmentExtraFor(storedID(stored), claimUser(subject, idExtra), map[string]any{
 			"gty":                     "password-realm",
 			"azp":                     req.ClientID,
 			"connection":              req.Realm,
@@ -384,27 +394,11 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	authTime := h.Keys.Cfg().Now()
-	idExtra := fillProfile(withStoredProfile(map[string]any{
-		"email":          subject,
-		"email_verified": true,
-		"name":           subject,
-		"connection":     req.Realm,
-		"azp":            req.ClientID,
-		"auth_time":      authTime.Unix(),
-	}, stored), subject)
-	id, err := h.Keys.Mint(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  subject,
-		Audience: []string{req.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, Stored: stored != nil, AuthTime: authTime, Gen: gen}, idExtra)
 	if h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -449,13 +443,18 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 	}) {
 		return
 	}
+	authTime := h.Keys.Cfg().Now()
+	idExtra := maps.Clone(profile)
+	idExtra["azp"] = req.ClientID
+	idExtra["auth_time"] = authTime.Unix()
+	idExtra["connection"] = req.Realm
 	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
 		Audience: []string{aud},
 		Scope:    req.Scope,
 		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra: h.augmentExtra(map[string]any{
+		Extra: h.augmentExtraFor("", claimUser(subject, idExtra), map[string]any{
 			"gty":        "passwordless",
 			"azp":        req.ClientID,
 			"connection": req.Realm,
@@ -465,23 +464,11 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	authTime := h.Keys.Cfg().Now()
-	idExtra := maps.Clone(profile)
-	idExtra["azp"] = req.ClientID
-	idExtra["auth_time"] = authTime.Unix()
-	idExtra["connection"] = req.Realm
-	id, err := h.Keys.Mint(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  subject,
-		Audience: []string{req.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, gen, idExtra)
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Realm: req.Realm, AuthTime: authTime, Gen: gen}, idExtra)
 	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -700,18 +687,6 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 	}) {
 		return
 	}
-	access, err := h.mintAccess(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  subject,
-		Audience: []string{aud},
-		Scope:    req.Scope,
-		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtraFor(storedID(stored), map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
-	}, req.ClientID, gen)
-	if err != nil {
-		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
 	authTime := h.Keys.Cfg().Now()
 	idExtra := fillProfile(withStoredProfile(map[string]any{
 		"email":          subject,
@@ -720,18 +695,23 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		"azp":            req.ClientID,
 		"auth_time":      authTime.Unix(),
 	}, stored), subject)
-	id, err := h.Keys.Mint(jwks.MintOpts{
+	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
-		Audience: []string{req.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+		Audience: []string{aud},
+		Scope:    req.Scope,
+		TTL:      h.Keys.Cfg().AccessTokenTTL,
+		Extra:    h.augmentExtraFor(storedID(stored), claimUser(subject, idExtra), map[string]any{"gty": "password", "azp": req.ClientID}, aud, req.Params),
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	if err != nil {
+		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
+		return
+	}
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Stored: stored != nil, AuthTime: authTime, Gen: gen}, idExtra)
 	if h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
@@ -845,20 +825,6 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		clientID = grant.ClientID
 	}
 	org := organization{ID: grant.OrgID, Name: grant.OrgName}
-	accessBase := map[string]any{"gty": "refresh-token", "azp": clientID}
-	org.addClaims(accessBase)
-	access, err := h.mintAccess(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  grant.Subject,
-		Audience: []string{aud},
-		Scope:    scope,
-		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtraFor(storedUser, accessBase, aud, req.Params),
-	}, clientID, grant.Gen)
-	if err != nil {
-		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
 	idExtra := maps.Clone(grant.Profile)
 	if idExtra == nil {
 		idExtra = deriveProfile(grant.Subject)
@@ -869,18 +835,25 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	if grant.Realm != "" {
 		idExtra["connection"] = grant.Realm
 	}
-	id, err := h.Keys.Mint(jwks.MintOpts{
+	accessBase := map[string]any{"gty": "refresh-token", "azp": clientID}
+	org.addClaims(accessBase)
+	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  grant.Subject,
-		Audience: []string{clientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+		Audience: []string{aud},
+		Scope:    scope,
+		TTL:      h.Keys.Cfg().AccessTokenTTL,
+		Extra:    h.augmentExtraFor(storedUser, claimUser(grant.Subject, idExtra), accessBase, aud, req.Params),
+	}, clientID, grant.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(grant.Subject, grant.Gen, idExtra)
+	id, err := h.mintID(r, grant.Subject, clientID, grant.Gen, idExtra)
+	if err != nil {
+		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
+		return
+	}
 	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
 	rt := issue(grant, idExtra)
 	h.writeTokens(w, r, grant.Subject, grant.Gen, errUnknownRefreshToken, tokenResponse{
@@ -1041,18 +1014,6 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 	}
 	t.Org.addClaims(accessBase)
 	stored := h.storedBySubject(t.Subject, t.Stored)
-	access, err := h.mintAccess(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  t.Subject,
-		Audience: []string{t.Audience},
-		Scope:    t.Scope,
-		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtraFor(storedID(stored), accessBase, t.Audience, req.Params),
-	}, req.ClientID, t.Gen)
-	if err != nil {
-		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
 	idExtra := loginProfile(t.Subject, t.Email, stored)
 	idExtra["azp"] = req.ClientID
 	t.Org.addClaims(idExtra)
@@ -1063,18 +1024,23 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 	if t.MFA {
 		addMFAClaims(idExtra)
 	}
-	id, err := h.Keys.Mint(jwks.MintOpts{
+	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  t.Subject,
-		Audience: []string{req.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+		Audience: []string{t.Audience},
+		Scope:    t.Scope,
+		TTL:      h.Keys.Cfg().AccessTokenTTL,
+		Extra:    h.augmentExtraFor(storedID(stored), claimUser(t.Subject, idExtra), accessBase, t.Audience, req.Params),
+	}, req.ClientID, t.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(t.Subject, t.Gen, idExtra)
+	id, err := h.mintID(r, t.Subject, req.ClientID, t.Gen, idExtra)
+	if err != nil {
+		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
+		return
+	}
 	rt := h.offlineRefreshToken(session.Grant{Subject: t.Subject, ClientID: req.ClientID, Audience: t.Audience, Scope: t.Scope, OrgID: t.Org.ID, OrgName: t.Org.Name, Stored: t.Stored, AuthTime: t.AuthTime, Gen: t.Gen}, idExtra)
 	h.writeTokens(w, r, t.Subject, t.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,

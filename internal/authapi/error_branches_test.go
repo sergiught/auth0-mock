@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sergiught/auth0-mock/internal/claims"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 )
 
@@ -249,7 +250,7 @@ func TestSignupStored_PassesThroughProfileFields(t *testing.T) {
 }
 
 func TestAugmentExtraFor_NilExtra(t *testing.T) {
-	got := (&TokenHandler{}).augmentExtraFor("", nil, "https://api", nil)
+	got := (&TokenHandler{}).augmentExtraFor("", claims.User{}, nil, "https://api", nil)
 	assert.NotNil(t, got)
 	assert.Empty(t, got)
 }

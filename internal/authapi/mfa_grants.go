@@ -191,18 +191,6 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 	if ctx.Realm != "" {
 		extra["connection"] = ctx.Realm
 	}
-	access, err := h.mintAccess(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  ctx.Subject,
-		Audience: []string{ctx.Audience},
-		Scope:    ctx.Scope,
-		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtraFor(storedID(h.storedBySubject(ctx.Subject, ctx.Stored)), extra, ctx.Audience, params),
-	}, ctx.ClientID, ctx.Gen)
-	if err != nil {
-		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
 	authTime := h.Keys.Cfg().Now()
 	var idExtra map[string]any
 	if ctx.Profile != nil {
@@ -222,18 +210,23 @@ func (h *TokenHandler) mintFromMFA(w http.ResponseWriter, r *http.Request, ctx m
 		idExtra["connection"] = ctx.Realm
 	}
 	org.addClaims(idExtra)
-	id, err := h.Keys.Mint(jwks.MintOpts{
+	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  ctx.Subject,
-		Audience: []string{ctx.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+		Audience: []string{ctx.Audience},
+		Scope:    ctx.Scope,
+		TTL:      h.Keys.Cfg().AccessTokenTTL,
+		Extra:    h.augmentExtraFor(storedID(h.storedBySubject(ctx.Subject, ctx.Stored)), claimUser(ctx.Subject, idExtra), extra, ctx.Audience, params),
+	}, ctx.ClientID, ctx.Gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(ctx.Subject, ctx.Gen, idExtra)
+	id, err := h.mintID(r, ctx.Subject, ctx.ClientID, ctx.Gen, idExtra)
+	if err != nil {
+		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
+		return
+	}
 	rt := h.offlineRefreshToken(session.Grant{Subject: ctx.Subject, ClientID: ctx.ClientID, Audience: ctx.Audience, Scope: ctx.Scope, Realm: ctx.Realm, Stored: ctx.Stored, OrgID: ctx.OrgID, OrgName: ctx.OrgName, AuthTime: authTime, Gen: ctx.Gen}, idExtra)
 	if h.writeTokens(w, r, ctx.Subject, ctx.Gen, errWrongCredentials, tokenResponse{
 		AccessToken:  access,
