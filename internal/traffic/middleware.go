@@ -137,7 +137,12 @@ func (rec *recorder) WriteHeader(status int) {
 }
 
 func (rec *recorder) Write(b []byte) (int, error) {
-	rec.start(http.StatusOK)
+	// The wrapped writer gets the status now, even when b is held, so that later
+	// status and header changes are ignored as they would be without holding.
+	// Net/http sends nothing yet.
+	if rec.status == 0 {
+		rec.WriteHeader(http.StatusOK)
+	}
 
 	if rec.streaming || !bodyAllowed(rec.status) {
 		return rec.ResponseWriter.Write(b)
@@ -184,7 +189,7 @@ func (rec *recorder) send() error {
 
 // bodyAllowed reports whether net/http takes a body with this status.
 func bodyAllowed(status int) bool {
-	return status >= http.StatusOK && status != http.StatusNoContent && status != http.StatusNotModified
+	return status != http.StatusNoContent && status != http.StatusNotModified
 }
 
 // Flush sends the held bytes and forwards to the wrapped writer, so streaming

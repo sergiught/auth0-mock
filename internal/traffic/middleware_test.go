@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/matches"
+	"github.com/sergiught/auth0-mock/internal/middleware"
 	"github.com/sergiught/auth0-mock/internal/traffic"
 )
 
@@ -734,4 +736,61 @@ func TestMiddleware_BodylessStatusRefusesBytes(t *testing.T) {
 	es := l.List(traffic.Filter{}, 0, 0)
 	require.Len(t, es, 1)
 	assert.Empty(t, es[0].ResponseBody)
+}
+
+// Held bytes must not leave the status and the headers open to later changes:
+// the client gets what the entry says.
+func TestMiddleware_StatusAndHeadersAreFinalAtTheFirstWrite(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"status after a write": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "a")
+			w.WriteHeader(http.StatusInternalServerError)
+		},
+		"header after a write": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "a")
+			w.Header().Set("X-Late", "1")
+		},
+		"panic after a partial write": middleware.Recovery(zerolog.Nop())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "a")
+			panic("boom")
+		})).ServeHTTP,
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := traffic.New(10)
+			srv := httptest.NewServer(l.Middleware(false)(h))
+			defer srv.Close()
+
+			resp, err := http.Get(srv.URL + "/x")
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			es := l.List(traffic.Filter{}, 0, 0)
+			require.Len(t, es, 1)
+			assert.Equal(t, http.StatusOK, es[0].Status)
+			assert.Equal(t, es[0].Status, resp.StatusCode)
+			assert.Empty(t, es[0].ResponseHeaders.Get("X-Late"))
+			assert.Empty(t, resp.Header.Get("X-Late"))
+		})
+	}
+}
+
+func TestMiddleware_RecordsTheBodyAfterAnInformationalStatus(t *testing.T) {
+	l := traffic.New(10)
+	srv := httptest.NewServer(l.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusEarlyHints)
+		_, _ = io.WriteString(w, "a")
+	})))
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/x")
+	require.NoError(t, err)
+	got, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, "a", string(got))
+
+	srv.Close()
+	es := l.List(traffic.Filter{}, 0, 0)
+	require.Len(t, es, 1)
+	assert.JSONEq(t, `"a"`, string(es[0].ResponseBody))
 }
