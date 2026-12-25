@@ -268,3 +268,53 @@ Feature: Strict /oauth/token mode
       refresh_token={{rt1}}
       """
     Then I receive a 200 response
+
+  Scenario: Strict mode leaves the email out without the email scope
+    Given the mock is running with TOKEN_ENDPOINT_STRICT
+    When I send "GET /authorize?client_id=demo&redirect_uri=https://app/cb&response_type=code&scope=openid&login_hint=alice@example.com" without a bearer
+    And I exchange the code without a verifier
+    Then I receive a 200 response
+    And the id_token claim "sub" equals "alice@example.com"
+    And the id_token claim "email" equals ""
+    And I save the access_token as my bearer
+    And I send "GET /userinfo" with a valid bearer
+    And I receive a 200 response
+    And the response JSON path "sub" equals "alice@example.com"
+    And the response JSON path "email" does not exist
+
+  Scenario: Strict mode gives the email with the email scope
+    Given the mock is running with TOKEN_ENDPOINT_STRICT
+    When I send "GET /authorize?client_id=demo&redirect_uri=https://app/cb&response_type=code&scope=openid%20email&login_hint=alice@example.com" without a bearer
+    And I exchange the code without a verifier
+    Then I receive a 200 response
+    And the id_token claim "email" equals "alice@example.com"
+    And I save the access_token as my bearer
+    And I send "GET /userinfo" with a valid bearer
+    And I receive a 200 response
+    And the response JSON path "email" equals "alice@example.com"
+
+  Scenario: Strict mode gives no ID token without openid
+    Given the mock is running with TOKEN_ENDPOINT_STRICT
+    When I send "GET /authorize?client_id=demo&redirect_uri=https://app/cb&response_type=code&scope=email&login_hint=alice@example.com" without a bearer
+    And I exchange the code without a verifier
+    Then I receive a 200 response
+    And the response JSON path "id_token" does not exist
+    And I save the access_token as my bearer
+    And I send "GET /userinfo" with a valid bearer
+    And I receive a 200 response
+    And the response JSON path "sub" does not exist
+    And the response JSON path "email" does not exist
+
+  Scenario: Strict mode widens a password login that asks only for openid
+    Given the mock is running with TOKEN_ENDPOINT_STRICT
+    When I post to "/oauth/token" with form body:
+      """
+      grant_type=password
+      client_id=demo
+      username=alice@example.com
+      password=ignored
+      scope=openid
+      """
+    Then I receive a 200 response
+    And the response JSON path "scope" equals "openid profile email address phone"
+    And the id_token claim "email" equals "alice@example.com"

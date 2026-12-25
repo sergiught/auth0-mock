@@ -85,7 +85,7 @@ func TestDiscovery_GrantTypesAreServed(t *testing.T) {
 func TestDiscoveryAuto(t *testing.T) {
 	req := httptest.NewRequest("GET", "http://LocalHost:32768/.well-known/openid-configuration", nil)
 	w := httptest.NewRecorder()
-	NewDiscoveryHandler("auto").ServeHTTP(w, req)
+	NewDiscoveryHandler("auto", false).ServeHTTP(w, req)
 	require.Equal(t, 200, w.Code)
 	var doc map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
@@ -96,7 +96,7 @@ func TestDiscoveryAuto(t *testing.T) {
 func TestDiscoveryAutoTLS(t *testing.T) {
 	req := httptest.NewRequest("GET", "https://LocalHost:32768/.well-known/openid-configuration", nil)
 	w := httptest.NewRecorder()
-	NewDiscoveryHandler("auto").ServeHTTP(w, req)
+	NewDiscoveryHandler("auto", false).ServeHTTP(w, req)
 	var doc map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
 	assert.Equal(t, "https://localhost:32768/", doc["issuer"])
@@ -104,7 +104,7 @@ func TestDiscoveryAutoTLS(t *testing.T) {
 }
 
 func TestDiscovery_PrefixedIssuer(t *testing.T) {
-	h := NewDiscoveryHandler("https://mock/")
+	h := NewDiscoveryHandler("https://mock/", false)
 
 	req := httptest.NewRequest("GET", "/.well-known/openid-configuration", nil)
 	req = req.WithContext(jwks.WithIssuerPath(req.Context(), "ns/abc/"))
@@ -117,5 +117,5 @@ func TestDiscovery_PrefixedIssuer(t *testing.T) {
 
 	w2 := httptest.NewRecorder()
 	h.ServeHTTP(w2, httptest.NewRequest("GET", "/.well-known/openid-configuration", nil))
-	assert.Equal(t, discoveryDoc("https://mock/"), w2.Body.Bytes())
+	assert.Equal(t, discoveryDoc("https://mock/", false), w2.Body.Bytes())
 }

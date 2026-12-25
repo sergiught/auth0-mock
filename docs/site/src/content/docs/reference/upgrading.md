@@ -9,6 +9,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 ## From release 0.237.0
 
+### Strict mode follows the scopes
+
+- **Who:** you run with `TOKEN_ENDPOINT_STRICT=true`, and the scope your app asks for lacks at least one of `openid`, `profile` and `email`, or lacks `phone` in an SMS login. An example is `openid offline_access`. This also applies if you replace the `scope` claim of the access token with a claim you set, or if your app sends `scope` or `audience` with a refresh.
+- **What you see:** the ID token and `/userinfo` do not have the name, the email or the phone number whose scope is missing. Without `openid` there is no `id_token`, and `/userinfo` answers `{}`, also for a `client_credentials` token. Before, the scope made no difference. A password login with no scope, or with only `openid`, still gets everything, and its `scope` now lists every standard scope. A refresh can no longer add a scope the login did not get, API scopes included. A refresh for another `audience` can still ask for API scopes, but no longer gets the login's when it asks for none. Its `scope` and `audience` count for that refresh only: the next one without them gets the login's again. Before, it kept the last ones used.
+- **What to do:** ask for `openid profile email`, as the Auth0 SDKs do by default, and add `phone` if you need the phone number. A `scope` claim you set needs them too, as one string. Ask for every API scope of the login's `audience` at login. Send `scope` and `audience` with every refresh that needs another `audience`. See [Scopes in strict mode](/auth0-mock/guides/other-grants/#scopes-in-strict-mode). ([#220](https://github.com/sergiught/auth0-mock/pull/220))
+
 ### Text after the JSON in the other admin calls is rejected
 
 - **Who:** you set claims, claim mappings, permissions, MFA or the clock through `/admin0`, and the body does not end where its JSON ends. An example is a misplaced brace, as in `{"plan": "pro"}, "role": "admin"}`. Or you send `PUT /admin0/mfa-required` with a field other than `required`.

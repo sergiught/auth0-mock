@@ -82,8 +82,8 @@ type Deps struct {
 	BearerRequireAudience string
 	// TokenEndpointStrict turns on Auth0-like authorization-code checks at
 	// /oauth/token, drops refresh_token without offline_access, rotates
-	// refresh tokens and makes /oauth/revoke end the chain. Opt-in; see
-	// config.Config.TokenEndpointStrict.
+	// refresh tokens and makes /oauth/revoke end the chain. The ID token and
+	// /userinfo follow the scope. Opt-in; see config.Config.TokenEndpointStrict.
 	TokenEndpointStrict bool
 
 	// LoginPage turns on /u/login, /u/signup and /u/social for logged-out

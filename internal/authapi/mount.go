@@ -52,8 +52,8 @@ type Deps struct {
 	AuthorizeErrors *authorizeerr.Store
 	// TokenEndpointStrict turns on the authorization-code checks at
 	// /oauth/token, drops refresh_token without offline_access, rotates
-	// refresh tokens and makes /oauth/revoke end the chain (see
-	// TokenHandler.Strict).
+	// refresh tokens, makes /oauth/revoke end the chain, and makes the ID token
+	// and /userinfo follow the scope (see TokenHandler.Strict).
 	TokenEndpointStrict bool
 
 	// LoginPage sends logged-out /authorize requests to /u/login, /u/signup or
@@ -154,10 +154,10 @@ func Mount(d Deps) {
 		d.Router.Method(http.MethodGet, "/activate", activate)
 		d.Router.Method(http.MethodPost, "/activate", activate)
 	}
-	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions, Claims: d.Claims, UserGeneration: d.UserGeneration}
+	userInfo := &UserInfoHandler{Keys: d.Keys, Sessions: d.Sessions, Claims: d.Claims, UserGeneration: d.UserGeneration, Strict: d.TokenEndpointStrict}
 	d.Router.Method(http.MethodGet, "/userinfo", userInfo)
 	d.Router.Method(http.MethodPost, "/userinfo", userInfo)
-	d.Router.Method(http.MethodGet, "/.well-known/openid-configuration", NewDiscoveryHandler(d.Issuer))
+	d.Router.Method(http.MethodGet, "/.well-known/openid-configuration", NewDiscoveryHandler(d.Issuer, d.TokenEndpointStrict))
 	d.Router.Method(http.MethodGet, "/v2/logout", &LogoutHandler{AllowedReturnURLs: d.LogoutAllowedURLs, Sessions: d.Sessions})
 	oidcLogout := &OIDCLogoutHandler{Keys: d.Keys, AllowedReturnURLs: d.LogoutAllowedURLs, Sessions: d.Sessions}
 	d.Router.Method(http.MethodGet, "/oidc/logout", oidcLogout)

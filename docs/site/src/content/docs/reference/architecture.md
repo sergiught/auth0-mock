@@ -208,7 +208,7 @@ func (h *TokenHandler) augmentExtraFor(userID string, user claims.User, extra ma
 
 ### ID token
 
-`TokenHandler.mintID` builds the ID token. It starts from the mock's own claims, then `claims.Store.MergeIDToken` adds the claims of every ID token (`PUT /admin0/claims/id-token`) and then the user's `id_token` claims; the last write wins. These change the token only: the profile remembered for `/userinfo` keeps the mock's own values. `/userinfo` adds the same claims when it answers, except those about the token itself (`tokenFields`), and adds none for a `client_credentials` token.
+`TokenHandler.mintID` builds the ID token. It starts from the mock's own claims. In strict mode it returns no token without `openid`, and drops the profile claims whose scope is missing (`scopes.go`). Then `claims.Store.MergeIDToken` adds the claims of every ID token (`PUT /admin0/claims/id-token`) and then the user's `id_token` claims; the last write wins. These change the token only: the profile remembered for `/userinfo` keeps the mock's own values. `/userinfo` adds the same claims when it answers, except those about the token itself (`tokenFields`), and adds none for a `client_credentials` token.
 
 ## MFA challenge dance
 

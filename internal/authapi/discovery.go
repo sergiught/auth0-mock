@@ -20,19 +20,25 @@ type DiscoveryHandler struct {
 	issuer string
 	doc    []byte // Nil in auto mode.
 	auto   bool
+	strict bool
 }
 
-// NewDiscoveryHandler builds the OIDC discovery document for issuer once.
-func NewDiscoveryHandler(issuer string) *DiscoveryHandler {
+// NewDiscoveryHandler builds the OIDC discovery document for issuer once. In
+// strict mode it also lists the phone scope, which the phone claims then need.
+func NewDiscoveryHandler(issuer string, strict bool) *DiscoveryHandler {
 	if issuer == jwks.AutoIssuer {
-		return &DiscoveryHandler{issuer: issuer, auto: true}
+		return &DiscoveryHandler{issuer: issuer, auto: true, strict: strict}
 	}
-	return &DiscoveryHandler{issuer: issuer, doc: discoveryDoc(issuer)}
+	return &DiscoveryHandler{issuer: issuer, doc: discoveryDoc(issuer, strict), strict: strict}
 }
 
 // discoveryDoc marshals the discovery document for issuer.
-func discoveryDoc(issuer string) []byte {
+func discoveryDoc(issuer string, strict bool) []byte {
 	base := strings.TrimSuffix(issuer, "/")
+	scopes := []string{"openid", "profile", "email", "offline_access"}
+	if strict {
+		scopes = append(scopes, "phone")
+	}
 	doc := map[string]any{
 		"issuer":                                issuer,
 		"authorization_endpoint":                base + "/authorize",
@@ -46,7 +52,7 @@ func discoveryDoc(issuer string) []byte {
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 		"token_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
-		"scopes_supported":                      []string{"openid", "profile", "email", "offline_access"},
+		"scopes_supported":                      scopes,
 		"grant_types_supported": []string{
 			"client_credentials", "authorization_code", "refresh_token", "password", "implicit",
 			"http://auth0.com/oauth/grant-type/password-realm",
@@ -74,7 +80,7 @@ func discoveryDoc(issuer string) []byte {
 func (h *DiscoveryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	doc := h.doc
 	if resolved := jwks.ResolveIssuer(h.issuer, r); h.auto || resolved != h.issuer {
-		doc = discoveryDoc(resolved)
+		doc = discoveryDoc(resolved, h.strict)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(doc)

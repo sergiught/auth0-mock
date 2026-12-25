@@ -75,8 +75,10 @@ type TokenHandler struct {
 	// client_id differ from the /authorize request. It also omits
 	// refresh_token when the scope lacks offline_access, rotates refresh
 	// tokens on every use, and fails a reused, revoked or unknown refresh
-	// token, or a different client_id, with 403 invalid_grant. Needs PKCE to
-	// be set.
+	// token, or a different client_id, with 403 invalid_grant. The ID token's
+	// claims follow the scope, a password login with only openid or no scope is
+	// widened, and a refresh does not change the stored scope. Needs PKCE to be
+	// set.
 	Strict bool
 }
 
@@ -363,6 +365,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	gen := h.loginGen(subject, stored)
+	req.Scope = h.passwordScope(req.Scope)
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Realm: req.Realm, Login: req.Username, Logins: storedLogins(stored), Stored: stored != nil, Gen: gen,
 	}) {
@@ -394,7 +397,7 @@ func (h *TokenHandler) respondPasswordRealm(w http.ResponseWriter, r *http.Reque
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, req.Scope, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -464,7 +467,7 @@ func (h *TokenHandler) respondPasswordless(w http.ResponseWriter, r *http.Reques
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, req.Scope, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -682,6 +685,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	gen := h.loginGen(subject, stored)
+	req.Scope = h.passwordScope(req.Scope)
 	if h.requireMFA(w, r, mfa.Context{
 		ClientID: req.ClientID, Audience: aud, Scope: req.Scope, Subject: subject, Login: req.Username, Logins: storedLogins(stored), Stored: stored != nil, Gen: gen,
 	}) {
@@ -707,7 +711,7 @@ func (h *TokenHandler) respondPassword(w http.ResponseWriter, r *http.Request, r
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, req.Scope, gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
@@ -816,10 +820,7 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 	} else if grant.Audience != "" {
 		aud = grant.Audience
 	}
-	scope := req.Scope
-	if scope == "" {
-		scope = grant.Scope
-	}
+	scope := h.refreshScope(req.Scope, grant.Scope, aud == grant.Audience)
 	clientID := req.ClientID
 	if clientID == "" {
 		clientID = grant.ClientID
@@ -849,12 +850,17 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, grant.Subject, clientID, grant.Gen, idExtra)
+	id, err := h.mintID(r, grant.Subject, clientID, scope, grant.Gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	grant.Audience, grant.Scope, grant.ClientID = aud, scope, clientID
+	grant.ClientID = clientID
+	// Strict mode keeps the login's audience and scope, so the values of one
+	// refresh do not last (RFC 6749 section 6).
+	if !h.Strict {
+		grant.Audience, grant.Scope = aud, scope
+	}
 	rt := issue(grant, idExtra)
 	h.writeTokens(w, r, grant.Subject, grant.Gen, errUnknownRefreshToken, tokenResponse{
 		AccessToken:  access,
@@ -1036,7 +1042,7 @@ func (h *TokenHandler) issueLoginTokens(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	id, err := h.mintID(r, t.Subject, req.ClientID, t.Gen, idExtra)
+	id, err := h.mintID(r, t.Subject, req.ClientID, t.Scope, t.Gen, idExtra)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return

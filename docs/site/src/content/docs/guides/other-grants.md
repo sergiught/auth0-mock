@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-This guide covers the grants that are not a browser login: device login, token exchange, the password-realm grant, and strict checks on codes and refresh tokens. The browser flows are in [Login flows](/auth0-mock/guides/login-flows/).
+This guide covers the grants that are not a browser login: device login, token exchange, the password-realm grant, and strict checks on codes, refresh tokens and scopes. The browser flows are in [Login flows](/auth0-mock/guides/login-flows/).
 
 ## Test a device login
 
@@ -137,7 +137,7 @@ Missing `realm` returns `400 invalid_request`.
 
 ## Test strict token handling
 
-By default the mock is lenient. It accepts any authorization code and always issues a refresh token. Set `TOKEN_ENDPOINT_STRICT=true` to make `/oauth/token` behave like Auth0.
+By default the mock is lenient. It accepts any authorization code and always issues a refresh token. Set `TOKEN_ENDPOINT_STRICT=true` to make `/oauth/token` behave like Auth0. From release 0.237.0, the ID token and `/userinfo` also [follow the scope](#scopes-in-strict-mode).
 
 In strict mode:
 
@@ -178,3 +178,42 @@ A client mismatch returns `403` with this description:
 With `MGMT_STORE=true`, when the token belongs to a [stored client](/auth0-mock/guides/stored-data/#clients), the request must also carry that client's secret. Without it the request gets `401` `access_denied` `Unauthorized` before the mismatch check, and the token stays usable.
 
 With strict mode off, `/oauth/revoke` does nothing and any refresh token is accepted.
+
+### Scopes in strict mode
+
+From release 0.237.0. In strict mode, the scope of a login decides what you get in the ID token and from `/userinfo`:
+
+| Scope | What you get |
+|---|---|
+| `openid` | An ID token. Without it the token response has no `id_token`, and `/userinfo` answers `200` with `{}` |
+| `email` | `email`, `email_verified` |
+| `profile` | `name`, `nickname`, `picture`, `updated_at` |
+| `phone` | `phone_number`, `phone_number_verified` |
+
+In strict mode, `scopes_supported` in `/.well-known/openid-configuration` lists `phone` too.
+
+A password login (`password` or `password-realm`) that asks for exactly `openid`, or for no scope, gets every standard scope, as at Auth0. Its scope becomes `openid profile email address phone`, in the response and in the access token. With any other scope, such as `openid offline_access`, the table applies.
+
+The scope does not filter [claims that you set](/auth0-mock/guides/tokens-and-claims/). Those from `/admin0/claims` still go into the access token, those from `/admin0/claims/id-token` into the ID token, and one user's claims into the token you set them for. Without `openid` there is no ID token, and `/userinfo` leaves them all out. If you replace the `scope` claim of a JWT access token with a claim you set, `/userinfo` follows your value, so make it one string that includes `openid`. Claims that belong to no scope, such as `sub`, `azp`, `auth_time`, `nonce` and `org_id`, do not change.
+
+Three more cases:
+
+- `/authorize` with a `response_type` that names `id_token` returns an ID token even without `openid`. The table still decides its profile claims.
+- A refresh with a smaller `scope` gives an ID token for that scope. The refresh token keeps the login's `audience` and scope, so a later refresh without them gets the login's again. A refresh cannot add a scope the login did not get: the extra scope is left out, without an error.
+- A refresh for another `audience` gets the API scopes it asks for, and none of the login's API scopes. In Auth0 they come from the app's refresh token policies, which the mock does not read.
+
+For example, this code login asks for `openid email`, so `/userinfo` has the email and no name:
+
+```bash
+CODE=$(curl -s -o /dev/null -w '%{redirect_url}' 'http://localhost:8080/authorize?client_id=my-app&redirect_uri=https://app/cb&response_type=code&scope=openid+email&login_hint=jane@example.com' \
+  | sed 's/.*code=\([^&]*\).*/\1/')
+
+TOKEN=$(curl -s -X POST http://localhost:8080/oauth/token \
+  -d grant_type=authorization_code -d client_id=my-app -d code="$CODE" -d redirect_uri=https://app/cb \
+  | jq -r .access_token)
+
+curl -s http://localhost:8080/userinfo -H "Authorization: Bearer $TOKEN" | jq -c .
+# {"azp":"my-app","email":"jane@example.com","email_verified":true,"gty":"authorization-code","sub":"jane@example.com"}
+```
+
+To get the name too, ask for `openid profile email`.
