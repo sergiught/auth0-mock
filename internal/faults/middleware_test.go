@@ -333,6 +333,27 @@ func TestMiddlewareRedacts(t *testing.T) {
 	}
 }
 
+// Only Management API bodies are redacted: a token form must stay readable in
+// the DEBUG dump.
+func TestMiddlewareFlagsOnlyManagementCallsForRedaction(t *testing.T) {
+	for path, want := range map[string]bool{"/api/v2/users": true, "/oauth/token": false} {
+		t.Run(path, func(t *testing.T) {
+			s := NewStore()
+			s.Add(Rule{Path: path, Status: 500})
+			r := chi.NewRouter()
+			r.Use(Middleware(s, r, true))
+			testRoutes(r, ok)
+
+			ctx, redacted := journal.TrackStored(t.Context())
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, path, nil))
+
+			require.Equal(t, 500, rec.Code)
+			assert.Equal(t, want, redacted())
+		})
+	}
+}
+
 func TestMiddlewareMarksNothingForADelayAlone(t *testing.T) {
 	s := NewStore()
 	s.Add(Rule{Path: "/api/v2/users", Delay: "1ms"})

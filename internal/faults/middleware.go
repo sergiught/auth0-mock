@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,8 +16,8 @@ import (
 	"github.com/sergiught/auth0-mock/internal/journal"
 )
 
-// Middleware applies the newest matching rule. With redact set, a call a rule
-// answers is flagged for redaction, as the stored Management API does for its
+// Middleware applies the newest matching rule. With redact set, an /api/v2/
+// call a rule answers is flagged for redaction, as the stored Management API does for its
 // own calls.
 func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -41,7 +42,7 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 			}
 
 			claim := func() {
-				if redact {
+				if redact && strings.HasPrefix(r.URL.Path, "/api/v2/") {
 					journal.MarkRedact(r.Context())
 				}
 				journal.MarkFault(r.Context(), pattern())
