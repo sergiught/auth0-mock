@@ -19,15 +19,23 @@ type jwks struct {
 	Keys []jwk `json:"keys"`
 }
 
-// JWKSJSON returns the JWKS document for /.well-known/jwks.json. The document
-// is built once at KeySet construction (the signing key never rotates), so this
-// is a constant-time accessor — callers must treat the result as read-only.
-func (k *KeySet) JWKSJSON() []byte { return k.jwksJSON }
+// JWKSJSON returns the JWKS document for /.well-known/jwks.json. A document is
+// never changed after it is built (a rotation builds a new one), so callers must
+// treat the result as read-only.
+func (k *KeySet) JWKSJSON() []byte { return k.current().jwksJSON }
 
-// buildJWKSJSON marshals the JWKS document for the active public key. Called
-// once from NewKeySet; the result is cached on the KeySet.
-func (k *KeySet) buildJWKSJSON() []byte {
-	pub := k.PublicKey()
+// buildJWKSJSON marshals the JWKS document for keys, in their order.
+func buildJWKSJSON(keys []signingKey) []byte {
+	doc := jwks{Keys: make([]jwk, 0, len(keys))}
+	for _, key := range keys {
+		doc.Keys = append(doc.Keys, publicJWK(key))
+	}
+	out, _ := json.Marshal(doc)
+	return out
+}
+
+func publicJWK(key signingKey) jwk {
+	pub := &key.priv.PublicKey
 	// RSA public exponents are tiny positive ints (typically 65537) — Go's
 	// crypto/rsa generates only odd primes with E in {3, 17, 65537}, so the
 	// int → uint32 conversion is always safe; the explicit clamp is
@@ -42,14 +50,12 @@ func (k *KeySet) buildJWKSJSON() []byte {
 	for len(eBytes) > 1 && eBytes[0] == 0 {
 		eBytes = eBytes[1:]
 	}
-	doc := jwks{Keys: []jwk{{
+	return jwk{
 		Kty: "RSA",
 		Use: "sig",
 		Alg: "RS256",
-		Kid: k.keyID,
+		Kid: key.id,
 		N:   base64.RawURLEncoding.EncodeToString(pub.N.Bytes()),
 		E:   base64.RawURLEncoding.EncodeToString(eBytes),
-	}}}
-	out, _ := json.Marshal(doc)
-	return out
+	}
 }
