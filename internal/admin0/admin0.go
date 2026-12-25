@@ -130,6 +130,14 @@ func Mount(r chi.Router, d Deps) {
 	r.Method(http.MethodPut, "/admin0/claims/mappings", &PutClaimMappingsHandler{Store: d.ClaimMappings})
 	r.Method(http.MethodDelete, "/admin0/claims/mappings", &DeleteClaimMappingsHandler{Store: d.ClaimMappings})
 
+	r.Method(http.MethodGet, "/admin0/claims/id-token", &GetIDTokenClaimsHandler{Store: d.Claims})
+	r.Method(http.MethodPut, "/admin0/claims/id-token", &PutIDTokenClaimsHandler{Store: d.Claims})
+	r.Method(http.MethodDelete, "/admin0/claims/id-token", &DeleteIDTokenClaimsHandler{Store: d.Claims})
+	r.Method(http.MethodGet, "/admin0/claims/users", &ListClaimsUsersHandler{Store: d.Claims})
+	r.Method(http.MethodGet, "/admin0/claims/users/{user}", &GetClaimsUserHandler{Store: d.Claims})
+	r.Method(http.MethodPut, "/admin0/claims/users/{user}", &PutClaimsUserHandler{Store: d.Claims})
+	r.Method(http.MethodDelete, "/admin0/claims/users/{user}", &DeleteClaimsUserHandler{Store: d.Claims})
+
 	r.Method(http.MethodPost, "/admin0/authorize-errors", &PostAuthorizeErrorHandler{Store: d.AuthorizeErrors})
 	r.Method(http.MethodGet, "/admin0/authorize-errors", &ListAuthorizeErrorsHandler{Store: d.AuthorizeErrors})
 	r.Method(http.MethodDelete, "/admin0/authorize-errors", &DeleteAuthorizeErrorsHandler{Store: d.AuthorizeErrors})
@@ -177,7 +185,7 @@ func Mount(r chi.Router, d Deps) {
 }
 
 // ResetHandler wipes every store admin0 governs: registered matches, custom
-// claims, claim mappings, remembered user sessions, authorize error rules,
+// claims (of access tokens, ID tokens and single users), claim mappings, remembered user sessions, authorize error rules,
 // failure rules, per-audience permissions, and the MFA flag; it also restores
 // the clock to real mode, goes back to the boot signing key and resets the SSE
 // events hub (drains subscribers, clears the replay buffer, zeroes counters).
@@ -223,7 +231,7 @@ func wipe(ctx context.Context, d Deps) {
 		d.Matches.ResetAll()
 	}
 	if d.Claims != nil {
-		d.Claims.Clear()
+		d.Claims.Reset()
 	}
 	if d.ClaimMappings != nil {
 		d.ClaimMappings.Clear()

@@ -31,7 +31,7 @@ func TestStore_MergeInto_Overwrites(t *testing.T) {
 	s.Set(map[string]any{"role": "admin", "gty": "override"})
 
 	dst := map[string]any{"gty": "client-credentials", "azp": "abc"}
-	s.MergeInto(dst)
+	s.MergeAccessToken(dst, User{})
 
 	assert.Equal(t, "admin", dst["role"])
 	assert.Equal(t, "override", dst["gty"], "store claims overwrite existing keys")

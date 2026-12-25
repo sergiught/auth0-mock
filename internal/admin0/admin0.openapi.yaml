@@ -9,8 +9,26 @@ tags:
       routes are global and ignore the namespace header and prefix.
   - name: Claims
     description: |
-      Global custom-claim overlay. Claims set here are merged into every access
-      token the mock mints (ID tokens never carry them), so tests can assert on claims without a real rule/action.
+      Custom claims the mock puts in the tokens it mints, so tests can assert
+      on claims without a real rule or action.
+
+      Claims at `/admin0/claims` go in every access token. Claims at
+      `/admin0/claims/id-token` go in every ID token. Claims at
+      `/admin0/claims/users/{user}` go in one user's tokens, and win over
+      both.
+
+      `{user}` is the user ID (`sub`), or the `email` or `phone_number` the
+      mock gives that user. `sub` is compared exactly and tried first. Then
+      the email and the phone number are tried, ignoring case and surrounding
+      space.
+
+      A claim you set replaces the mock's own claim of the same name, also
+      `nonce` or `aud`. `/userinfo` returns the ID token claims too, except
+      the fields about the token itself, such as `iss`, `sub`, `aud`, `exp`
+      and `nonce`.
+
+      `POST /admin0/reset` clears all of them. The ID token and user claims
+      are available from release 0.237.0.
   - name: Claim Mappings
     description: |
       Request-parameter → claim-name projection. When a mapping is registered,
@@ -507,9 +525,93 @@ paths:
         "204": { description: Claims updated. }
     delete:
       tags: [Claims]
-      summary: Clear the global custom claim overlay (leaves /admin0/claims/mappings untouched).
+      summary: Clear the global custom claim overlay (leaves the other claims endpoints untouched).
       responses:
         "204": { description: Claims cleared. }
+  /admin0/claims/id-token:
+    get:
+      tags: [Claims]
+      summary: Read the claims of every ID token.
+      description: From release 0.237.0.
+      responses:
+        "200":
+          description: Current claims map.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    put:
+      tags: [Claims]
+      summary: Replace the claims of every ID token.
+      description: From release 0.237.0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "204": { description: Claims updated. }
+        "400": { description: Invalid body (`invalid_body`). }
+    delete:
+      tags: [Claims]
+      summary: Clear the claims of every ID token.
+      description: From release 0.237.0.
+      responses:
+        "204": { description: Claims cleared. }
+  /admin0/claims/users:
+    get:
+      tags: [Claims]
+      summary: List every user's claims, sorted by user.
+      description: From release 0.237.0.
+      responses:
+        "200":
+          description: Users with claims.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UserClaimsEntry" }
+  /admin0/claims/users/{user}:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        description: The user ID (`sub`), email or phone number; percent-escapes are decoded.
+        schema: { type: string }
+    get:
+      tags: [Claims]
+      summary: Read one user's claims.
+      description: From release 0.237.0.
+      responses:
+        "200":
+          description: The stored claims.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserClaimsEntry" }
+        "404": { description: No claims for this user (`unknown_user`). }
+    put:
+      tags: [Claims]
+      summary: Replace one user's claims.
+      description: |
+        Unknown fields give 400 `invalid_body`. From release 0.237.0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserClaims" }
+      responses:
+        "204": { description: Claims updated. }
+        "400": { description: Invalid body (`invalid_body`). }
+    delete:
+      tags: [Claims]
+      summary: Delete one user's claims.
+      description: From release 0.237.0.
+      responses:
+        "204": { description: Claims deleted. }
+        "404": { description: No claims for this user (`unknown_user`). }
   /admin0/claims/mappings:
     get:
       tags: ["Claim Mappings"]
@@ -1058,6 +1160,32 @@ components:
         authenticators:
           type: array
           items: { $ref: "#/components/schemas/MFAAuthenticator" }
+    UserClaims:
+      type: object
+      additionalProperties: false
+      properties:
+        id_token:
+          type: object
+          additionalProperties: true
+          description: Claims for the user's ID tokens.
+        access_token:
+          type: object
+          additionalProperties: true
+          description: Claims for the user's access tokens.
+    UserClaimsEntry:
+      type: object
+      additionalProperties: false
+      required: [user]
+      properties:
+        user: { type: string }
+        id_token:
+          type: object
+          additionalProperties: true
+          description: Claims for the user's ID tokens.
+        access_token:
+          type: object
+          additionalProperties: true
+          description: Claims for the user's access tokens.
     NamespaceInfo:
       type: object
       required: [id, created_at, last_used_at]

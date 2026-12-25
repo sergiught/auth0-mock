@@ -14,6 +14,8 @@ func TestPut_TextAfterTheJSONIs400(t *testing.T) {
 	tests := []struct{ method, path, body, code string }{
 		{"PUT", "/admin0/claims", `{"a":1},"b":2}`, "invalid_body"},
 		{"PUT", "/admin0/claims/mappings", `{"a":"b"},"c":"d"}`, "invalid_body"},
+		{"PUT", "/admin0/claims/id-token", `{"a":1},"b":2}`, "invalid_body"},
+		{"PUT", "/admin0/claims/users/a", `{"id_token":{}},"access_token":{}}`, "invalid_body"},
 		{"PUT", "/admin0/permissions/api", `["a"],["b"]`, "invalid_body"},
 		{"PUT", "/admin0/mfa-required", `{"required":true}}`, "invalid_body"},
 		{"PUT", "/admin0/mfa/users/alice", `{"required":true},"authenticators":[]}`, "invalid_body"},
@@ -30,6 +32,8 @@ func TestPut_TextAfterTheJSONIs400(t *testing.T) {
 			assert.Equal(t, tt.code, gjson.Get(w.Body.String(), "errorCode").String())
 			assert.Equal(t, "decode body: unexpected data after the JSON value", gjson.Get(w.Body.String(), "message").String())
 			assert.Empty(t, d.Claims.Get())
+			assert.Empty(t, d.Claims.IDToken())
+			assert.Empty(t, d.Claims.Users())
 			assert.Empty(t, d.Permissions.All())
 			assert.False(t, d.MFA.IsRequired())
 			assert.Empty(t, d.MFA.Users())

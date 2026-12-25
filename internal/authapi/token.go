@@ -280,7 +280,7 @@ func (h *TokenHandler) augmentExtraFor(userID string, extra map[string]any, audi
 		}
 	}
 	if h.Claims != nil {
-		h.Claims.MergeInto(extra)
+		h.Claims.MergeAccessToken(extra, claims.User{})
 	}
 	if h.ClaimMappings != nil {
 		h.ClaimMappings.Project(params, extra)
