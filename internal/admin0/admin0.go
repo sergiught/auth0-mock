@@ -6,7 +6,6 @@ package admin0
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"net/http"
 	"net/url"
@@ -25,6 +24,7 @@ import (
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/mfa"
 	"github.com/sergiught/auth0-mock/internal/mgmtstore"
+	"github.com/sergiught/auth0-mock/internal/pathparam"
 	"github.com/sergiught/auth0-mock/internal/permissions"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/session"
@@ -290,7 +290,7 @@ type PutMFARequiredHandler struct {
 
 func (h *PutMFARequiredHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body mfaRequiredBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -317,7 +317,7 @@ type PutClaimsHandler struct {
 
 func (h *PutClaimsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -356,7 +356,7 @@ type PutClaimMappingsHandler struct {
 
 func (h *PutClaimMappingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r, &body); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -395,13 +395,27 @@ func (h *DeleteAllPermissionsHandler) ServeHTTP(w http.ResponseWriter, _ *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// audienceParam reads the audience from the path. It writes a 400 and returns
+// false when the escape is malformed.
+func audienceParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	audience, err := pathparam.Get(r, "*")
+	if err != nil {
+		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "invalid audience: "+err.Error(), "invalid_body")
+		return "", false
+	}
+	return audience, true
+}
+
 // GetPermissionsHandler returns the permissions registered for one audience.
 type GetPermissionsHandler struct {
 	Store *permissions.Store
 }
 
 func (h *GetPermissionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	audience := chi.URLParam(r, "*")
+	audience, ok := audienceParam(w, r)
+	if !ok {
+		return
+	}
 	perms := h.Store.Get(audience)
 	if perms == nil {
 		perms = []string{}
@@ -416,9 +430,12 @@ type PutPermissionsHandler struct {
 }
 
 func (h *PutPermissionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	audience := chi.URLParam(r, "*")
+	audience, ok := audienceParam(w, r)
+	if !ok {
+		return
+	}
 	var perms []string
-	if err := json.NewDecoder(r.Body).Decode(&perms); err != nil {
+	if err := decodeStrict(r, &perms); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}
@@ -432,7 +449,10 @@ type DeletePermissionsHandler struct {
 }
 
 func (h *DeletePermissionsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	audience := chi.URLParam(r, "*")
+	audience, ok := audienceParam(w, r)
+	if !ok {
+		return
+	}
 	h.Store.Delete(audience)
 	w.WriteHeader(http.StatusNoContent)
 }

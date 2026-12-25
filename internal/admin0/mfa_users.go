@@ -1,7 +1,6 @@
 package admin0
 
 import (
-	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -44,9 +43,7 @@ func (h *PutMFAUserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cfg mfa.UserConfig
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
+	if err := decodeStrict(r, &cfg); err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "decode body: "+err.Error(), "invalid_body")
 		return
 	}

@@ -1,12 +1,15 @@
 package auth0mock_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestPermissions_All(t *testing.T) {
@@ -168,4 +171,16 @@ func TestPermissions_Clear(t *testing.T) {
 	call := rec.last(t)
 	assert.Equal(t, http.MethodDelete, call.Method)
 	assert.Equal(t, "/admin0/permissions", call.Path)
+}
+
+// TestPermissions_Set_URLAudienceReachesToken runs against the real server:
+// permissions set for a URL audience must be in a token for that audience.
+func TestPermissions_Set_URLAudienceReachesToken(t *testing.T) {
+	t.Parallel()
+	srv, c := newNamespaceServer(t)
+	require.NoError(t, c.Permissions.Set(t.Context(), "https://mock/api/v2/", []string{"read:users"}))
+
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(mintToken(t, srv.URL), ".")[1])
+	require.NoError(t, err)
+	assert.JSONEq(t, `["read:users"]`, gjson.GetBytes(payload, "permissions").Raw)
 }

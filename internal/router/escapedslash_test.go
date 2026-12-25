@@ -32,3 +32,17 @@ func TestRouter_EscapedSlashNextToARawCharacter(t *testing.T) {
 		})
 	}
 }
+
+// Permissions are kept by audience, so every spelling must find the same one.
+func TestRouter_PermissionsAudienceNextToARawCharacter(t *testing.T) {
+	h := newFaultRouter(t, nil)
+	rec := nsDo(t, h, http.MethodPut, "/admin0/permissions/urn:a|b%2Fc", "", `["x"]`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	assert.JSONEq(t, `{"urn:a|b/c":["x"]}`, nsDo(t, h, http.MethodGet, "/admin0/permissions", "", "").Body.String())
+	for _, audience := range []string{"urn:a|b%2Fc", "urn:a%7Cb%2Fc", "urn:a|b/c"} {
+		assert.JSONEq(t, `["x"]`, nsDo(t, h, http.MethodGet, "/admin0/permissions/"+audience, "", "").Body.String(), audience)
+	}
+	nsDo(t, h, http.MethodDelete, "/admin0/permissions/urn:a%7Cb%2Fc", "", "")
+	assert.JSONEq(t, `{}`, nsDo(t, h, http.MethodGet, "/admin0/permissions", "", "").Body.String())
+}

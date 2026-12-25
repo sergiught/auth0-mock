@@ -111,7 +111,7 @@ Canned responses are registered out-of-band via `POST /admin0/expectations` (han
 
 ### Why use a chi wildcard for paths?
 
-chi uses `{id}` natively (same as OpenAPI), so we pass `op.Template` straight to `r.Method` without translation. For one tricky case, `/admin0/permissions/{audience}` where audiences are often URLs containing slashes, we use chi's `/*` wildcard with `chi.URLParam(r, "*")`.
+chi uses `{id}` natively (same as OpenAPI), so we pass `op.Template` straight to `r.Method` without translation. For one tricky case, `/admin0/permissions/{audience}` where audiences are often URLs containing slashes, we use chi's `/*` wildcard with `pathparam.Get(r, "*")`, which unescapes the audience once.
 
 ## OpenAPI export
 

@@ -9,11 +9,23 @@ Read this when something behaves differently after you pull a newer image. Only 
 
 ## From release 0.237.0
 
+### Text after the JSON in the other admin calls is rejected
+
+- **Who:** you set claims, claim mappings, permissions, MFA or the clock through `/admin0`, and the body does not end where its JSON ends. An example is a misplaced brace, as in `{"plan": "pro"}, "role": "admin"}`. Or you send `PUT /admin0/mfa-required` with a field other than `required`.
+- **What you see:** a `400` with a message such as `decode body: unexpected data after the JSON value`. Before, the mock ignored the rest of the body, or the unknown field.
+- **What to do:** fix the body so that it is one JSON value, with only the known fields. ([#217](https://github.com/sergiught/auth0-mock/pull/217))
+
 ### Unknown query parameters on the traffic list are rejected
 
 - **Who:** you call `GET /admin0/traffic` with a query parameter the mock does not know, or give one more than once. An example is `?granttype=refresh_token`.
 - **What you see:** a `400` with `errorCode: "invalid_query"`, and a message such as `unknown query parameter "granttype"` followed by the known names. Before, the mock ignored the parameter and returned the whole list.
 - **What to do:** fix the name, or remove the parameter. The known ones are `method`, `path`, `grantType`, `clientId`, `status`, `namespace`, `since` and `limit`. `/admin0/traffic/stream` has not changed. ([#210](https://github.com/sergiught/auth0-mock/pull/210))
+
+### Text after the JSON in a stub is rejected
+
+- **Who:** you register a stub with `POST /admin0/expectations`, or an error with `POST /admin0/authorize-errors`, and the body does not end where its JSON object ends. An example is a misplaced brace, as in `{"path": "/api/v2/clients", ...}, "times": 1}`.
+- **What you see:** a `400` with `errorCode: "invalid_body"`, and a message that starts with `decode body: unexpected data after the JSON`. Before, the mock ignored the rest, so the stub in the example answered every call instead of one.
+- **What to do:** move the brace, or remove the text after the object. To register several stubs, send one request for each. ([#212](https://github.com/sergiught/auth0-mock/pull/212))
 
 ### Unknown fields in a stub are rejected
 
@@ -26,6 +38,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 - **Who:** a stub's `path` has a `%` followed by two hex digits, in a seed file or in `POST /admin0/expectations`. An example is `/api/v2/users/auth0%7C1`.
 - **What you see:** the stub answers for the user `auth0|1`. Before, it was read as an ID that contains the text `%7C`, so it did not answer for that user. If your seed file has both spellings of one path, the mock does not start. The error says that the two expectations `have the same method, path and request matcher`.
 - **What to do:** keep only one of the two spellings. If an ID really contains a `%`, write it as `%25`. ([#213](https://github.com/sergiught/auth0-mock/pull/213))
+
+### Permissions for an escaped audience reach the token
+
+- **Who:** you set permissions for an audience that is a URL, with the Go client or with the slashes escaped. An example is `PUT /admin0/permissions/https:%2F%2Fapi.example.com%2F`.
+- **What you see:** a token for `https://api.example.com/` now has those permissions. Before, the mock stored them under the escaped name, so the token had none.
+- **What to do:** nothing in most cases. If you use a seed file that you exported from an older release, look for escaped names under `permissions` and write them without escapes. ([#216](https://github.com/sergiught/auth0-mock/pull/216))
 
 ## From release 0.236.0
 

@@ -71,8 +71,8 @@ func (p *PermissionsClient) Delete(ctx context.Context, audience string) error {
 // segment url.PathEscape-encoded. Centralised so every single-
 // audience method (Get/Set/Delete) escapes the same way.
 //
-// Why PathEscape vs raw concatenation: chi's wildcard route accepts
-// either form (it URL-decodes wildcards), but raw concatenation lets
+// Why PathEscape vs raw concatenation: the server accepts either form
+// (it unescapes the audience once), but raw concatenation lets
 // "?" and "#" in the audience be parsed as query/fragment by
 // net/url before the request even leaves the SDK. Escaping defangs
 // that without changing what the server sees.
