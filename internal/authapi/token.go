@@ -855,11 +855,11 @@ func (h *TokenHandler) mintRefreshGrant(w http.ResponseWriter, r *http.Request, 
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	grant.Audience, grant.ClientID = aud, clientID
-	// Strict mode keeps the granted scope, so a narrower request does not last
-	// (RFC 6749 section 6).
+	grant.ClientID = clientID
+	// Strict mode keeps the login's audience and scope, so the values of one
+	// refresh do not last (RFC 6749 section 6).
 	if !h.Strict {
-		grant.Scope = scope
+		grant.Audience, grant.Scope = aud, scope
 	}
 	rt := issue(grant, idExtra)
 	h.writeTokens(w, r, grant.Subject, grant.Gen, errUnknownRefreshToken, tokenResponse{

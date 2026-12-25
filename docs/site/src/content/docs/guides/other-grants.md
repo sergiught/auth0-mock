@@ -190,6 +190,8 @@ From release 0.237.0. In strict mode, the scope of a login decides what you get 
 | `profile` | `name`, `nickname`, `picture`, `updated_at` |
 | `phone` | `phone_number`, `phone_number_verified` |
 
+In strict mode, `scopes_supported` in `/.well-known/openid-configuration` lists `phone` too.
+
 A password login (`password` or `password-realm`) that asks for exactly `openid`, or for no scope, gets every standard scope, as at Auth0. Its scope becomes `openid profile email address phone`, in the response and in the access token. With any other scope, such as `openid offline_access`, the table applies.
 
 The scope does not filter [claims that you set](/auth0-mock/guides/tokens-and-claims/). Those from `/admin0/claims` still go into the access token, those from `/admin0/claims/id-token` into the ID token, and one user's claims into the token you set them for. Without `openid` there is no ID token, and `/userinfo` leaves them all out. If you replace the `scope` claim of a JWT access token with a claim you set, `/userinfo` follows your value, so make it one string that includes `openid`. Claims that belong to no scope, such as `sub`, `azp`, `auth_time`, `nonce` and `org_id`, do not change.
@@ -197,7 +199,7 @@ The scope does not filter [claims that you set](/auth0-mock/guides/tokens-and-cl
 Two more cases:
 
 - `/authorize` with a `response_type` that names `id_token` returns an ID token even without `openid`. The table still decides its profile claims.
-- A refresh with a smaller `scope` gives an ID token for that scope. The refresh token keeps the login's scope, so a later refresh without `scope` gets the full claims again. A refresh cannot add a scope from the table that the login did not get.
+- A refresh with a smaller `scope` gives an ID token for that scope. The refresh token keeps the login's `audience` and scope, so a later refresh without them gets the login's again. A refresh cannot add a scope from the table that the login did not get.
 
 For example, this code login asks for `openid email`, so `/userinfo` has the email and no name:
 

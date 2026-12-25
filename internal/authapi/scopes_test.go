@@ -1,7 +1,9 @@
 package authapi
 
 import (
+	"encoding/json"
 	"maps"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -240,6 +242,42 @@ func TestStrictScopes_RefreshWider(t *testing.T) {
 			next := decodeToken(t, refreshWith(f.r, got.RefreshToken, nil))
 			assert.Equal(t, tc.login, next.Scope)
 		})
+	}
+}
+
+func TestStrictScopes_RefreshOtherAudience(t *testing.T) {
+	f := newScopeFixture(t, true)
+	const scope = "openid offline_access read:x"
+	first := passwordLogin(t, f.r, url.Values{"scope": {scope}})
+	other := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{
+		"audience": {"https://other/"}, "scope": {"read:y"},
+	}))
+	access := jwtClaims(t, other.AccessToken)
+	assert.Equal(t, []any{"https://other/"}, access["aud"])
+	assert.Equal(t, "read:y", access["scope"])
+
+	next := jwtClaims(t, decodeToken(t, refreshWith(f.r, other.RefreshToken, nil)).AccessToken)
+	assert.Equal(t, []any{"https://api/"}, next["aud"])
+	assert.Equal(t, scope, next["scope"])
+}
+
+func TestDiscovery_PhoneScopeInStrictMode(t *testing.T) {
+	for strict, want := range map[bool][]any{
+		false: {"openid", "profile", "email", "offline_access"},
+		true:  {"openid", "profile", "email", "offline_access", "phone"},
+	} {
+		for _, issuer := range []string{"https://mock/", "auto"} {
+			r := chi.NewRouter()
+			Mount(Deps{
+				Router: r, Keys: testkit.KeySet(t, jwks.Config{Issuer: issuer, AccessTokenTTL: time.Hour, IDTokenTTL: time.Hour}),
+				Issuer: issuer, Log: zerolog.Nop(), TokenEndpointStrict: strict,
+			})
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/openid-configuration", nil))
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
+			assert.Equal(t, want, doc["scopes_supported"], "strict %v, issuer %s", strict, issuer)
+		}
 	}
 }
 
