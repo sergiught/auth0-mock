@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.237.0](https://github.com/sergiught/auth0-mock/compare/v0.236.0...v0.237.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **authapi:** With `TOKEN_ENDPOINT_STRICT=true`, the ID token and `/userinfo` hold only what the scopes allow: no name without `profile`, no email without `email`, and no ID token at all without `openid`. A refresh can no longer add a scope that the login did not get. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#strict-mode-follows-the-scopes).
+* **matches:** Escaped characters in a stub's path are now unescaped, so a stub for `/api/v2/users/auth0%7C1` answers for `auth0|1`. Two stubs that differ only in how the path is spelled are now duplicates, and in a seed file they stop the mock from starting. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#escaped-characters-in-a-stubs-path-are-unescaped).
+* **admin0:** Permissions that you set for an audience with escaped slashes now reach its tokens. Before, the tokens had none. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#permissions-for-an-escaped-audience-reach-the-token).
+* **admin0:** The calls that set claims, claim mappings, permissions, MFA and the clock now answer `400` to text after the JSON, and `PUT /admin0/mfa-required` to an unknown field. Before, the mock ignored both. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#text-after-the-json-in-the-other-admin-calls-is-rejected).
+* **admin0:** A stub or an authorize error with text after its JSON object, for example because of a misplaced brace, now gets a `400`. Before, the mock ignored that text. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#text-after-the-json-in-a-stub-is-rejected).
+* **admin:** `GET /admin0/traffic` now answers `400` to a query parameter it does not know. Before, it ignored the parameter and returned the whole list. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#unknown-query-parameters-on-the-traffic-list-are-rejected).
+* **admin0:** A stub with a field the mock does not know, such as `"overide": true`, now gets a `400`. Before, the mock ignored the field. See the [upgrade note](https://sergiu.dev/auth0-mock/reference/upgrading/#unknown-fields-in-a-stub-are-rejected).
+
+### Features
+
+* **admin0:** set claims for id tokens and for one user ([#219](https://github.com/sergiught/auth0-mock/issues/219)) ([3550abb](https://github.com/sergiught/auth0-mock/commit/3550abbc18fc8d00d12a482344f7efad822490bf))
+* **admin:** filter the traffic log by method, path, grant type and more ([#210](https://github.com/sergiught/auth0-mock/issues/210)) ([718f277](https://github.com/sergiught/auth0-mock/commit/718f277155c96295566993661b30a2f61d45fa34))
+* **admin:** make any endpoint fail, hang or drop with /admin0/faults ([#211](https://github.com/sergiught/auth0-mock/issues/211)) ([7780724](https://github.com/sergiught/auth0-mock/commit/778072443131c7b2d2bf99b60093f755fc7f6115))
+* **admin:** rotate the signing key with /admin0/signing-key/rotate ([#209](https://github.com/sergiught/auth0-mock/issues/209)) ([c2e91e3](https://github.com/sergiught/auth0-mock/commit/c2e91e352669e6d22d1e891268d5d21093e4d21e))
+* **authapi:** follow the scope in strict mode ([#220](https://github.com/sergiught/auth0-mock/issues/220)) ([2b18779](https://github.com/sergiught/auth0-mock/commit/2b187799f9f0ec5da2a09508d8ed24f242cdfdfa))
+* **authapi:** let login sessions and refresh tokens expire ([#222](https://github.com/sergiught/auth0-mock/issues/222)) ([5f12b0e](https://github.com/sergiught/auth0-mock/commit/5f12b0eb2388dcf3e4b3a02d83acbc65f26b14a4))
+* **mgmtapi:** say when stored data answers instead of a matching stub ([#205](https://github.com/sergiught/auth0-mock/issues/205)) ([a099d11](https://github.com/sergiught/auth0-mock/commit/a099d11b5abf46556a986ef5f88ca3ce890bf493))
+* **ui:** add cards for ID token claims, failing endpoints and the signing key ([#227](https://github.com/sergiught/auth0-mock/issues/227)) ([bfac429](https://github.com/sergiught/auth0-mock/commit/bfac4296ce86436c121eb142b5ae41deb50b8a89))
+
+
+### Bug fixes
+
+* **admin0:** reject text after the JSON in every admin body ([#217](https://github.com/sergiught/auth0-mock/issues/217)) ([f6b106f](https://github.com/sergiught/auth0-mock/commit/f6b106fbde32555a6d43ee0f27552b1379c61721))
+* **admin0:** reject text after the JSON object in stubs and authorize errors ([#212](https://github.com/sergiught/auth0-mock/issues/212)) ([60b20f8](https://github.com/sergiught/auth0-mock/commit/60b20f8f1c96fc461ae68da0a60893c9a6f40a88))
+* **admin0:** reject unknown fields in a stub ([#208](https://github.com/sergiught/auth0-mock/issues/208)) ([4acd96f](https://github.com/sergiught/auth0-mock/commit/4acd96f19c2bb07cd4f4ecc6213a13dac994f658))
+* **admin0:** unescape the audience in the permissions path ([#216](https://github.com/sergiught/auth0-mock/issues/216)) ([5a677c9](https://github.com/sergiught/auth0-mock/commit/5a677c9ce12e64a9d59ba96cdd9ec7ad4d55b216))
+* **authapi:** list the phone and address scopes in discovery ([#226](https://github.com/sergiught/auth0-mock/issues/226)) ([51e4ae0](https://github.com/sergiught/auth0-mock/commit/51e4ae0fae0074fbf2a5eafdc79967b89873b6f4))
+* **matches:** tell a slash inside an ID from the next part of the path ([#213](https://github.com/sergiught/auth0-mock/issues/213)) ([2609d8c](https://github.com/sergiught/auth0-mock/commit/2609d8c9c35da4f51d05b0e660458d5409396d06))
+* **openapi:** list every admin section under admin0 in the API docs ([#214](https://github.com/sergiught/auth0-mock/issues/214)) ([917197c](https://github.com/sergiught/auth0-mock/commit/917197cc978b7b2f0106d95fb41c8ac28947b561))
+* **ui:** explain the claims of a pasted id token ([#221](https://github.com/sergiught/auth0-mock/issues/221)) ([8f9bd15](https://github.com/sergiught/auth0-mock/commit/8f9bd15a7fd2ea195c7c1a9382bde782bf6f957b))
+
+
+### Tests
+
+* **features:** keep the port open until the mock serves on it ([#215](https://github.com/sergiught/auth0-mock/issues/215)) ([3c35141](https://github.com/sergiught/auth0-mock/commit/3c3514183c5b6115d1236495f09237cc2df3aee8))
+
+
+### Documentation
+
+* **readme:** start the quick start with a plain stub ([#206](https://github.com/sergiught/auth0-mock/issues/206)) ([2e9bd9b](https://github.com/sergiught/auth0-mock/commit/2e9bd9bbee53cd1b66c2b71c7476ffe5b4cd78ca))
+* **upgrading:** cover text after the JSON in a stub ([#218](https://github.com/sergiught/auth0-mock/issues/218)) ([9e12750](https://github.com/sergiught/auth0-mock/commit/9e12750087756f60faa2d7f090b6df41d168184e))
+* **upgrading:** use a real stub field in the misplaced brace example ([#223](https://github.com/sergiught/auth0-mock/issues/223)) ([fac6fe8](https://github.com/sergiught/auth0-mock/commit/fac6fe84438b55309882fb7b30d90cbdb8afd6f2))
+
+
+### Build
+
+* **release:** build the images with goreleaser's dockers_v2 ([#228](https://github.com/sergiught/auth0-mock/issues/228)) ([e9bbb43](https://github.com/sergiught/auth0-mock/commit/e9bbb437bc533063edfabc031a0e6e2db4fd7d82))
+
 ## [0.236.0](https://github.com/sergiught/auth0-mock/compare/v0.235.0...v0.236.0) (2026-12-24)
 
 
