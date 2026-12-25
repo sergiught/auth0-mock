@@ -21,6 +21,12 @@ Read this when something behaves differently after you pull a newer image. Only 
 - **What you see:** a `400` with `errorCode: "invalid_body"`, and a message such as `decode body: json: unknown field "overide"`. Before, the mock stored the stub without that field, so a stub with a misspelled condition matched every call.
 - **What to do:** fix the name in the message, or remove the field. See [Stubbing the Management API](/auth0-mock/guides/stubbing/) for the fields a stub can have. You can still post back a stub that you listed or exported: its `id` and `hits` are accepted and ignored. ([#208](https://github.com/sergiught/auth0-mock/pull/208))
 
+### Escaped characters in a stub's path are unescaped
+
+- **Who:** a stub's `path` has a `%` followed by two hex digits, in a seed file or in `POST /admin0/expectations`. An example is `/api/v2/users/auth0%7C1`.
+- **What you see:** the stub answers for the user `auth0|1`. Before, it was read as an ID that contains the text `%7C`, so it did not answer for that user. If your seed file has both spellings of one path, the mock does not start. The error says that the two expectations `have the same method, path and request matcher`.
+- **What to do:** keep only one of the two spellings. If an ID really contains a `%`, write it as `%25`. ([#213](https://github.com/sergiught/auth0-mock/pull/213))
+
 ## From release 0.236.0
 
 ### `ISSUER_URL` is checked at startup

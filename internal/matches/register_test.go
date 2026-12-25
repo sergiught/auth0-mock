@@ -123,6 +123,10 @@ func TestPrepareChecksTheUnescapedPath(t *testing.T) {
 	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%76erify_email",
 		Response: name, Then: []matches.ResponseDef{name}})
 	require.NoError(t, err)
+
+	// Escaped braces are part of the value, not a placeholder for any value.
+	_, err = matches.Prepare(v, matches.Registration{Method: "GET", Path: "/api/v2/email-templates/%7BtemplateName%7D", Response: name})
+	require.ErrorContains(t, err, "violates schema")
 }
 
 func TestSameTarget(t *testing.T) {

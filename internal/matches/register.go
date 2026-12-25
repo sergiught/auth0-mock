@@ -191,7 +191,7 @@ func prepareEntry(v *spec.Validator, op spec.Operation, path, at string, e *Resp
 	// served: it renders as a sample now and is checked then.
 	var unresolved []string
 	for _, name := range names {
-		if val, ok := pathVars[name]; !ok || val == "{"+name+"}" {
+		if _, ok := pathVars[name]; !ok || strings.Contains(path, "{"+name+"}") {
 			pathVars[name] = "sample"
 			unresolved = append(unresolved, name)
 		}
