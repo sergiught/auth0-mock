@@ -34,7 +34,8 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 			}
 			body, err := journal.ReadBody(r)
 			if err != nil {
-				// A cut off body is not matched: the handler gets the error.
+				// Fields of a body that cannot be read match nothing. A rule that
+				// asks for none still takes the call, as an outage would.
 				body = nil
 			}
 			rule := s.Take(r.Method, isPath, params(r, body))

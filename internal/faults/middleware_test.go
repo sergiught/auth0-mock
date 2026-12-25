@@ -169,6 +169,32 @@ func TestMiddlewareKeepsTheReadErrorForTheHandler(t *testing.T) {
 	assert.Equal(t, "1234", s.body)
 }
 
+func TestMiddlewareUnreadableBody(t *testing.T) {
+	const cutOff = "grant_type=refresh_token&pad=123456789"
+	for name, tt := range map[string]struct {
+		match map[string]string
+		want  int
+		left  int
+	}{
+		"no match":    {nil, 503, 0},
+		"query match": {map[string]string{"audience": "x"}, 503, 0},
+		"body match":  {map[string]string{"grant_type": "refresh_token"}, 200, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newServed(Rule{Path: "/oauth/token", Match: tt.match, Status: 503, Times: 1})
+			req := httptest.NewRequest(http.MethodPost, "/oauth/token?audience=x", nil)
+			req.Header.Set("Content-Type", formType)
+			rec := httptest.NewRecorder()
+			req.Body = http.MaxBytesReader(rec, io.NopCloser(strings.NewReader(cutOff)), 30)
+
+			s.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.want, rec.Code)
+			assert.Len(t, s.store.List(), tt.left)
+		})
+	}
+}
+
 // eofReader records that it was read to the end.
 type eofReader struct {
 	r   io.Reader
