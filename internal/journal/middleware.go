@@ -111,7 +111,7 @@ func MarkFault(ctx context.Context, operation string) {
 }
 
 // errReader returns the already-read bytes and then the original read error,
-// so downstream handlers see the same failure as without the journal.
+// so downstream handlers see the same failure as if the body was never read.
 type errReader struct {
 	r   *bytes.Reader
 	err error
@@ -124,6 +124,22 @@ func (e *errReader) Read(p []byte) (int, error) {
 	return 0, e.err
 }
 
+// ReadBody reads the whole request body and puts it back for the next reader.
+// After a read error it returns the bytes read so far with the error, and the
+// next reader gets the same two.
+func ReadBody(r *http.Request) ([]byte, error) {
+	if r.Body == nil {
+		return nil, nil
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		r.Body = io.NopCloser(&errReader{r: bytes.NewReader(body), err: err})
+	} else {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	return body, err
+}
+
 // Middleware records every /api/v2/ call once its response starts, or with
 // status 0 when the handler panics before that.
 func (j *Journal) Middleware(next http.Handler) http.Handler {
@@ -133,16 +149,8 @@ func (j *Journal) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		received := time.Now()
-		var body []byte
-		if r.Body != nil {
-			var err error
-			body, err = io.ReadAll(r.Body)
-			if err != nil {
-				r.Body = io.NopCloser(&errReader{r: bytes.NewReader(body), err: err})
-			} else {
-				r.Body = io.NopCloser(bytes.NewReader(body))
-			}
-		}
+		// A read error is left for the handler: what was read is recorded.
+		body, _ := ReadBody(r)
 		s := &slot{outcome: OutcomeRejected}
 		r = r.WithContext(context.WithValue(r.Context(), slotKey{}, s))
 		rec := &recorder{ResponseWriter: w, commit: func(status int) {

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -405,4 +406,40 @@ func TestMarkFault(t *testing.T) {
 	assert.Equal(t, OutcomeFault, es[0].Outcome)
 	assert.Equal(t, "/api/v2/users/{id}", es[0].Operation)
 	assert.Equal(t, http.StatusServiceUnavailable, es[0].Status)
+}
+
+func TestReadBody(t *testing.T) {
+	t.Run("puts the body back", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("abc"))
+
+		body, err := ReadBody(r)
+
+		require.NoError(t, err)
+		assert.Equal(t, "abc", string(body))
+		again, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.Equal(t, "abc", string(again))
+	})
+	t.Run("no body", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Body = nil
+
+		body, err := ReadBody(r)
+
+		require.NoError(t, err)
+		assert.Empty(t, body)
+		assert.Nil(t, r.Body)
+	})
+	t.Run("replays a read error after the bytes", func(t *testing.T) {
+		broken := errors.New("broken")
+		r := httptest.NewRequest(http.MethodPost, "/", io.MultiReader(strings.NewReader("abc"), iotest.ErrReader(broken)))
+
+		body, err := ReadBody(r)
+
+		require.ErrorIs(t, err, broken)
+		assert.Equal(t, "abc", string(body))
+		again, err := io.ReadAll(r.Body)
+		require.ErrorIs(t, err, broken)
+		assert.Equal(t, "abc", string(again))
+	})
 }

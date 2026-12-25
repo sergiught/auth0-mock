@@ -3,7 +3,6 @@ package faults
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -30,7 +29,12 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 				next.ServeHTTP(w, r)
 				return
 			}
-			rule := s.Take(r.Method, isPath, params(r, readBody(r)))
+			body, err := journal.ReadBody(r)
+			if err != nil {
+				// A cut off body is not matched: the handler gets the error.
+				body = nil
+			}
+			rule := s.Take(r.Method, isPath, params(r, body))
 			if rule == nil {
 				next.ServeHTTP(w, r)
 				return
@@ -58,35 +62,6 @@ func Middleware(s *Store, routes chi.Routes, redact bool) func(http.Handler) htt
 			}
 		})
 	}
-}
-
-// errReader returns the already-read bytes and then the original read error,
-// so downstream handlers see the same failure as without the rules.
-type errReader struct {
-	r   *bytes.Reader
-	err error
-}
-
-func (e *errReader) Read(p []byte) (int, error) {
-	if e.r.Len() > 0 {
-		return e.r.Read(p)
-	}
-	return 0, e.err
-}
-
-// readBody reads the whole request body and puts it back for the next reader.
-// It returns nil when the body could not be read in full.
-func readBody(r *http.Request) []byte {
-	if r.Body == nil {
-		return nil
-	}
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		r.Body = io.NopCloser(&errReader{r: bytes.NewReader(body), err: err})
-		return nil
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return body
 }
 
 // params collects what a rule's match is compared with: the query values, and
