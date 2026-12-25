@@ -196,10 +196,11 @@ A password login (`password` or `password-realm`) that asks for exactly `openid`
 
 The scope does not filter [claims that you set](/auth0-mock/guides/tokens-and-claims/). Those from `/admin0/claims` still go into the access token, those from `/admin0/claims/id-token` into the ID token, and one user's claims into the token you set them for. Without `openid` there is no ID token, and `/userinfo` leaves them all out. If you replace the `scope` claim of a JWT access token with a claim you set, `/userinfo` follows your value, so make it one string that includes `openid`. Claims that belong to no scope, such as `sub`, `azp`, `auth_time`, `nonce` and `org_id`, do not change.
 
-Two more cases:
+Three more cases:
 
 - `/authorize` with a `response_type` that names `id_token` returns an ID token even without `openid`. The table still decides its profile claims.
-- A refresh with a smaller `scope` gives an ID token for that scope. The refresh token keeps the login's `audience` and scope, so a later refresh without them gets the login's again. A refresh cannot add a scope from the table that the login did not get.
+- A refresh with a smaller `scope` gives an ID token for that scope. The refresh token keeps the login's `audience` and scope, so a later refresh without them gets the login's again. A refresh cannot add a scope the login did not get: the extra scope is left out, without an error.
+- A refresh for another `audience` gets the API scopes it asks for, and none of the login's API scopes. In Auth0 they come from the app's refresh token policies, which the mock does not read.
 
 For example, this code login asks for `openid email`, so `/userinfo` has the email and no name:
 

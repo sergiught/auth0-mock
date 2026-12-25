@@ -49,16 +49,21 @@ func (h *TokenHandler) passwordScope(scope string) string {
 }
 
 // refreshScope is the requested scope of a refresh, or the login's when none is
-// requested. In strict mode it leaves out the standard scopes the login was not
-// granted. API scopes stay, as the refresh may name another audience.
-func (h *TokenHandler) refreshScope(requested, granted string) string {
-	if requested == "" {
-		return granted
+// requested. In strict mode a refresh adds no scope to the login's. For another
+// audience the API scopes are the requested ones only: Auth0 takes them from
+// the app's refresh token policies, which the mock does not have.
+func (h *TokenHandler) refreshScope(requested, granted string, sameAudience bool) string {
+	scope := requested
+	if scope == "" {
+		scope = granted
 	}
 	if !h.Strict {
-		return requested
+		return scope
 	}
-	return strings.Join(slices.DeleteFunc(strings.Fields(requested), func(s string) bool {
-		return hasScope(standardScopes, s) && !hasScope(granted, s)
+	return strings.Join(slices.DeleteFunc(strings.Fields(scope), func(s string) bool {
+		if !sameAudience && !hasScope(standardScopes+" offline_access", s) {
+			return requested == ""
+		}
+		return !hasScope(granted, s)
 	}), " ")
 }

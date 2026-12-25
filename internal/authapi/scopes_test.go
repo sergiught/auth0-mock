@@ -222,7 +222,7 @@ func TestStrictScopes_RefreshWider(t *testing.T) {
 		{"profile and email", "openid offline_access", "openid profile email", "openid"},
 		{"openid", "offline_access read:x", "openid email read:x", "read:x"},
 		{"only extra scopes", "offline_access", "openid profile email address phone", ""},
-		{"an API scope", "openid offline_access", "openid read:x", "openid read:x"},
+		{"an API scope", "openid offline_access read:x", "openid read:x write:x", "openid read:x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newScopeFixture(t, true)
@@ -245,20 +245,31 @@ func TestStrictScopes_RefreshWider(t *testing.T) {
 	}
 }
 
-func TestStrictScopes_RefreshOtherAudience(t *testing.T) {
-	f := newScopeFixture(t, true)
-	const scope = "openid offline_access read:x"
-	first := passwordLogin(t, f.r, url.Values{"scope": {scope}})
-	other := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{
-		"audience": {"https://other/"}, "scope": {"read:y"},
-	}))
-	access := jwtClaims(t, other.AccessToken)
-	assert.Equal(t, []any{"https://other/"}, access["aud"])
-	assert.Equal(t, "read:y", access["scope"])
+func TestStrictScopes_RefreshAudience(t *testing.T) {
+	const login = "openid offline_access read:x"
+	for _, tc := range []struct{ name, audience, scope, want string }{
+		{"other, API scope", "https://other/", "read:y", "read:y"},
+		{"other, more user scopes", "https://other/", "openid email read:y", "openid read:y"},
+		{"other, no scope", "https://other/", "", "openid offline_access"},
+		{"the login's, API scope", "https://api/", "openid read:y", "openid"},
+		{"the login's, no scope", "https://api/", "", login},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newScopeFixture(t, true)
+			first := passwordLogin(t, f.r, url.Values{"scope": {login}})
+			got := decodeToken(t, refreshWith(f.r, first.RefreshToken, url.Values{
+				"audience": {tc.audience}, "scope": {tc.scope},
+			}))
+			assert.Equal(t, tc.want, got.Scope)
+			access := jwtClaims(t, got.AccessToken)
+			assert.Equal(t, []any{tc.audience}, access["aud"])
+			assert.Equal(t, tc.want, access["scope"])
 
-	next := jwtClaims(t, decodeToken(t, refreshWith(f.r, other.RefreshToken, nil)).AccessToken)
-	assert.Equal(t, []any{"https://api/"}, next["aud"])
-	assert.Equal(t, scope, next["scope"])
+			next := jwtClaims(t, decodeToken(t, refreshWith(f.r, got.RefreshToken, nil)).AccessToken)
+			assert.Equal(t, []any{"https://api/"}, next["aud"])
+			assert.Equal(t, login, next["scope"])
+		})
+	}
 }
 
 func TestDiscovery_PhoneScopeInStrictMode(t *testing.T) {
