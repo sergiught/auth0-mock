@@ -38,6 +38,12 @@ func Export(st Stores, detail bool) File {
 	if c := st.Claims.Get(); len(c) > 0 {
 		f.Claims = c
 	}
+	if c := st.Claims.IDToken(); len(c) > 0 {
+		f.IDTokenClaims = c
+	}
+	if u := st.Claims.Users(); len(u) > 0 {
+		f.UserClaims = u
+	}
 	if m := st.ClaimMappings.Get(); len(m) > 0 {
 		f.ClaimMappings = m
 	}

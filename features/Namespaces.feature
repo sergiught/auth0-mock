@@ -67,6 +67,25 @@ Feature: Namespaces isolate state on one shared mock
     When I GET "/ns/b/admin0/claims"
     Then the response JSON path "role" equals "viewer"
 
+  Scenario: ID token claims stay in their namespace
+    Given I PUT "/ns/a/admin0/claims/id-token" with body:
+      """
+      {"role":"admin"}
+      """
+    When I POST "/ns/a/oauth/token" with body:
+      """
+      {"grant_type":"password","client_id":"demo","username":"jane@example.com","password":"pw"}
+      """
+    Then the id_token claim "role" equals "admin"
+    When I POST "/ns/b/oauth/token" with body:
+      """
+      {"grant_type":"password","client_id":"demo","username":"jane@example.com","password":"pw"}
+      """
+    Then I receive a 200 response
+    And the id_token claim "role" equals ""
+    When I GET "/ns/b/admin0/claims/id-token"
+    Then the response JSON path "role" does not exist
+
   Scenario: A prefixed token carries the prefixed issuer
     When I post to "/ns/a/oauth/token" with form body:
       """

@@ -286,3 +286,21 @@ func TestExportKeepsOverride(t *testing.T) {
 	_, err := seed.Parse(js, newValidator(t))
 	require.NoError(t, err)
 }
+
+func TestExport_IDTokenAndUserClaimsRoundTrip(t *testing.T) {
+	for name, render := range map[string]func(seed.File) ([]byte, error){
+		"json": seed.File.JSON,
+		"yaml": seed.File.YAML,
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := applied(t, customClaimsSrc)
+			out := mustBytes(t)(render(seed.Export(st.Stores, false)))
+			require.Contains(t, string(out), "id_token_claims")
+			require.Contains(t, string(out), "user_claims")
+
+			loaded := applied(t, string(out))
+			require.Equal(t, st.Claims.IDToken(), loaded.Claims.IDToken())
+			require.Equal(t, st.Claims.Users(), loaded.Claims.Users())
+		})
+	}
+}
