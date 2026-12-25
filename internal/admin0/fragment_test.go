@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sergiught/auth0-mock/internal/admin0"
+	"github.com/sergiught/auth0-mock/internal/jwks"
 	"github.com/sergiught/auth0-mock/internal/matches"
 	"github.com/sergiught/auth0-mock/internal/seed"
 	"github.com/sergiught/auth0-mock/internal/spec"
@@ -44,6 +45,7 @@ func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
 		{"GET", "/admin0/mfa/users/{user}", "MFA"},
 		{"PUT", "/admin0/mfa/users/{user}", "MFA"},
 		{"DELETE", "/admin0/mfa/users/{user}", "MFA"},
+		{"POST", "/admin0/signing-key/rotate", "Signing key"},
 		{"POST", "/admin0/events/expire", "Event Producer"},
 		{"GET", "/admin0/traffic", "Traffic"},
 		{"GET", "/admin0/traffic/stream", "Traffic"},
@@ -59,9 +61,9 @@ func TestAdmin0FragmentDescribesEveryMountedRoute(t *testing.T) {
 	}
 
 	// Walk the real router too, so a new route cannot be left out of the spec.
-	// Events and Validator are set because the events routes need them.
+	// Events, Validator and Keys are set because some routes need them.
 	r := chi.NewRouter()
-	admin0.Mount(r, admin0.Deps{Validator: &spec.Validator{}, Events: &captureHub{}})
+	admin0.Mount(r, admin0.Deps{Validator: &spec.Validator{}, Events: &captureHub{}, Keys: &jwks.KeySet{}})
 	require.NoError(t, chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		path := strings.Replace(route, "/permissions/*", "/permissions/{audience}", 1)
 		item := doc.Paths.Value(path)

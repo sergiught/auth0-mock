@@ -171,6 +171,27 @@ func TestNamespaces_ResetIsolated(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, getUser(t, h, "a").Code)
 }
 
+func TestNamespaces_SigningKeyIsolated(t *testing.T) {
+	t.Parallel()
+	h := newNamespaceRouter(t, 3, "")
+	boot := jwksBody(t, h, "")
+
+	rotate(t, h, "a", "")
+	rotate(t, h, "header:b", "")
+	assert.Len(t, jwksKids(t, h, "a"), 2)
+	assert.Len(t, jwksKids(t, h, "header:b"), 2)
+	assert.NotEqual(t, jwksKids(t, h, "a")[0], jwksKids(t, h, "header:b")[0])
+	assert.Equal(t, boot, jwksBody(t, h, ""))
+
+	rotate(t, h, "", "")
+	rotated := jwksBody(t, h, "")
+	assert.Equal(t, boot, jwksBody(t, h, "fresh"))
+
+	require.Equal(t, http.StatusNoContent, nsDo(t, h, http.MethodPost, "/admin0/reset", "a", "").Code)
+	assert.Equal(t, boot, jwksBody(t, h, "a"))
+	assert.Equal(t, rotated, jwksBody(t, h, ""))
+}
+
 func TestNamespaces_ClockIsolated(t *testing.T) {
 	t.Parallel()
 	h := newNamespaceRouter(t, 3, "")

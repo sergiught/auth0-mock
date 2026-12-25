@@ -70,6 +70,12 @@ tags:
       be exercised deterministically without sleeps. The same clock
       drives JWT iat/exp on mint and the bearer middleware's expiry
       check on validate.
+  - name: Signing key
+    description: |
+      Rotates the key that signs tokens, to test how an app handles a new or
+      a removed key in the JWKS. Rotated keys live in memory, separately in
+      each namespace. `POST /admin0/reset` brings back the original key.
+      `SIGNING_KEY_FILE` is never changed. From release 0.237.0.
   - name: Event Producer
     description: |
       Producer side of the SSE hub feeding `GET /api/v2/events`. Tests
@@ -85,7 +91,7 @@ paths:
   /admin0/reset:
     post:
       tags: [Expectations]
-      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, events, journal).
+      summary: Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, signing key, events, journal).
       description: |
         When the mock runs with `SEED_FILE`, the reset then re-applies the
         seed file. Pass `keep_seed=false` to wipe everything, the seed
@@ -104,6 +110,40 @@ paths:
         "400":
           description: |
             `errorCode: "invalid_query"` — `keep_seed` is not `true` or `false`, a parameter is repeated, or the query string is malformed.
+  /admin0/signing-key/rotate:
+    post:
+      tags: [Signing key]
+      summary: Sign tokens with a new key.
+      description: |
+        The new key signs from now on. Earlier keys stay in the JWKS, so
+        their tokens are still accepted. With `revokePrevious` only the new
+        key is left, and tokens signed with the earlier keys are refused. An
+        empty body is the same as `{}`. From release 0.237.0.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revokePrevious: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The new signing key and every published key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kid, published]
+                properties:
+                  kid: { type: string, description: The key id that now signs tokens. }
+                  published:
+                    type: array
+                    description: "The key ids in the JWKS: the signing key first, then earlier keys, newest first."
+                    items: { type: string }
+        "400": { description: "`errorCode: \"invalid_body\"`. The body could not be parsed, has unknown fields or has data after the object." }
+        "500": { description: "`errorCode: \"internal_error\"`. No new key could be generated." }
   /admin0/export:
     get:
       tags: [Expectations]

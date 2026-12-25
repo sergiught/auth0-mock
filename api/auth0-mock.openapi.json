@@ -85909,9 +85909,69 @@
             "description": "`errorCode: \"invalid_query\"` — `keep_seed` is not `true` or `false`, a parameter is repeated, or the query string is malformed.\n"
           }
         },
-        "summary": "Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, events, journal).",
+        "summary": "Wipe every store admin0 governs (expectations, claims, claims/mappings, authorize error rules, permissions, mfa-required, clock, signing key, events, journal).",
         "tags": [
           "Expectations"
+        ]
+      }
+    },
+    "/admin0/signing-key/rotate": {
+      "post": {
+        "description": "The new key signs from now on. Earlier keys stay in the JWKS, so\ntheir tokens are still accepted. With `revokePrevious` only the new\nkey is left, and tokens signed with the earlier keys are refused. An\nempty body is the same as `{}`. From release 0.237.0.\n",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "revokePrevious": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "kid": {
+                      "description": "The key id that now signs tokens.",
+                      "type": "string"
+                    },
+                    "published": {
+                      "description": "The key ids in the JWKS: the signing key first, then earlier keys, newest first.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "kid",
+                    "published"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The new signing key and every published key."
+          },
+          "400": {
+            "description": "`errorCode: \"invalid_body\"`. The body could not be parsed, has unknown fields or has data after the object."
+          },
+          "500": {
+            "description": "`errorCode: \"internal_error\"`. No new key could be generated."
+          }
+        },
+        "summary": "Sign tokens with a new key.",
+        "tags": [
+          "Signing key"
         ]
       }
     },
@@ -118015,6 +118075,10 @@
       "name": "Clock"
     },
     {
+      "description": "Rotates the key that signs tokens, to test how an app handles a new or\na removed key in the JWKS. Rotated keys live in memory, separately in\neach namespace. `POST /admin0/reset` brings back the original key.\n`SIGNING_KEY_FILE` is never changed. From release 0.237.0.\n",
+      "name": "Signing key"
+    },
+    {
       "description": "Producer side of the SSE hub feeding `GET /api/v2/events`. Tests\nPOST Auth0 event-stream envelopes here and every connected\nsubscriber sees them in real time. The mock keeps a bounded\nreplay ring buffer (default 100 events; `EVENTS_REPLAY_BUFFER`)\nso reconnecting subscribers can resume via `Last-Event-ID`,\n`?from=\u003cid\u003e`, or `?from_timestamp=\u003crfc3339\u003e`.\n\nThe matching consumer-side endpoint `GET /api/v2/events` lives\nunder the Management API's `Events` tag.\n",
       "name": "Event Producer"
     }
@@ -118077,6 +118141,7 @@
         "Rules Configs",
         "Self Service Profiles",
         "Sessions",
+        "Signing key",
         "Stats",
         "Supplemental Signals",
         "Tenants",
