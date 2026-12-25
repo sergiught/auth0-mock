@@ -1,4 +1,6 @@
 // Verifies an RS256 JWT against a JWKS using Web Crypto. Never throws.
+import { adminFetch } from './api.js';
+
 const fromB64url = (s) => {
   const bin = atob(s.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(s.length / 4) * 4, '='));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -44,10 +46,11 @@ export async function verifyJwt(token, jwks) {
   }
 }
 
-// Verifies once; on an unknown kid (the mock restarted with new keys) drops the cached JWKS and tries again.
-export async function verifyWithRefresh(token, loadJwks, evict) {
-  const r = await verifyJwt(token, await loadJwks());
-  if (r.reason !== 'unknown kid') return r;
-  evict();
-  return verifyJwt(token, await loadJwks());
+// Verifies a token against the keys the mock publishes for ns now. The keys are not kept:
+// a rotation or a reset can remove one at any time.
+export async function checkSignature(token, ns) {
+  const jwks = await adminFetch('/.well-known/jwks.json', {}, ns)
+    .then((r) => { if (!r.ok) throw new Error('jwks ' + r.status); return r.json(); })
+    .catch(() => ({ keys: [], unavailable: true }));
+  return verifyJwt(token, jwks);
 }
