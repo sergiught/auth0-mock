@@ -72,7 +72,7 @@ curl -s http://localhost:8080/userinfo \
 # => ["admin"]
 ```
 
-`/userinfo` returns these claims too, except the fields about the token itself, such as `iss`, `sub`, `aud`, `exp` and `nonce`. A `client_credentials` token has no user, so `/userinfo` adds none for it.
+`/userinfo` returns these claims too, except the fields about the token itself, such as `iss`, `sub`, `aud`, `exp` and `nonce`. A `client_credentials` token has no user, so `/userinfo` adds none for it. It knows such a token by its `gty` claim: if you replace `gty` in the access token, `/userinfo` follows your value.
 
 A `PUT` replaces the whole set, `GET` reads it and `DELETE` removes it. A refresh uses the claims set at that moment. A `null` value is sent as `null`; it does not remove a claim. `POST /admin0/reset` removes the claims and puts back those of the [seed file](/auth0-mock/guides/seed-file/).
 
