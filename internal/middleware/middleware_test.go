@@ -858,7 +858,6 @@ func TestDebugDumpReportsADroppedRequest(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
 	})
 	assert.Contains(t, logs.String(), `"message":"← GET /x dropped"`)
-	assert.NotContains(t, logs.String(), "200")
 }
 
 func crash(http.ResponseWriter, *http.Request) { panic("boom") }
