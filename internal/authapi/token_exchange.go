@@ -108,20 +108,6 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	if h.refuseRetained(w, subject, gen, org.ID, errWrongCredentials) {
 		return
 	}
-	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
-	org.addClaims(base)
-	access, err := h.mintAccess(jwks.MintOpts{
-		Issuer:   h.Keys.IssuerFor(r),
-		Subject:  subject,
-		Audience: []string{aud},
-		Scope:    req.Scope,
-		TTL:      h.Keys.Cfg().AccessTokenTTL,
-		Extra:    h.augmentExtra(base, aud, req.Params),
-	}, req.ClientID, gen)
-	if err != nil {
-		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
-		return
-	}
 	idExtra := map[string]any{"azp": req.ClientID, "auth_time": authTime.Unix()}
 	for k, v := range profile {
 		if k == "updated_at" && h.Mgmt == nil {
@@ -131,18 +117,25 @@ func (h *TokenHandler) respondTokenExchange(w http.ResponseWriter, r *http.Reque
 	}
 	fillProfile(idExtra, subject)
 	org.addClaims(idExtra)
-	id, err := h.Keys.Mint(jwks.MintOpts{
+	base := map[string]any{"gty": "token-exchange", "azp": req.ClientID}
+	org.addClaims(base)
+	access, err := h.mintAccess(jwks.MintOpts{
 		Issuer:   h.Keys.IssuerFor(r),
 		Subject:  subject,
-		Audience: []string{req.ClientID},
-		TTL:      h.Keys.Cfg().IDTokenTTL,
-		Extra:    idExtra,
-	})
+		Audience: []string{aud},
+		Scope:    req.Scope,
+		TTL:      h.Keys.Cfg().AccessTokenTTL,
+		Extra:    h.augmentExtraFor("", claimUser(subject, idExtra), base, aud, req.Params),
+	}, req.ClientID, gen)
 	if err != nil {
 		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
 		return
 	}
-	h.rememberProfile(subject, gen, idExtra)
+	id, err := h.mintID(r, subject, req.ClientID, gen, idExtra)
+	if err != nil {
+		httperr.WriteAuth(w, http.StatusInternalServerError, "server_error", err.Error())
+		return
+	}
 	rt := h.offlineRefreshToken(session.Grant{Subject: subject, ClientID: req.ClientID, Audience: aud, Scope: req.Scope, AuthTime: authTime, OrgID: org.ID, OrgName: org.Name, Gen: gen}, idExtra)
 	h.writeTokens(w, r, subject, gen, errWrongCredentials, tokenResponse{
 		AccessToken:     access,

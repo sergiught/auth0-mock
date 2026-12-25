@@ -20,7 +20,7 @@ export function ResultPanel({ result, ctx }) {
   const error = obj && typeof body.error === 'string' ? body.error : '';
   const desc = obj && typeof body.error_description === 'string' ? body.error_description : '';
   const hint = !ok ? hintFor(error, desc) : '';
-  // Global claims and mappings reach access tokens (and /userinfo) only, never the ID token.
+  // Global claims and mappings never reach the ID token, which has claims of its own (ctx.idToken).
   return html`<div class="result">
     <div class="result-head">
       <span class=${'chip-status ' + statusClass(status, error)}>${status}</span>
@@ -33,7 +33,7 @@ export function ResultPanel({ result, ctx }) {
     </div>` : null}
     ${obj ? html`<${JsonView} value=${body} />` : html`<pre class="curl">${String(body)}</pre>`}
     ${obj && typeof body.access_token === 'string' ? html`<${JwtView} token=${body.access_token} ctx=${{ ...ctx, params: sentParams(request) }} label="Access token" />` : null}
-    ${obj && typeof body.id_token === 'string' ? html`<${JwtView} token=${body.id_token} ctx=${{ ...ctx, globalClaims: {}, mappings: {} }} label="ID token" />` : null}
+    ${obj && typeof body.id_token === 'string' ? html`<${JwtView} token=${body.id_token} ctx=${{ ...ctx, ...ctx.idToken }} label="ID token" />` : null}
     <${SnippetTabs} req=${request} />
   </div>`;
 }

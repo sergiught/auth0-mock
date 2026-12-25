@@ -404,3 +404,38 @@ func TestApplyManagement(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(js), "management")
 }
+
+const customClaimsSrc = `
+id_token_claims:
+  "https://app/roles": [admin]
+user_claims:
+  Jane@Example.com:
+    id_token: {Tier: gold}
+    access_token: {Scope_Name: all}
+`
+
+func TestApplyIDTokenAndUserClaims(t *testing.T) {
+	st := applied(t, customClaimsSrc)
+	require.Equal(t, map[string]any{"https://app/roles": []any{"admin"}}, st.Claims.IDToken())
+	require.Equal(t, map[string]claims.UserClaims{"Jane@Example.com": {
+		IDToken:     map[string]any{"Tier": "gold"},
+		AccessToken: map[string]any{"Scope_Name": "all"},
+	}}, st.Claims.Users())
+	require.Empty(t, st.Claims.Get())
+}
+
+func TestParseUserClaimsInvalid(t *testing.T) {
+	require.Equal(t, `unknown key "idtoken"`,
+		parseErr(t, "user_claims: {jane@example.com: {idtoken: {}}}\n"))
+	require.Equal(t, `unknown key "Id_token" (keys are case-sensitive)`,
+		parseErr(t, "user_claims: {jane@example.com: {Id_token: {}}}\n"))
+	require.Equal(t, `user_claims[""]: user must not be empty`,
+		parseErr(t, "user_claims: {\"\": {id_token: {}}}\n"))
+}
+
+func TestSummaryIDTokenAndUserClaims(t *testing.T) {
+	require.Equal(t, "1 claim, 1 id token claim, 1 user with claims, 1 claim mapping",
+		parse(t, "claim_mappings: {a: b}\nuser_claims: {jane: {}}\nid_token_claims: {a: 1}\nclaims: {a: 1}\n").Summary())
+	require.Equal(t, "2 id token claims, 2 users with claims",
+		parse(t, "id_token_claims: {a: 1, b: 2}\nuser_claims: {jane: {}, bob: {}}\n").Summary())
+}

@@ -5,12 +5,13 @@ import (
 	"net/http"
 )
 
-// Reset clears every expectation, claim, claim mapping, permission,
-// authorize error rule, failure rule, MFA flag, remembered user and refresh
-// token back to the mock's startup defaults, and restores the clock to real mode.
-// Equivalent to restarting the mock process from the perspective of
-// registered state, but ~1000x faster — call this from t.Cleanup so
-// each test starts from a known-empty mock.
+// Reset clears every expectation, claim (of access tokens, ID tokens and
+// single users), claim mapping, permission, authorize error rule, failure
+// rule, MFA flag, remembered user and refresh token back to the mock's
+// startup defaults, and restores the clock to real mode. Equivalent to
+// restarting the mock process from the perspective of registered state, but
+// ~1000x faster — call this from t.Cleanup so each test starts from a
+// known-empty mock.
 //
 // Also drops the Client's local verification ledger (the list of
 // *RegisteredExpectation handles tracked for Expectations.Verify) so

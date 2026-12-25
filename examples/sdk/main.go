@@ -183,9 +183,10 @@ func phase2Stubs(ctx context.Context, c *auth0mock.Client) (*auth0mock.Registere
 func phase3Claims(ctx context.Context, c *auth0mock.Client) error {
 	section(3, "Inject custom JWT claims")
 	wire("PUT", "/admin0/claims")
-	explain("Custom claims merge into every access_token and id_token the",
-		"mock mints. Use them to fake namespaced Auth0 Action output",
-		"(tenant IDs, roles, feature flags, ...).")
+	explain("Custom claims merge into every access_token the mock mints.",
+		"Use them to fake namespaced Auth0 Action output (tenant IDs,",
+		"roles, feature flags, ...). For id_tokens, use",
+		"/admin0/claims/id-token.")
 	fmt.Println("  Setting:")
 	fmt.Println(`    "https://example.com/tenant": "acme"`)
 	if err := c.Claims.Set(ctx, map[string]any{

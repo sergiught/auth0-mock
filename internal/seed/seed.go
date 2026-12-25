@@ -38,12 +38,14 @@ type Stores struct {
 
 // File is the on-disk shape of a seed file, shared with the export.
 type File struct {
-	Expectations  []Item                    `json:"expectations,omitempty"`
-	Claims        map[string]any            `json:"claims,omitempty"`
-	ClaimMappings map[string]string         `json:"claim_mappings,omitempty"`
-	Permissions   map[string][]string       `json:"permissions,omitempty"`
-	MFARequired   bool                      `json:"mfa_required,omitempty"`
-	MFAUsers      map[string]mfa.UserConfig `json:"mfa_users,omitempty"`
+	Expectations  []Item                       `json:"expectations,omitempty"`
+	Claims        map[string]any               `json:"claims,omitempty"`
+	IDTokenClaims map[string]any               `json:"id_token_claims,omitempty"`
+	UserClaims    map[string]claims.UserClaims `json:"user_claims,omitempty"`
+	ClaimMappings map[string]string            `json:"claim_mappings,omitempty"`
+	Permissions   map[string][]string          `json:"permissions,omitempty"`
+	MFARequired   bool                         `json:"mfa_required,omitempty"`
+	MFAUsers      map[string]mfa.UserConfig    `json:"mfa_users,omitempty"`
 	// Management holds stored Management API data: collections as arrays of
 	// objects and settings paths as objects, keyed by path under /api/v2.
 	Management map[string]json.RawMessage `json:"management,omitempty"`
@@ -61,6 +63,8 @@ type Item struct {
 type Seed struct {
 	Expectations  []matches.Expectation
 	Claims        map[string]any
+	IDTokenClaims map[string]any
+	UserClaims    map[string]claims.UserClaims
 	ClaimMappings map[string]string
 	Permissions   map[string][]string
 	MFARequired   bool
@@ -71,13 +75,15 @@ type Seed struct {
 // rawFile mirrors File but keeps items raw so each can be decoded strictly
 // and reported by index.
 type rawFile struct {
-	Expectations  []json.RawMessage          `json:"expectations"`
-	Claims        map[string]any             `json:"claims"`
-	ClaimMappings map[string]string          `json:"claim_mappings"`
-	Permissions   map[string][]string        `json:"permissions"`
-	MFARequired   bool                       `json:"mfa_required"`
-	MFAUsers      map[string]mfa.UserConfig  `json:"mfa_users"`
-	Management    map[string]json.RawMessage `json:"management"`
+	Expectations  []json.RawMessage            `json:"expectations"`
+	Claims        map[string]any               `json:"claims"`
+	IDTokenClaims map[string]any               `json:"id_token_claims"`
+	UserClaims    map[string]claims.UserClaims `json:"user_claims"`
+	ClaimMappings map[string]string            `json:"claim_mappings"`
+	Permissions   map[string][]string          `json:"permissions"`
+	MFARequired   bool                         `json:"mfa_required"`
+	MFAUsers      map[string]mfa.UserConfig    `json:"mfa_users"`
+	Management    map[string]json.RawMessage   `json:"management"`
 }
 
 var unknownField = regexp.MustCompile(`json: unknown field "([^"]*)"`)
@@ -304,8 +310,13 @@ func newSeed(raw rawFile) (*Seed, error) {
 	if err := validateMFAUsers(raw.MFAUsers); err != nil {
 		return nil, err
 	}
+	if _, ok := raw.UserClaims[""]; ok {
+		return nil, errors.New(`user_claims[""]: user must not be empty`)
+	}
 	return &Seed{
 		Claims:        raw.Claims,
+		IDTokenClaims: raw.IDTokenClaims,
+		UserClaims:    raw.UserClaims,
 		ClaimMappings: raw.ClaimMappings,
 		Permissions:   raw.Permissions,
 		MFARequired:   raw.MFARequired,
@@ -358,6 +369,12 @@ func (s *Seed) ApplyChecked(st Stores) error {
 	if len(s.Claims) > 0 {
 		st.Claims.Set(s.Claims)
 	}
+	if len(s.IDTokenClaims) > 0 {
+		st.Claims.SetIDToken(s.IDTokenClaims)
+	}
+	for user, c := range s.UserClaims {
+		st.Claims.SetUser(user, c)
+	}
 	if len(s.ClaimMappings) > 0 {
 		st.ClaimMappings.Set(s.ClaimMappings)
 	}
@@ -390,6 +407,8 @@ func (s *Seed) Summary() string {
 	}
 	add(len(s.Expectations), "expectation", "expectations")
 	add(len(s.Claims), "claim", "claims")
+	add(len(s.IDTokenClaims), "id token claim", "id token claims")
+	add(len(s.UserClaims), "user with claims", "users with claims")
 	add(len(s.ClaimMappings), "claim mapping", "claim mappings")
 	add(len(s.Permissions), "permission audience", "permission audiences")
 	add(len(s.MFAUsers), "mfa user", "mfa users")

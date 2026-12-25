@@ -25,13 +25,13 @@ func TestStore_SetGetClear(t *testing.T) {
 	assert.Empty(t, s.Get())
 }
 
-func TestStore_MergeInto_Overwrites(t *testing.T) {
+func TestStore_MergeAccessToken_Overwrites(t *testing.T) {
 	t.Parallel()
 	s := NewStore()
 	s.Set(map[string]any{"role": "admin", "gty": "override"})
 
 	dst := map[string]any{"gty": "client-credentials", "azp": "abc"}
-	s.MergeInto(dst)
+	s.MergeAccessToken(dst, User{})
 
 	assert.Equal(t, "admin", dst["role"])
 	assert.Equal(t, "override", dst["gty"], "store claims overwrite existing keys")

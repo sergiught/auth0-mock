@@ -14,7 +14,7 @@ auth0-mock/
 │   ├── server/                     # HTTP/HTTPS server lifecycle + orchestrator
 │   ├── tlscert/                    # self-signed cert generator + loader
 │   ├── matches/                    # in-memory Management API stub store
-│   ├── claims/                     # in-memory custom-claim map
+│   ├── claims/                     # in-memory custom claims: access tokens, ID tokens, one user
 │   ├── permissions/                # in-memory per-audience RBAC store
 │   ├── pkce/                       # PKCE code/challenge store
 │   ├── mfa/                        # mfa_token store + global "required" flag
@@ -156,7 +156,7 @@ One subject line ≤ 72 chars, blank line, body wrapping at ~80 chars explaining
    case "http://auth0.com/oauth/grant-type/your-grant":
        h.respondYourGrant(w, r, req, aud)
    ```
-2. Add a `respondYourGrant` method on `*TokenHandler` that builds `jwks.MintOpts`, calls `h.augmentExtra(extra, audience)` to layer permissions + custom claims, and writes the response with `render.JSON`.
+2. Add a `respondYourGrant` method on `*TokenHandler` that builds `jwks.MintOpts` and writes the response with `render.JSON`. To layer permissions + custom claims on the access token, call `h.augmentExtraFor` with `claimUser(...)` for a user's token, or `h.augmentExtra` for a machine's. Mint any ID token with `h.mintID`.
 3. Extend `tokenRequest` in `internal/authapi/types.go` if the grant needs new form fields, AND add them to the form-decode block in `parseTokenRequest`.
 4. Godog scenarios in `features/OAuthGrants.feature` (or a new feature file).
 

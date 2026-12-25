@@ -1,6 +1,6 @@
 Feature: Export mock state
   GET /admin0/export dumps the expectations, claims, claim mappings,
-  permissions and MFA flag in the seed file format.
+  ID token and user claims, permissions and MFA flag in the seed file format.
 
   Scenario: The export includes seeded and runtime state
     Given the mock is running with seed file:
@@ -11,6 +11,12 @@ Feature: Export mock state
           response: {status: 200, body: {user_id: "auth0|seed"}}
       claims:
         tier: gold
+      id_token_claims:
+        role: admin
+      """
+    And I PUT "/admin0/claims/users/jane" with body:
+      """
+      {"access_token":{"plan":"pro"}}
       """
     And I register an expectation for "GET /api/v2/users/auth0|extra" with response:
       """
@@ -21,6 +27,8 @@ Feature: Export mock state
     And the response header "Content-Type" equals "application/json"
     And the response JSON path "expectations.#" equals "2"
     And the response JSON path "claims.tier" equals "gold"
+    And the response JSON path "id_token_claims.role" equals "admin"
+    And the response JSON path "user_claims.jane.access_token.plan" equals "pro"
 
   Scenario: The export can be YAML
     Given the mock is running with seed file:
@@ -58,6 +66,9 @@ Feature: Export mock state
           response: {status: 404}
           then: [{status: 200, body: {user_id: "auth0|seed"}}]
       claims: {tier: gold}
+      id_token_claims: {role: admin}
+      user_claims:
+        jane@example.com: {id_token: {role: jane}, access_token: {plan: pro}}
       permissions:
         "https://api.example.test/": [read:things]
       mfa_required: true

@@ -17,9 +17,9 @@ type mfaUserBody struct {
 	mfa.UserConfig
 }
 
-// mfaUserParam reads the {user} path parameter. It writes a 400 and returns
+// userParam reads the {user} path parameter. It writes a 400 and returns
 // false when the escape is malformed.
-func mfaUserParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+func userParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	user, err := pathparam.Get(r, "user")
 	if err != nil {
 		httperr.WriteMgmt(w, http.StatusBadRequest, "Bad Request", "invalid user: "+err.Error(), "invalid_body")
@@ -38,7 +38,7 @@ type PutMFAUserHandler struct {
 }
 
 func (h *PutMFAUserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	user, ok := mfaUserParam(w, r)
+	user, ok := userParam(w, r)
 	if !ok {
 		return
 	}
@@ -61,7 +61,7 @@ type GetMFAUserHandler struct {
 }
 
 func (h *GetMFAUserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	user, ok := mfaUserParam(w, r)
+	user, ok := userParam(w, r)
 	if !ok {
 		return
 	}
@@ -79,7 +79,7 @@ type DeleteMFAUserHandler struct {
 }
 
 func (h *DeleteMFAUserHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	user, ok := mfaUserParam(w, r)
+	user, ok := userParam(w, r)
 	if !ok {
 		return
 	}
