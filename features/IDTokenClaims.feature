@@ -92,7 +92,8 @@ Feature: Custom claims in ID tokens and for one user
     When I DELETE "/admin0/claims/id-token"
     Then I receive a 204 response
     When I GET "/admin0/claims/id-token"
-    Then the response JSON path "role" does not exist
+    Then I receive a 200 response
+    And the response JSON path "role" does not exist
     When I DELETE "/admin0/claims/users/jane@example.com"
     Then I receive a 204 response
     When I GET "/admin0/claims/users/jane@example.com"
@@ -100,16 +101,19 @@ Feature: Custom claims in ID tokens and for one user
     And the response body contains "unknown_user"
 
   Scenario: Reset clears ID token and user claims
-    Given I PUT "/admin0/claims/id-token" with body:
+    When I PUT "/admin0/claims/id-token" with body:
       """
       {"role":"admin"}
       """
-    And I PUT "/admin0/claims/users/jane@example.com" with body:
+    Then I receive a 204 response
+    When I PUT "/admin0/claims/users/jane@example.com" with body:
       """
       {"id_token":{"role":"jane"}}
       """
+    Then I receive a 204 response
     When I reset all mock state
     And I GET "/admin0/claims/id-token"
-    Then the response JSON path "role" does not exist
+    Then I receive a 200 response
+    And the response JSON path "role" does not exist
     When I GET "/admin0/claims/users"
     Then the response JSON path "#" equals "0"

@@ -265,15 +265,18 @@ func TestUserinfo_IDTokenClaims(t *testing.T) {
 
 	t.Run("every token field", func(t *testing.T) {
 		f := newClaimsFixture(t, false, "")
+		// The fields the design names, listed here so that one removed from
+		// tokenFields is noticed.
+		fields := []string{"iss", "sub", "aud", "exp", "nbf", "iat", "jti", "nonce", "azp", "auth_time", "acr", "amr", "at_hash", "c_hash", "sid"}
 		all := map[string]any{"role": "admin"}
-		for _, k := range tokenFields {
+		for _, k := range fields {
 			all[k] = "sentinel"
 		}
 		f.store.SetIDToken(all)
 		resp := passwordLogin(t, f.r, url.Values{"audience": {""}})
 		body := getUserinfo(t, f.r, resp.AccessToken)
 		assert.Equal(t, "admin", body["role"])
-		for _, k := range tokenFields {
+		for _, k := range fields {
 			assert.NotEqual(t, "sentinel", body[k], k)
 		}
 	})
