@@ -109,6 +109,22 @@ func TestTrafficListOwnNamespaceOnly(t *testing.T) {
 	}
 }
 
+func TestTrafficListNamespaceFromTheBaseURL(t *testing.T) {
+	t.Parallel()
+	srv, _ := newTrafficServer(t, 10)
+	c, err := auth0mock.NewClient(srv.URL + "/ns/a/")
+	require.NoError(t, err)
+
+	postToken(t, srv.URL+"/ns/a", clientCredentials)
+	postToken(t, srv.URL, clientCredentials)
+
+	got, err := c.Traffic.List(t.Context(), auth0mock.TrafficFilter{})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "a", got[0].Namespace)
+	assert.Empty(t, c.NamespaceID())
+}
+
 func TestTrafficListSince(t *testing.T) {
 	t.Parallel()
 	srv, c := newTrafficServer(t, 10)

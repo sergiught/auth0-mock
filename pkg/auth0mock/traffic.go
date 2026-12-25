@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -70,9 +72,8 @@ type TrafficEntry struct {
 }
 
 // List returns the matching entries, oldest first. It returns only the calls
-// of the client's namespace, or for a root client the calls outside any
-// namespace. Scope the client with Client.Namespace: one built from a
-// .../ns/<id> URL does not know its namespace and lists the calls outside any.
+// of the client's namespace, taken from Client.Namespace or from a base URL
+// that ends in /ns/<id>, and otherwise the calls outside any namespace.
 //
 // It returns an error when the server has the log turned off, so that "no
 // calls" is never true only because nothing was recorded.
@@ -82,7 +83,7 @@ type TrafficEntry struct {
 func (t *TrafficClient) List(ctx context.Context, f TrafficFilter) ([]TrafficEntry, error) {
 	// Always sent: empty selects the calls outside any namespace, while leaving
 	// it out would select all namespaces.
-	q := url.Values{"namespace": {t.c.namespace}}
+	q := url.Values{"namespace": {t.namespace()}}
 	for name, value := range map[string]string{
 		"method": f.Method, "path": f.Path, "grantType": f.GrantType, "clientId": f.ClientID,
 	} {
@@ -111,6 +112,20 @@ func (t *TrafficClient) List(ctx context.Context, f TrafficFilter) ([]TrafficEnt
 		return nil, errors.New("auth0mock: Traffic.List: the traffic log is off (TRAFFIC_LOG_SIZE=0)")
 	}
 	return resp.Entries, nil
+}
+
+// namespace is the client's namespace, or else the one its base URL ends in.
+func (t *TrafficClient) namespace() string {
+	if t.c.namespace != "" {
+		return t.c.namespace
+	}
+	// NewClient has parsed the URL before, so it parses.
+	if u, err := url.Parse(t.c.baseURL); err == nil {
+		if prefix, id := path.Split(u.Path); strings.HasSuffix(prefix, "/ns/") && namespaceIDRE.MatchString(id) {
+			return id
+		}
+	}
+	return ""
 }
 
 // Clear empties the log for every namespace, also when the client is scoped to
