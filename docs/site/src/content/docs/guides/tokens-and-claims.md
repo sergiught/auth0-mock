@@ -84,7 +84,7 @@ JSON body is captured the same way. With `MGMT_STORE=true`, a stored client that
 
 ## Check that your app refreshed the token once
 
-From release 0.237.0. The mock records every request it receives, and `GET /admin0/traffic` can filter that record. Count the refresh calls after your test has run:
+From release 0.237.0. The mock keeps a log of the calls your app makes to the Auth and Management APIs, and `GET /admin0/traffic` can filter that log. Count the refresh calls after your test has run:
 
 ```bash
 # Empty the log first.
@@ -97,7 +97,7 @@ REFRESH=$(curl -s -X POST http://localhost:8080/oauth/token \
 curl -s -o /dev/null -X POST http://localhost:8080/oauth/token \
   -d "grant_type=refresh_token&client_id=my-app&refresh_token=$REFRESH"
 
-curl -s 'http://localhost:8080/admin0/traffic?grantType=refresh_token&clientId=my-app' \
+curl -fsS 'http://localhost:8080/admin0/traffic?grantType=refresh_token&clientId=my-app' \
   | jq '.entries | length'
 # => 1
 ```
@@ -109,14 +109,14 @@ calls, err := c.Traffic.List(ctx, auth0mock.TrafficFilter{GrantType: "refresh_to
 // len(calls) == 1
 ```
 
-The filters are `method`, `path`, `grantType`, `clientId`, `status` and `namespace`, and a call must match all the ones you give. `method` ignores case and the others are exact. `path` is a real path such as `/oauth/token`, without any `/ns/<id>` prefix. An unknown parameter gets a `400`, so a typo does not pass as a count of zero.
+The filters are `method`, `path`, `grantType`, `clientId`, `status` and `namespace`, and a call must match all the ones you give. `method` ignores case and the others are exact. `path` is a real path such as `/oauth/token`, without any `/ns/<id>` prefix. An unknown parameter gets a `400`. Keep the `-f` in the counting command: with it, curl then prints the error and you get no number. Without it, a typo reads as a count of `0`.
 
 What to know before you count:
 
 - `POST /admin0/reset` does not clear this log. Use a [namespace](/auth0-mock/guides/parallel-tests/) that no earlier test used, or ask only for new entries with `since`, or empty the log with `DELETE /admin0/traffic`. The delete empties it for every namespace, so do not use it while other tests run on the same mock.
 - For `since`, note the newest `seq` before the test: `curl -s 'http://localhost:8080/admin0/traffic?limit=1' | jq '.entries[-1].seq // 0'`. Then add `since=<that number>` to the query.
 - With curl, leaving `namespace` out lists the calls of every namespace, and an empty `namespace=` lists those outside any. The Go client lists only the calls of its own namespace, or those outside any namespace if it has none.
-- A call is in the log by the time your app has the token response, so you do not need to wait.
+- A call is in the log by the time your app has the whole response, so you do not need to wait. This holds for response bodies up to 16 KiB.
 - The log keeps the newest `TRAFFIC_LOG_SIZE` requests (default `1000`, see [configuration](/auth0-mock/reference/configuration/)), from all namespaces together. Older ones are dropped, and `0` turns the log off.
 
 ## Test token expiry without sleeps
